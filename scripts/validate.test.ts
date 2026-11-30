@@ -1,0 +1,572 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { validateRepo } from "./validate.ts";
+
+const tempDirs: string[] = [];
+
+function createTempRepo(files: Record<string, string>): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "agent-skills-validate-"));
+  tempDirs.push(dir);
+  for (const [relPath, content] of Object.entries(files)) {
+    const absPath = path.join(dir, relPath);
+    mkdirSync(path.dirname(absPath), { recursive: true });
+    writeFileSync(absPath, content, "utf8");
+  }
+  return dir;
+}
+
+function makeMinimalValidRepo(overrides: Record<string, string | null> = {}): Record<string, string> {
+  const base: Record<string, string> = {
+    "LICENSE": "MIT\n",
+    "AGENTS.md": "# Agent Skills\n\nガイドは [docs/guide.md](./docs/guide.md) を参照。\n",
+    "docs/guide.md": "# ガイド\n\nルートの規約は [AGENTS.md](../AGENTS.md) を参照。\n",
+    "README.md": [
+      "# agent-skills",
+      "",
+      "## Skills",
+      "",
+      "| Skill | Description |",
+      "|-------|-------------|",
+      "| [1natsu-sample](./skills/1natsu-sample/SKILL.md) | Sample skill — English description |",
+      "",
+      "## License",
+      "",
+      "[MIT](./LICENSE)",
+      "",
+    ].join("\n"),
+    ".claude-plugin/marketplace.json": JSON.stringify(
+      {
+        name: "1natsu",
+        plugins: [
+          {
+            name: "1natsu-sample",
+            source: "./",
+            description: "Sample plugin",
+            skills: ["./skills/1natsu-sample"],
+          },
+        ],
+        renames: {
+          "1natsu-removed": null,
+          "1natsu-legacy": "1natsu-sample",
+        },
+      },
+      null,
+      2,
+    ),
+    "skills/1natsu-sample/SKILL.md": [
+      "---",
+      "name: 1natsu-sample",
+      "description: サンプルスキルの説明。",
+      "license: MIT",
+      "metadata:",
+      "  author: 1natsu",
+      '  version: "1.0.0"',
+      "---",
+      "",
+      "# Sample Skill",
+      "",
+      "詳細は [リファレンス](references/detail.md#overview) を参照。",
+      "",
+    ].join("\n"),
+    "skills/1natsu-sample/references/detail.md": "# Detail\n\n詳細な説明。\n",
+    ".claude/skills/internal-tool/SKILL.md": [
+      "---",
+      "name: internal-tool",
+      "description: リポジトリ内部向けのツール。",
+      "license: MIT",
+      "metadata:",
+      "  author: 1natsu",
+      '  version: "1.0.0"',
+      "  internal: true",
+      "---",
+      "",
+      "# Internal Tool",
+      "",
+      "Claude Code の CLAUDE.md を扱う内部スキル。",
+      "",
+    ].join("\n"),
+  };
+
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null) {
+      delete base[key];
+    } else {
+      base[key] = value;
+    }
+  }
+
+  return base;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("validateRepo - normal case", () => {
+  it("passes minimal valid repository with 0 errors and 0 warnings", () => {
+    const root = createTempRepo(makeMinimalValidRepo());
+    const result = validateRepo(root);
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("passes the actual repository with 0 errors", () => {
+    const repoRoot = path.resolve(import.meta.dir, "..");
+    const result = validateRepo(repoRoot);
+
+    expect(result.errors).toEqual([]);
+  });
+});
+
+describe("Rule 1: frontmatter integrity", () => {
+  it("detects name mismatch, missing description, invalid license, and missing metadata fields", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: 1natsu-wrong",
+          'description: ""',
+          "license: Apache-2.0",
+          "metadata:",
+          '  author: ""',
+          "---",
+          "# Body",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const rules = result.errors.map((e) => e.rule);
+    expect(rules).toContain("frontmatter/name-mismatch");
+    expect(rules).toContain("frontmatter/missing-description");
+    expect(rules).toContain("frontmatter/invalid-license");
+    expect(rules).toContain("frontmatter/missing-author");
+    expect(rules).toContain("frontmatter/missing-version");
+  });
+
+  it("detects invalid YAML syntax in frontmatter", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: [unclosed",
+          "---",
+          "# Body",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "frontmatter/invalid-yaml")).toBe(true);
+  });
+
+  it("detects internal skill missing metadata.internal: true", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".claude/skills/internal-tool/SKILL.md": [
+          "---",
+          "name: internal-tool",
+          "description: Internal skill without flag",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "# Body",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "frontmatter/missing-internal-flag")).toBe(true);
+  });
+
+  it("detects distributed skill accidentally marked metadata.internal: true", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: 1natsu-sample",
+          "description: Distributed skill",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "  internal: true",
+          "---",
+          "# Body",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "frontmatter/distributed-marked-internal")).toBe(true);
+  });
+
+  it("detects unexpected directory without 1natsu- prefix under skills/", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/no-prefix/SKILL.md": [
+          "---",
+          "name: no-prefix",
+          "description: Missing prefix",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "frontmatter/missing-prefix" && e.file === "skills/no-prefix")).toBe(
+      true,
+    );
+  });
+
+  it("ignores *-workspace directories under skills/ and gitignored .claude/skills/* directories", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          "skills/*-workspace/",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool/",
+        ].join("\n"),
+        "skills/sample-workspace/iteration-1/notes.md": "日本語 — ダッシュと CLAUDE.md と [壊れ](missing.md)",
+        ".claude/skills/third-party-skill/SKILL.md": "---\nname: third-party-skill\ndescription: third party\n---\n",
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+});
+
+describe("Rule 2: marketplace.json integrity", () => {
+  it("detects unregistered distributed skill", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-extra/SKILL.md": [
+          "---",
+          "name: 1natsu-extra",
+          "description: Extra skill",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "# Extra",
+        ].join("\n"),
+        "README.md": [
+          "# agent-skills",
+          "",
+          "## Skills",
+          "",
+          "| [1natsu-sample](./skills/1natsu-sample/SKILL.md) | Sample |",
+          "| [1natsu-extra](./skills/1natsu-extra/SKILL.md) | Extra |",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "marketplace/unregistered-skill")).toBe(true);
+  });
+
+  it("detects non-existent skill path and forbidden version field", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".claude-plugin/marketplace.json": JSON.stringify({
+          name: "1natsu",
+          plugins: [
+            {
+              name: "1natsu-sample",
+              version: "1.0.0",
+              source: "./",
+              skills: ["./skills/1natsu-sample", "./skills/1natsu-ghost"],
+            },
+          ],
+        }),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const rules = result.errors.map((e) => e.rule);
+    expect(rules).toContain("marketplace/forbidden-version");
+    expect(rules).toContain("marketplace/missing-skill-path");
+  });
+
+  it("detects self-reference, circular reference, and dangling target in renames", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".claude-plugin/marketplace.json": JSON.stringify({
+          name: "1natsu",
+          plugins: [
+            {
+              name: "1natsu-sample",
+              source: "./",
+              skills: ["./skills/1natsu-sample"],
+            },
+          ],
+          renames: {
+            "self-ref": "self-ref",
+            "cycle-a": "cycle-b",
+            "cycle-b": "cycle-a",
+            "dangling": "does-not-exist",
+          },
+        }),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const rules = result.errors.map((e) => e.rule);
+    expect(rules).toContain("marketplace/rename-self-reference");
+    expect(rules).toContain("marketplace/rename-cycle");
+    expect(rules).toContain("marketplace/rename-dangling-target");
+  });
+});
+
+describe("Rule 3: README.md integrity", () => {
+  it("detects unlisted distributed skill and stale link to deleted skill", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "README.md": [
+          "# agent-skills",
+          "",
+          "## Skills",
+          "",
+          "| [1natsu-deleted](./skills/1natsu-deleted/SKILL.md) | Deleted |",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const rules = result.errors.map((e) => e.rule);
+    expect(rules).toContain("readme/unlisted-skill");
+    expect(rules).toContain("readme/missing-skill-target");
+  });
+});
+
+describe("Rule 4: Markdown relative links", () => {
+  it("detects broken relative links in skills and docs", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: 1natsu-sample",
+          "description: Sample",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "壊れたリンク: [missing](references/does-not-exist.md)",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "links/broken-relative-link")).toBe(true);
+  });
+
+  it("ignores external URLs, anchors, code blocks, inline code, and template placeholder paths", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: 1natsu-sample",
+          "description: Sample",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "",
+          "- 外部リンク: [GitHub](https://github.com/example/repo) / [Mail](mailto:test@example.com)",
+          "- ページ内アンカー: [見出し](#section)",
+          "- インラインコード: `[擬似リンク](nonexistent.md)` と ``[擬似](nope.md)``",
+          "- テンプレート例示: [Skill](./skills/<name>/SKILL.md) [Doc](docs/...) [Path](path/to/file.md) [Var]({dir}/file.md)",
+          "",
+          "```markdown",
+          "[コードブロック内の擬似リンク](totally-fake.md)",
+          "```",
+          "",
+          "~~~markdown",
+          "[チルダコードブロック内の擬似リンク](also-fake.md)",
+          "~~~",
+          "",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors).toEqual([]);
+  });
+});
+
+describe("Rule 5: Claude Code specific terms", () => {
+  it("detects Claude Code terms in non-allowlisted distributed skill", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: 1natsu-sample",
+          "description: Sample",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "",
+          "- パス: `~/.claude/plans/` や `.claude/rules/` や `CLAUDE.md`",
+          "- ツール: `AskUserQuestion` と `TodoList`",
+          "- 製品名: Claude Code 向け",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const claudeErrors = result.errors.filter((e) => e.rule === "claude-terms/disallowed-term");
+    expect(claudeErrors.length).toBe(3);
+  });
+
+  it("ignores Claude Code terms inside fenced code blocks, allowlisted files, and eval-fixtures/", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: 1natsu-sample",
+          "description: Sample",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "",
+          "```bash",
+          "cat ~/.claude/settings.json CLAUDE.md # AskUserQuestion TodoList Claude Code",
+          "```",
+        ].join("\n"),
+        "skills/1natsu-sample/references/detail.md": "CLAUDE.md と .claude/rules/ を意図的に扱うアダプタ。\n",
+        "eval-fixtures/sample/CLAUDE.md": "Claude Code と AskUserQuestion と ~/.claude/ のフィクスチャ。\n",
+      }),
+    );
+
+    const result = validateRepo(root, {
+      claudeTermsAllowlist: new Set(["skills/1natsu-sample/references/detail.md"]),
+    });
+    expect(result.errors).toEqual([]);
+  });
+});
+
+describe("Warn 1: Japanese prose dash detection", () => {
+  it("warns on em/en/horizontal/box-drawing dashes in Japanese prose without failing", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/references/detail.md": [
+          "# 詳細",
+          "",
+          "- 項目A — em dash を含む日本語文",
+          "- 項目B – en dash を含む日本語文",
+          "- 項目C ― horizontal bar を含む日本語文",
+          "- 項目D ─ box drawing を含む日本語文",
+          "| 列1 | 説明 — 表セル内の日本語文 |",
+          "対象は 18–21 行 — 数値範囲と同居するダッシュは警告する",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors).toEqual([]);
+    const dashWarnings = result.warnings.filter((w) => w.rule === "japanese-dash/prohibited-dash");
+    expect(dashWarnings.length).toBe(6);
+  });
+
+  it("avoids false positives on table empty cells, numeric ranges, English lines, code, and eval-fixtures/", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/references/detail.md": [
+          "# Detail",
+          "",
+          "| 項目 | スコープ | 説明 |",
+          "|------|----------|------|",
+          "| 本体 | — | 表の空セルは除外 |",
+          "| 補足 | – | en dash の空セルも除外 |",
+          "",
+          "対象行は 18–21 行および 100 – 200 件、関連 Issue は #30–#33 を参照。",
+          "English line with em dash — completely valid in English prose.",
+          "記号の説明: ダッシュ（`—` `–` `―` `─`）と `` `—` `` はインラインコードなので除外。",
+          "",
+          "```text",
+          "コードブロック内の日本語 — 除外対象",
+          "```",
+          "",
+          "──────────",
+        ].join("\n"),
+        "eval-fixtures/fixture-style/docs/sample.md": "意図的な違反テスト — eval-fixtures は検査対象外。\n",
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+});
+
+describe("Warn 2: SKILL.md size threshold", () => {
+  it("does not warn at exactly 500 lines and warns at 501 lines", () => {
+    const header = [
+      "---",
+      "name: 1natsu-sample",
+      "description: Sample",
+      "license: MIT",
+      "metadata:",
+      "  author: 1natsu",
+      '  version: "1.0.0"',
+      "---",
+    ];
+    const body500 = [...header, ...Array.from({ length: 500 - header.length }, (_, i) => `line ${i + 1}`)].join("\n") + "\n";
+    const body501 = [...header, ...Array.from({ length: 501 - header.length }, (_, i) => `line ${i + 1}`)].join("\n") + "\n";
+
+    const root500 = createTempRepo(makeMinimalValidRepo({ "skills/1natsu-sample/SKILL.md": body500 }));
+    expect(validateRepo(root500).warnings).toEqual([]);
+
+    const root501 = createTempRepo(makeMinimalValidRepo({ "skills/1natsu-sample/SKILL.md": body501 }));
+    const res501 = validateRepo(root501);
+    expect(res501.errors).toEqual([]);
+    expect(res501.warnings.some((w) => w.rule === "skill-size/too-many-lines")).toBe(true);
+  });
+});
+
+describe("CLI exit code behavior", () => {
+  it("exits 0 when only warnings exist and exits 1 when errors exist", () => {
+    const warnOnlyRoot = createTempRepo(
+      makeMinimalValidRepo({
+        "docs/guide.md": "# ガイド — 警告のみの日本語ダッシュ\n",
+      }),
+    );
+    const warnProc = Bun.spawnSync(["bun", "scripts/validate.ts", warnOnlyRoot], {
+      cwd: path.resolve(import.meta.dir, ".."),
+    });
+    expect(warnProc.exitCode).toBe(0);
+
+    const errorRoot = createTempRepo(
+      makeMinimalValidRepo({
+        "README.md": "# Missing skills section\n",
+      }),
+    );
+    const errProc = Bun.spawnSync(["bun", "scripts/validate.ts", errorRoot], {
+      cwd: path.resolve(import.meta.dir, ".."),
+    });
+    expect(errProc.exitCode).toBe(1);
+  });
+});
