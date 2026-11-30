@@ -63,12 +63,11 @@ Plugin skills are namespaced by the plugin, so `1natsu-commit` is invoked as `/1
 
 | Plugin | Skills |
 |--------|--------|
-| `1natsu-commit` | 1natsu-commit, 1natsu-conventional-commits |
+| `1natsu-commit` | 1natsu-commit |
 | `1natsu-pr` | 1natsu-create-pr, 1natsu-pr-review-handler |
 | `1natsu-conflicts` | 1natsu-auto-resolve-conflicts, 1natsu-pair-resolve-conflicts |
 | `1natsu-document-harness` | 1natsu-document-harness, 1natsu-document-harness-audit, 1natsu-document-harness-model |
-| `1natsu-debug` | 1natsu-pair-debug, 1natsu-git-analysis |
-| `1natsu-error-handling` | 1natsu-error-handling |
+| `1natsu-debug` | 1natsu-pair-debug |
 | `1natsu-hunk` | 1natsu-hunk (experimental) |
 
 ## Skills
@@ -77,13 +76,10 @@ Plugin skills are namespaced by the plugin, so `1natsu-commit` is invoked as `/1
 |-------|-------------|
 | [1natsu-auto-resolve-conflicts](./skills/1natsu-auto-resolve-conflicts/SKILL.md) | Fully-autonomous git conflict resolution — resolves, validates, commits, with safe bail-out to pair mode |
 | [1natsu-commit](./skills/1natsu-commit/SKILL.md) | Git commit best practices with conventional commits |
+| [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md) | GitHub PR creation with conventional commits and multi-language support |
 | [1natsu-document-harness](./skills/1natsu-document-harness/SKILL.md) | Harness documentation generation with consistent placement and granularity |
 | [1natsu-document-harness-audit](./skills/1natsu-document-harness-audit/SKILL.md) | Harness documentation audit — detects duplicates, inconsistencies, and stale content |
 | [1natsu-document-harness-model](./skills/1natsu-document-harness-model/SKILL.md) | Harness documentation model reference (internal, auto-loaded) |
-| [1natsu-conventional-commits](./skills/1natsu-conventional-commits/SKILL.md) | Conventional Commits reference (internal, auto-loaded) |
-| [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md) | GitHub PR creation with conventional commits and multi-language support |
-| [1natsu-error-handling](./skills/1natsu-error-handling/SKILL.md) | Structured error handling guidelines |
-| [1natsu-git-analysis](./skills/1natsu-git-analysis/SKILL.md) | Git repository analysis — branches, diffs, commit history |
 | [1natsu-hunk](./skills/1natsu-hunk/SKILL.md) | Connects the agent to a live Hunk review session for human-in-the-loop local diff review |
 | [1natsu-pair-debug](./skills/1natsu-pair-debug/SKILL.md) | Collaborative debugging with human-in-the-loop observation |
 | [1natsu-pair-resolve-conflicts](./skills/1natsu-pair-resolve-conflicts/SKILL.md) | Collaborative git conflict resolution with commit history analysis |
@@ -94,7 +90,8 @@ Plugin skills are namespaced by the plugin, so `1natsu-commit` is invoked as `/1
 ```
 skills/
 └── 1natsu-<skill-name>/
-    └── SKILL.md
+    ├── SKILL.md
+    └── references/   # optional supporting references
 ```
 
 All skill names are prefixed with `1natsu-` to avoid naming conflicts with other skill packages.
