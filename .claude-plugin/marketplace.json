@@ -66,6 +66,17 @@
       ]
     },
     {
+      "name": "1natsu-rewrite",
+      "source": "./",
+      "description": "Logic-preserving zero-base rewriting for prose assets such as skills, prompts, and documentation.",
+      "category": "engineering",
+      "license": "MIT",
+      "keywords": ["rewrite", "prose", "documentation", "prompts"],
+      "skills": [
+        "./skills/1natsu-rewrite-prose"
+      ]
+    },
+    {
       "name": "1natsu-hunk",
       "source": "./",
       "description": "(experimental) Connects the agent to a live Hunk review session for human-in-the-loop local diff review.",
