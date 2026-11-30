@@ -5,7 +5,7 @@ argument-hint: "[lang]"
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Pull Requestの作成
@@ -101,7 +101,7 @@ wait
 
 ### ステップ3: PRタイトルの作成
 
-[Conventional Commits](https://www.conventionalcommits.org/) フォーマットに従う（タイプやdescriptionの詳細ルールは `1natsu-conventional-commits` スキルを参照）：
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/) フォーマットに従う（タイプは `feat`/`fix`/`docs`/`refactor`/`test`/`chore` 等、絵文字なし・命令形・先頭小文字・末尾ピリオドなし）：
 
 ```
 <type>(<scope>): <description>
