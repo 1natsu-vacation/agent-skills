@@ -168,6 +168,49 @@ describe("Rule 1: frontmatter integrity", () => {
     expect(result.errors.some((e) => e.rule === "frontmatter/invalid-yaml")).toBe(true);
   });
 
+  it("handles unresolved YAML alias and circular reference in license without crashing", () => {
+    const rootAlias = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: *missing",
+          "description: Sample",
+          "license: MIT",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "# Body",
+        ].join("\n"),
+        "README.md": "# Missing skills section\n",
+      }),
+    );
+
+    const aliasResult = validateRepo(rootAlias);
+    expect(aliasResult.errors.some((e) => e.rule === "frontmatter/invalid-yaml")).toBe(true);
+    // Continues checking subsequent rules instead of aborting
+    expect(aliasResult.errors.some((e) => e.rule === "readme/missing-skills-section")).toBe(true);
+
+    const rootCircular = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/SKILL.md": [
+          "---",
+          "name: 1natsu-sample",
+          "description: Sample",
+          "license: &license { self: *license }",
+          "metadata:",
+          "  author: 1natsu",
+          '  version: "1.0.0"',
+          "---",
+          "# Body",
+        ].join("\n"),
+      }),
+    );
+
+    const circularResult = validateRepo(rootCircular);
+    expect(circularResult.errors.some((e) => e.rule === "frontmatter/invalid-license")).toBe(true);
+  });
+
   it("detects internal skill missing metadata.internal: true", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
@@ -322,6 +365,7 @@ describe("Rule 2: marketplace.json integrity", () => {
             "cycle-a": "cycle-b",
             "cycle-b": "cycle-a",
             "dangling": "does-not-exist",
+            "proto-dangling": "constructor",
           },
         }),
       }),
@@ -332,6 +376,11 @@ describe("Rule 2: marketplace.json integrity", () => {
     expect(rules).toContain("marketplace/rename-self-reference");
     expect(rules).toContain("marketplace/rename-cycle");
     expect(rules).toContain("marketplace/rename-dangling-target");
+    expect(
+      result.errors.some(
+        (e) => e.rule === "marketplace/rename-dangling-target" && e.message.includes("constructor"),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -353,6 +402,23 @@ describe("Rule 3: README.md integrity", () => {
     const rules = result.errors.map((e) => e.rule);
     expect(rules).toContain("readme/unlisted-skill");
     expect(rules).toContain("readme/missing-skill-target");
+  });
+
+  it("recognizes titled links in README ## Skills section", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "README.md": [
+          "# agent-skills",
+          "",
+          "## Skills",
+          "",
+          '| [1natsu-sample](skills/1natsu-sample/SKILL.md "sample") | Sample |',
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors).toEqual([]);
   });
 });
 
@@ -401,8 +467,13 @@ describe("Rule 4: Markdown relative links", () => {
           "```",
           "",
           "~~~markdown",
-          "[チルダコードブロック内の擬似リンク](also-fake.md)",
+          "    ~~~",
+          "[4スペース字下げの擬似終了フェンス内のリンク](still-in-fence.md)",
           "~~~",
+          "",
+          "段落内の改行またぎコードスパン: `",
+          "[multiline-code-span](missing-in-code.md)",
+          "`",
           "",
         ].join("\n"),
       }),
@@ -410,6 +481,39 @@ describe("Rule 4: Markdown relative links", () => {
 
     const result = validateRepo(root);
     expect(result.errors).toEqual([]);
+  });
+
+  it("detects broken links with escaped backticks, nested images, and reference-style definitions", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "docs/a(b).md": "# Parenthesized\n",
+        "docs/guide.md": [
+          "# Guide",
+          "",
+          "- Valid escaped destination: [資料](a\\(b\\).md)",
+          "- Escaped backticks do not form code span: \\`[bad](missing-escaped.md)\\`",
+          "- Nested image inside valid link: [![図](missing.png)](a\\(b\\).md)",
+          "- Reference-style broken link: [ガイド][missing-ref]",
+          "- Collapsed reference broken link: [broken-collapsed][]",
+          "- Valid reference link: [有効][valid-ref]",
+          "",
+          "[missing-ref]: missing-ref-target.md",
+          "[broken-collapsed]: missing-collapsed.md",
+          "[valid-ref]: a\\(b\\).md",
+          "",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const linkErrors = result.errors.filter((e) => e.rule === "links/broken-relative-link");
+    const messages = linkErrors.map((e) => e.message);
+    expect(messages.some((m) => m.includes("missing-escaped.md"))).toBe(true);
+    expect(messages.some((m) => m.includes("missing.png"))).toBe(true);
+    expect(messages.some((m) => m.includes("missing-ref-target.md"))).toBe(true);
+    expect(messages.some((m) => m.includes("missing-collapsed.md"))).toBe(true);
+    expect(messages.some((m) => m.includes("a(b).md"))).toBe(false);
+    expect(linkErrors.length).toBe(4);
   });
 });
 

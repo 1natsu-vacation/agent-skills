@@ -15,6 +15,14 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function safeFormatValue(value: unknown): string {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return `[unserializable ${typeof value}]`;
+  }
+}
+
 function checkSkillFrontmatter(
   rootDir: string,
   dirName: string,
@@ -64,7 +72,20 @@ function checkSkillFrontmatter(
     return;
   }
 
-  const data: unknown = doc.toJS();
+  let data: unknown;
+  try {
+    data = doc.toJS();
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    diagnostics.push({
+      severity: "error",
+      rule: "frontmatter/invalid-yaml",
+      file: relPath,
+      line: 1,
+      message: `Invalid YAML frontmatter: ${msg}`,
+    });
+    return;
+  }
   if (!isPlainObject(data)) {
     diagnostics.push({
       severity: "error",
@@ -129,7 +150,7 @@ function checkSkillFrontmatter(
       severity: "error",
       rule: "frontmatter/invalid-license",
       file: relPath,
-      message: `Frontmatter 'license' must be 'MIT' (got: ${JSON.stringify(data.license)})`,
+      message: `Frontmatter 'license' must be 'MIT' (got: ${safeFormatValue(data.license)})`,
     });
   }
 

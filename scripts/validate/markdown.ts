@@ -39,6 +39,7 @@ export interface UnfencedLine {
 
 /**
  * Iterate over lines outside Markdown fenced code blocks (``` or ~~~).
+ * Per CommonMark, opening and closing fences allow 0 to 3 leading spaces.
  */
 export function* iterateUnfencedLines(content: string): Generator<UnfencedLine> {
   const lines = content.split(/\r?\n/);
@@ -49,7 +50,7 @@ export function* iterateUnfencedLines(content: string): Generator<UnfencedLine> 
     const line = lines[i] ?? "";
 
     if (fenceChar === null) {
-      const openMatch = line.match(/^\s*(`{3,}|~{3,})/);
+      const openMatch = line.match(/^ {0,3}(`{3,}|~{3,})/);
       if (openMatch && openMatch[1]) {
         const marker = openMatch[1];
         const char = marker[0] as "`" | "~";
@@ -63,7 +64,7 @@ export function* iterateUnfencedLines(content: string): Generator<UnfencedLine> 
       }
       yield { lineNumber: i + 1, text: line };
     } else {
-      const closeRe = new RegExp(`^\\s*${fenceChar}{${fenceLen},}[ \\t]*$`);
+      const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`);
       if (closeRe.test(line)) {
         fenceChar = null;
         fenceLen = 0;
@@ -72,34 +73,50 @@ export function* iterateUnfencedLines(content: string): Generator<UnfencedLine> 
   }
 }
 
+function isEscaped(text: string, index: number): boolean {
+  let backslashes = 0;
+  for (let j = index - 1; j >= 0 && text[j] === "\\"; j--) {
+    backslashes++;
+  }
+  return backslashes % 2 === 1;
+}
+
 /**
- * Replace inline code spans (`...`, ``...``, etc.) with spaces.
- * Unmatched backtick runs are left intact.
+ * Replace inline code spans (`...`, ``...``, including multiline spans) with spaces
+ * while preserving newline characters so line numbers remain intact.
+ * Escaped opening backticks (`\``) and unmatched backtick runs are left intact.
  */
-export function stripInlineCode(line: string): string {
+export function stripInlineCode(text: string): string {
   let result = "";
   let i = 0;
 
-  while (i < line.length) {
-    if (line[i] !== "`") {
-      result += line[i];
+  while (i < text.length) {
+    if (text[i] !== "`") {
+      result += text[i];
+      i++;
+      continue;
+    }
+
+    if (isEscaped(text, i)) {
+      result += "`";
       i++;
       continue;
     }
 
     // Count opening backticks
     let runLen = 0;
-    while (i + runLen < line.length && line[i + runLen] === "`") {
+    while (i + runLen < text.length && text[i + runLen] === "`") {
       runLen++;
     }
 
     // Find matching closing run of exact length runLen
+    // (Per CommonMark, backslashes do not escape backticks inside code spans)
     let searchIdx = i + runLen;
     let foundClose = -1;
-    while (searchIdx < line.length) {
-      if (line[searchIdx] === "`") {
+    while (searchIdx < text.length) {
+      if (text[searchIdx] === "`") {
         let closeLen = 0;
-        while (searchIdx + closeLen < line.length && line[searchIdx + closeLen] === "`") {
+        while (searchIdx + closeLen < text.length && text[searchIdx + closeLen] === "`") {
           closeLen++;
         }
         if (closeLen === runLen) {
@@ -113,16 +130,65 @@ export function stripInlineCode(line: string): string {
     }
 
     if (foundClose !== -1) {
-      result += " ";
-      i = foundClose + runLen;
+      const spanEnd = foundClose + runLen;
+      for (let k = i; k < spanEnd; k++) {
+        result += text[k] === "\n" ? "\n" : " ";
+      }
+      i = spanEnd;
     } else {
       // Unmatched backticks: keep literally
-      result += line.slice(i, i + runLen);
+      result += text.slice(i, i + runLen);
       i += runLen;
     }
   }
 
   return result;
+}
+
+/**
+ * Strip inline code spans across paragraphs (preserving exact 1-based line numbers).
+ * Paragraphs are separated by blank lines or fenced code block gaps, matching CommonMark
+ * where code spans can span line breaks within a paragraph but not across blank lines.
+ */
+export function stripInlineCodeFromUnfencedLines(lines: UnfencedLine[]): UnfencedLine[] {
+  const results: UnfencedLine[] = [];
+  let paragraph: UnfencedLine[] = [];
+
+  function flushParagraph(): void {
+    if (paragraph.length === 0) return;
+    const joined = paragraph.map((item) => item.text).join("\n");
+    const strippedLines = stripInlineCode(joined).split("\n");
+    for (let i = 0; i < paragraph.length; i++) {
+      const item = paragraph[i];
+      if (!item) continue;
+      results.push({
+        lineNumber: item.lineNumber,
+        text: strippedLines[i] ?? "",
+      });
+    }
+    paragraph = [];
+  }
+
+  for (const item of lines) {
+    const isBlank = item.text.trim().length === 0;
+    const prev = paragraph[paragraph.length - 1];
+    const hasLineGap = prev !== undefined && item.lineNumber !== prev.lineNumber + 1;
+
+    if (isBlank) {
+      flushParagraph();
+      results.push(item);
+      continue;
+    }
+
+    if (hasLineGap) {
+      flushParagraph();
+    }
+
+    paragraph.push(item);
+  }
+
+  flushParagraph();
+  return results;
 }
 
 const JAPANESE_CHAR_RE = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/;

@@ -79,7 +79,7 @@ export function checkMarketplace(
     }
 
     // AGENTS.md rule: do not write 'version' on plugin entries
-    if ("version" in plugin) {
+    if (Object.hasOwn(plugin, "version")) {
       diagnostics.push({
         severity: "error",
         rule: "marketplace/forbidden-version",
@@ -140,7 +140,7 @@ export function checkMarketplace(
   }
 
   // Validate renames (self-reference, cycles, terminal target existence)
-  if ("renames" in parsed && parsed.renames !== undefined) {
+  if (Object.hasOwn(parsed, "renames") && parsed.renames !== undefined) {
     if (!isPlainObject(parsed.renames)) {
       diagnostics.push({
         severity: "error",
@@ -185,7 +185,7 @@ export function checkMarketplace(
             break;
           }
           visited.add(current);
-          if (current in renames) {
+          if (Object.hasOwn(renames, current)) {
             const next = renames[current];
             if (next !== null && typeof next !== "string") {
               break;

@@ -75,7 +75,7 @@ bun run validate           # marketplace.json の登録漏れ・禁止フィー�
 claude plugin validate .   # marketplace.json のスキーマと renames の循環・終端（Claude Code CLI がある場合）
 ```
 
-`bun` が使えない環境では、全スキルがいずれかの plugin に属していることを以下でも確認できる（出力があれば、それが未登録のスキル）。
+`bun` が使えない環境では、**`claude plugin validate .` の実行を必須**とし、あわせて全スキルがいずれかの plugin に属していることを以下で確認する（出力があれば、それが未登録のスキル）。`bun` と Claude Code CLI の両方が使えない場合は `renames` の循環やスキーマ破損を検証できないため、登録漏れ確認だけで公開へ進まずフローを中断する。
 
 ```bash
 comm -13 <(jq -r '.plugins[].skills[]' .claude-plugin/marketplace.json | sed 's|^\./||' | sort) \
