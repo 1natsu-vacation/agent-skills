@@ -48,7 +48,7 @@ metadata:
 
 - **常設の静的検査（Layer 1）**: `bun run validate`（`scripts/validate.ts`）が担う。frontmatter・`marketplace.json`・`README.md`・相対リンク・配布スキルへの意図しない Claude Code 固有要素混入等をトークン0・決定論で検証する
 - **動的 Eval（Layer 2）**: `anthropics/skills` の `skill-creator` を汎用スキルとして継続利用する（テスト実行・採点・比較・集計・HTML ビューアはエージェント非依存のスキル手順＋純粋 Python で動作する）。`claude -p` に依存する Description Optimization（`scripts/run_loop.py`）のみ Claude Code 限定の任意ステップとして扱う
-  - 導入例: `bunx skills add anthropics/skills --skill skill-creator`（ローカルに持ち込んで利用。本リポジトリにはコミットしない）
+  - 導入と復元: `skills-lock.json` で外部スキルとして pin しており、実体（`.agents/skills/` と `.claude/skills/skill-creator`）は `node_modules/` と同様に `.gitignore` 対象。クローン後や新規環境では `bun run setup:skills` で復元する（配布対象 `skills/` への誤 symlink を防ぐため、更新時も `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように対象エージェントを明示する）
   - 実行: 対象スキルの `evals/evals.json` を指定して `skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを行う
 
 資産の配置ルール:

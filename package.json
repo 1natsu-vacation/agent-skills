@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "validate": "bun scripts/validate.ts",
-    "test": "bun test"
+    "test": "bun test",
+    "setup:skills": "bun x skills experimental_install -a claude-code antigravity codex"
   },
   "devDependencies": {
     "yaml": "2.9.1"

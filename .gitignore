@@ -156,3 +156,7 @@ skills/*-workspace/
 !.claude/skills/publish-this-repo/
 !.claude/skills/spec-drift-watch/
 !.claude/skills/spec-drift-fix/
+
+# 外部スキル（例: anthropics/skills の skill-creator）の実体置き場。
+# node_modules と同様に外部依存として扱い、skills-lock.json で pin して `bun run setup:skills` で復元する。
+.agents/skills/
