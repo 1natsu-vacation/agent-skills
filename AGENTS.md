@@ -44,6 +44,15 @@ metadata:
 
 ## Evals（スキルの評価資産）
 
+品質検証は2層で役割分担する:
+
+- **常設の静的検査（Layer 1）**: `bun run validate`（`scripts/validate.ts`）が担う。frontmatter・`marketplace.json`・`README.md`・相対リンク・配布スキルへの意図しない Claude Code 固有要素混入等をトークン0・決定論で検証する
+- **動的 Eval（Layer 2）**: `anthropics/skills` の `skill-creator` を汎用スキルとして継続利用する（テスト実行・採点・比較・集計・HTML ビューアはエージェント非依存のスキル手順＋純粋 Python で動作する）。`claude -p` に依存する Description Optimization（`scripts/run_loop.py`）のみ Claude Code 限定の任意ステップとして扱う
+  - 導入例: `bunx skills add anthropics/skills --skill skill-creator`（ローカルに持ち込んで利用。本リポジトリにはコミットしない）
+  - 実行: 対象スキルの `evals/evals.json` を指定して `skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを行う
+
+資産の配置ルール:
+
 - eval 定義は各スキルの `skills/<name>/evals/evals.json`
 - fixture（eval の入力資産）は**再生成不能なので必ず git 管理する**。evals.json が参照するため、欠けると再クローンで evals が実行不能になる。形態は2つ:
   - **生成スクリプト型**（使い捨て環境を作る `.sh` 等）: スキル内 `evals/fixtures/` に置く（例: `1natsu-auto-resolve-conflicts`）
@@ -54,6 +63,8 @@ metadata:
 ## Validation
 
 ```bash
+bun run validate              # 常設の静的検証（frontmatter・marketplace.json・README.md・相対リンク・Claude固有要素 等）
+bun test                      # validate スクリプトの単体テスト
 bunx skills add . --list      # スキルが認識されるか確認（Internal skill は隠れる／plugin のグループ表示も確認できる）
 bunx skills add . -g -y       # グローバルインストール
 gh skill publish --dry-run .  # Agent Skills 仕様に沿っているかリポジトリ全体で検証（gh CLI v2.90.0+）
