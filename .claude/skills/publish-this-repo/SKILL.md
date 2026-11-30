@@ -4,7 +4,7 @@ description: agent-skills リポジトリの公開・デプロイ・リリース
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.3.0"
+  version: "1.3.1"
   internal: true
 ---
 
@@ -68,13 +68,14 @@ gh skill publish --dry-run .
 
 ### Step 2b. 配布マニフェストの検証
 
-`gh skill publish` は `.claude-plugin/marketplace.json` を見ないため、Claude Code plugin チャネルの破損は dry-run では検出されない。以下を別途実行する。
+`gh skill publish` は `.claude-plugin/marketplace.json` を見ないため、Claude Code plugin チャネルの破損は dry-run では検出されない。まず常設の静的検証を実行する。
 
 ```bash
-claude plugin validate .   # marketplace.json のスキーマと renames の循環・終端
+bun run validate           # marketplace.json の登録漏れ・禁止フィールド・renames 循環、README・リンク等を一括検証
+claude plugin validate .   # marketplace.json のスキーマと renames の循環・終端（Claude Code CLI がある場合）
 ```
 
-登録漏れも検出されないので、全スキルがいずれかの plugin に属していることを確認する（出力があれば、それが未登録のスキル）。
+`bun` が使えない環境では、全スキルがいずれかの plugin に属していることを以下でも確認できる（出力があれば、それが未登録のスキル）。
 
 ```bash
 comm -13 <(jq -r '.plugins[].skills[]' .claude-plugin/marketplace.json | sed 's|^\./||' | sort) \
