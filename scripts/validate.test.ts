@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { validateRepo } from "./validate.ts";
+import { DEFAULT_CLAUDE_TERMS_ALLOWLIST, validateRepo } from "./validate.ts";
 
 const tempDirs: string[] = [];
 
@@ -518,6 +518,10 @@ describe("Rule 4: Markdown relative links", () => {
 });
 
 describe("Rule 5: Claude Code specific terms", () => {
+  it("keeps DEFAULT_CLAUDE_TERMS_ALLOWLIST empty for agent-agnostic distributed skills", () => {
+    expect(DEFAULT_CLAUDE_TERMS_ALLOWLIST.size).toBe(0);
+  });
+
   it("detects Claude Code terms in non-allowlisted distributed skill", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
