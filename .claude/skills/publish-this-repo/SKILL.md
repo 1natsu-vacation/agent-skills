@@ -4,7 +4,7 @@ description: agent-skills リポジトリの公開・デプロイ・リリース
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.3.1"
+  version: "1.3.2"
   internal: true
 ---
 
@@ -71,7 +71,7 @@ gh skill publish --dry-run .
 `gh skill publish` は `.claude-plugin/marketplace.json` を見ないため、Claude Code plugin チャネルの破損は dry-run では検出されない。まず常設の静的検証を実行する。
 
 ```bash
-bun run validate           # marketplace.json の登録漏れ・禁止フィールド・renames 循環、README・リンク等を一括検証
+bun run check              # 構造・整合性検証（validate）と en/ja 自然言語 Lint（lint:text）を一括実行
 claude plugin validate .   # marketplace.json のスキーマと renames の循環・終端（Claude Code CLI がある場合）
 ```
 
