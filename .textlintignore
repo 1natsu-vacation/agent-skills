@@ -1,0 +1,30 @@
+# Permanent ignores
+node_modules/**
+CLAUDE.md
+report.md
+eval-fixtures/**
+skills/*-workspace/**
+.spec-watch/snapshots/**
+# Exclude locally installed external skills (mirrors .gitignore)
+.agents/skills/**
+.claude/skills/!(publish-this-repo|spec-drift-watch|spec-drift-fix)/**
+
+# Legacy docs pending rewrite (#31, #32, #33)
+# Remove entries as each skill or doc is rewritten so textlint enforces them going forward.
+README.md
+AGENTS.md
+docs/**
+.spec-watch/README.md
+skills/1natsu-document-harness/**
+skills/1natsu-document-harness-audit/**
+skills/1natsu-document-harness-model/**
+skills/1natsu-commit/**
+skills/1natsu-create-pr/**
+skills/1natsu-pr-review-handler/**
+skills/1natsu-auto-resolve-conflicts/**
+skills/1natsu-pair-resolve-conflicts/**
+skills/1natsu-pair-debug/**
+skills/1natsu-hunk/**
+.claude/skills/publish-this-repo/**
+.claude/skills/spec-drift-watch/**
+.claude/skills/spec-drift-fix/**
