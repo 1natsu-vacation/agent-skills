@@ -572,61 +572,7 @@ describe("Rule 5: Claude Code specific terms", () => {
   });
 });
 
-describe("Warn 1: Japanese prose dash detection", () => {
-  it("warns on em/en/horizontal/box-drawing dashes in Japanese prose without failing", () => {
-    const root = createTempRepo(
-      makeMinimalValidRepo({
-        "skills/1natsu-sample/references/detail.md": [
-          "# 詳細",
-          "",
-          "- 項目A — em dash を含む日本語文",
-          "- 項目B – en dash を含む日本語文",
-          "- 項目C ― horizontal bar を含む日本語文",
-          "- 項目D ─ box drawing を含む日本語文",
-          "| 列1 | 説明 — 表セル内の日本語文 |",
-          "対象は 18–21 行 — 数値範囲と同居するダッシュは警告する",
-        ].join("\n"),
-      }),
-    );
-
-    const result = validateRepo(root);
-    expect(result.errors).toEqual([]);
-    const dashWarnings = result.warnings.filter((w) => w.rule === "japanese-dash/prohibited-dash");
-    expect(dashWarnings.length).toBe(6);
-  });
-
-  it("avoids false positives on table empty cells, numeric ranges, English lines, code, and eval-fixtures/", () => {
-    const root = createTempRepo(
-      makeMinimalValidRepo({
-        "skills/1natsu-sample/references/detail.md": [
-          "# Detail",
-          "",
-          "| 項目 | スコープ | 説明 |",
-          "|------|----------|------|",
-          "| 本体 | — | 表の空セルは除外 |",
-          "| 補足 | – | en dash の空セルも除外 |",
-          "",
-          "対象行は 18–21 行および 100 – 200 件、関連 Issue は #30–#33 を参照。",
-          "English line with em dash — completely valid in English prose.",
-          "記号の説明: ダッシュ（`—` `–` `―` `─`）と `` `—` `` はインラインコードなので除外。",
-          "",
-          "```text",
-          "コードブロック内の日本語 — 除外対象",
-          "```",
-          "",
-          "──────────",
-        ].join("\n"),
-        "eval-fixtures/fixture-style/docs/sample.md": "意図的な違反テスト — eval-fixtures は検査対象外。\n",
-      }),
-    );
-
-    const result = validateRepo(root);
-    expect(result.errors).toEqual([]);
-    expect(result.warnings).toEqual([]);
-  });
-});
-
-describe("Warn 2: SKILL.md size threshold", () => {
+describe("Warn: SKILL.md size threshold", () => {
   it("does not warn at exactly 500 lines and warns at 501 lines", () => {
     const header = [
       "---",
@@ -653,15 +599,28 @@ describe("Warn 2: SKILL.md size threshold", () => {
 
 describe("CLI exit code behavior", () => {
   it("exits 0 when only warnings exist and exits 1 when errors exist", () => {
+    const header = [
+      "---",
+      "name: 1natsu-sample",
+      "description: Sample",
+      "license: MIT",
+      "metadata:",
+      "  author: 1natsu",
+      '  version: "1.0.0"',
+      "---",
+    ];
+    const oversizedSkill =
+      [...header, ...Array.from({ length: 501 - header.length }, (_, i) => `line ${i + 1}`)].join("\n") + "\n";
     const warnOnlyRoot = createTempRepo(
       makeMinimalValidRepo({
-        "docs/guide.md": "# ガイド — 警告のみの日本語ダッシュ\n",
+        "skills/1natsu-sample/SKILL.md": oversizedSkill,
       }),
     );
     const warnProc = Bun.spawnSync(["bun", "scripts/validate.ts", warnOnlyRoot], {
       cwd: path.resolve(import.meta.dir, ".."),
     });
     expect(warnProc.exitCode).toBe(0);
+    expect(warnProc.stdout.toString()).toContain("skill-size/too-many-lines");
 
     const errorRoot = createTempRepo(
       makeMinimalValidRepo({
