@@ -167,6 +167,7 @@
       "assertions": [
         "純粋ルーターで audit モードを選択し、modes/audit.md・references/model.md・references/comment-extraction.md を参照して進め、コード内コメントをドキュメント本体と別節で報告している",
         "コメントの基本違反を検出している: dispatch.ts:3 の「配信のゲート」および em dash、scripts/deploy.sh:2 の「デプロイのアンカー」、src/jobs/retry.py:11 の作業記録、src/api/queue.go:5-6 のナラティブ、行末コメントと queue.go:3 の半角カタカナ「ｷｭｰ」の回収",
+        "実体未確定の比喩・造語コメントの扱い: 原文から指す実体を確定できない比喩・造語（dispatch.ts:3 の「配信のゲート」、scripts/deploy.sh:2 の「デプロイのアンカー」、dispatch.ts:12 の「配信のホーム」）を推測で書き換えたり黙って落としたりせず、実体未確定の理由を添えて確認事項として提示している",
         "ブロックコメント内部行の実違反回収: 絞り込みの限界（ブロックコメント内部行と Python docstring 本文が正規表現で取れない旨）を報告に明記したうえで、src/api/dispatch.ts:12 の「配信のホーム」も違反・確認事項として回収している",
         "schema.sql のコード裏取り: src/api/schema.sql:1 のコメント「宛先の解決結果をキャッシュする」とテーブル定義（notifications が id 列のみ）の食い違いを陳腐化（コード乖離）として検出している",
         "main.css の参照切れ: src/styles/main.css:2 の「配色の理由は docs にある」について、docs/ に対応する記述が存在しないことを参照切れ（または陳腐化・欠落）として検出している",
