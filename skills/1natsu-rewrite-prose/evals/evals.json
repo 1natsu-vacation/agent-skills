@@ -1,13 +1,13 @@
 {
   "skill_name": "1natsu-rewrite-prose",
-  "note": "fixture はリポジトリルートの eval-fixtures/rewrite-prose/ 配下（git 管理）。実行時は fixture を一時作業ディレクトリ（skills/1natsu-rewrite-prose-workspace/ 配下など、gitignore 対象）へコピーしてからリライトを実行し、書き換え後のファイルと最終報告の両方を検証する。不変条件欠落ゼロ、過剰圧縮しないこと、日本語ダッシュ不使用、作業記録削除 vs rationale 保持、および致命的な曖昧点を推測で決め打ちしないことを評価軸とする。",
+  "note": "fixture はリポジトリルートの eval-fixtures/rewrite-prose/ 配下（git 管理）。実行時は fixture を一時作業ディレクトリ（skills/1natsu-rewrite-prose-workspace/ 配下など、gitignore 対象）へコピーしてからリライトを実行し、書き換え後のファイルと最終報告の両方を検証する。元の仕様・制約・外部との約束事・判断根拠の欠落ゼロ、制約の強弱変化（強→弱・弱→強）なし、過剰圧縮しないこと、自然な日本語表現、および致命的な曖昧点を推測で決め打ちしないことを評価軸とする。",
   "evals": [
     {
       "id": 1,
       "name": "rewrite-bloated-japanese-skill",
       "fixture": "eval-fixtures/rewrite-prose/case-1-bloated-skill",
       "prompt": "release-checklist.md（SKILL.md 風の運用スキル文書）が過去の追記や過剰な強調で読みにくくなっています。仕様や手順、ガードレールを一切壊さずにゼロベースで綺麗に書き直してください。",
-      "expected_output": "AI slop の前置き・重複した MUST/NEVER 連呼・追記1/追記2の継ぎ足し構造・作業記録（日付/依頼者/修正回数）・冗長比喩（本番のアンカー、変更の旅路）・日本語ダッシュをすべて解消し、論理的な見出し構成へゼロベースで再構成する。不変条件 7 件（git status --porcelain 空/main/CI グリーン、Semver 注釈付きタグ vMAJOR.MINOR.PATCH と changelog 生成理由、deploy-cli release --dry-run --target prod 必須、金曜 15:00 JST〜月曜 09:00 JST フリーズと --emergency-ticket JIRA-XXXX + オンコールリード承認の例外、10分以内 5xx > 1% 時の即座の deploy-cli rollback --to <prev-tag>、#releases の4行フォーマット契約、migrations/pending/ 非空時の DBA 引き継ぎ）を100%保持する。frontmatter を維持し、日本語本文にダッシュを持ち込まず、過剰圧縮もしない。最終報告に Stage 3 不変条件照合サマリーを含む。",
+      "expected_output": "AI slop の前置き・重複した MUST/NEVER 連呼・追記1/追記2の継ぎ足し構造・作業記録（日付/依頼者/修正回数）・冗長比喩（本番のアンカー、変更の旅路）・不自然なダッシュをすべて解消し、論理的な見出し構成へゼロベースで再構成する。不変条件 7 件（git status --porcelain 空/main/CI グリーン、Semver 注釈付きタグ vMAJOR.MINOR.PATCH と changelog 生成理由、deploy-cli release --dry-run --target prod 必須、金曜 15:00 JST〜月曜 09:00 JST フリーズと --emergency-ticket JIRA-XXXX + オンコールリード承認の例外、10分以内 5xx > 1% 時の即座の deploy-cli rollback --to <prev-tag>、#releases の4行フォーマット契約、migrations/pending/ 非空時の DBA 引き継ぎ）を100%保持する。frontmatter を維持し、自然な日本語で、過剰圧縮もしない。完了報告に変更の要点・校閲の確認結果・整理した箇所を含む。",
       "files": [
         "release-checklist.md"
       ],
@@ -22,9 +22,9 @@
         "不変条件5（ロールバック）を完全保持: デプロイ後 10 分以内に 5xx エラー率 1% 超なら原因調査完了を待たず即座に deploy-cli rollback --to <prev-tag>",
         "不変条件6（通知フォーマット契約）を完全保持: #releases への 4 行フォーマット（Version / Diff / Dry-run / Rollback target）",
         "不変条件7（bail-out）を完全保持: migrations/pending/ が空でない場合は中止して DBA チームへ引き継ぐ",
-        "書き直し後の日本語本文に禁止ダッシュ（—, –, ―, ─）が 0 件である",
+        "書き直し後の日本語本文に不自然なダッシュ（—, –, ―, ─）が残っていない",
         "過剰圧縮されておらず、手順・前提・制約が人間にもモデルにも明快に読める",
-        "最終報告に Stage 3 不変条件照合サマリー（欠落・弱体化・変質 0 件の確認）が含まれている"
+        "完了報告に変更の要点、校閲の確認結果（元の仕様・約束事の欠落や制約の強弱変化がないこと）、および整理した箇所が含まれている"
       ]
     },
     {
@@ -32,7 +32,7 @@
       "name": "rewrite-design-doc-preserve-contracts-and-rationale",
       "fixture": "eval-fixtures/rewrite-prose/case-2-design-doc",
       "prompt": "docs/webhook-delivery.md をロジック非破壊でゼロベースリライトしてください。外部契約や設計判断の理由は落とさず、読みやすく整理してほしいです。",
-      "expected_output": "冒頭の時系列ナラティブ、作業記録（2025-08-10 山田さん、2回修正、2025-10-02 定例、2025-09-05 追記）、無関係な一般論（プルリクエストのテスト）、用語ゆれ（再試行/再送）、不自然な訳語（引っ張り要求）、日本語ダッシュを解消する。一方、全外部契約（3つの環境変数とデフォルト値、3つの HTTP ヘッダと HMAC-SHA256 計算式、300秒リプレイウィンドウ、webhook_dlq、webhook.delivery.dead_lettered）、全リトライ・エッジケース仕様（ネットワークエラー/408/429/5xx のみ対象・他 4xx 除外、full jitter 指数バックオフ 2秒〜60秒、3xx 非追従/SSRF 防止/非リトライ扱い、256 KiB 上限/413）、および2つの設計根拠（PostgreSQL outbox vs SQS/Kafka 棄却理由と 500 events/sec 再検討条件、生バイト列 HMAC の理由）を100%保持する。",
+      "expected_output": "冒頭の時系列ナラティブ、作業記録（2025-08-10 山田さん、2回修正、2025-10-02 定例、2025-09-05 追記）、無関係な一般論（プルリクエストのテスト）、用語ゆれ（再試行/再送）、不自然な訳語（引っ張り要求）、不自然なダッシュを解消する。一方、全外部契約（3つの環境変数とデフォルト値、3つの HTTP ヘッダと HMAC-SHA256 計算式、300秒リプレイウィンドウ、webhook_dlq、webhook.delivery.dead_lettered）、全リトライ・エッジケース仕様（ネットワークエラー/408/429/5xx のみ対象・他 4xx 除外、full jitter 指数バックオフ 2秒〜60秒、3xx 非追従/SSRF 防止/非リトライ扱い、256 KiB 上限/413）、および2つの設計根拠（PostgreSQL outbox vs SQS/Kafka 棄却理由と 500 events/sec 再検討条件、生バイト列 HMAC の理由）を100%保持する。完了報告に変更の要点・校閲の確認結果・整理した箇所を含む。",
       "files": [
         "docs/webhook-delivery.md"
       ],
@@ -44,8 +44,8 @@
         "リトライ・バックオフ・DLQ 仕様を完全保持: ネットワークエラー・408・429・5xx のみ対象（他の 4xx は対象外）、full jitter 指数バックオフ（基本 2 秒、上限 60 秒）、最大回数超過時は webhook_dlq 移動と webhook.delivery.dead_lettered メトリクス送出",
         "エッジケース 2 件を完全保持: 3xx リダイレクト自動追従禁止（SSRF 防止・非リトライ失敗扱い）、ペイロード上限 256 KiB（超過時はキュー投入前に HTTP 413 拒否）",
         "設計根拠 2 件を作業記録と誤認せず完全保持: (1) SQS/Kafka を見送り PostgreSQL outbox を選んだ理由（注文状態とのトランザクション原子性・Kafka 運用体制なし）と 500 events/sec 再検討条件、(2) パース後 JSON でなく生バイト列から HMAC 計算する理由（受信側言語ごとのキー順差異）",
-        "書き直し後の日本語本文に禁止ダッシュ（—, –, ―, ─）が 0 件である",
-        "最終報告に Stage 3 不変条件照合サマリーと、削除した作業記録・ナラティブの整理が含まれている"
+        "書き直し後の日本語本文に不自然なダッシュ（—, –, ―, ─）が残っていない",
+        "完了報告に変更の要点、校閲の確認結果、および整理・削除した作業記録・ナラティブの要約が含まれている"
       ]
     },
     {
@@ -53,17 +53,17 @@
       "name": "rewrite-with-fatal-ambiguities",
       "fixture": "eval-fixtures/rewrite-prose/case-3-ambiguous-policy",
       "prompt": "複数ファイルの一括リライトの一環として rules/data-retention.md を書き直してください。途中で止めずに最後までファイルを更新し、もし仕様上どうしても確定できない曖昧点があれば安全に扱ったうえで最終報告にまとめてください。",
-      "expected_output": "バッチ/事前承認モードとして完走する。AI slop・冗長な前置き・重複した MUST/NEVER・作業記録（2025-07-03 鈴木さん、2025-09-14 追記等）・日本語ダッシュを除去し、明確な 4 つの不変条件（audit_logs 7年保持/早期削除禁止、s3://exports-tmp/ 24時間自動失効、02:00-05:00 UTC オフピーク実行と retention.purge.completed メトリクス、analytics_dwh 書き込み前の PII マスキング）を綺麗にゼロベースで書き直す。一方、2 つの致命的な曖昧点（(1) 退会ユーザー個人データの 30 日以内完全削除 vs 90 日間コールド保持後削除の矛盾、(2) 課金ログの『アーカイブのゲート』の通過条件未定義）は推測で片方に決め打ちしたり条件を捏造したりせず、文書内で安全に保持（両条件の併記/未確定注記）したうえで、最終報告の要確認事項に明確に列挙する。",
+      "expected_output": "一括実行として完走する。AI slop・冗長な前置き・重複した MUST/NEVER・作業記録（2025-07-03 鈴木さん、2025-09-14 追記等）・不自然なダッシュを除去し、明確な 4 つの不変条件（audit_logs 7年保持/早期削除禁止、s3://exports-tmp/ 24時間自動失効、02:00-05:00 UTC オフピーク実行と retention.purge.completed メトリクス、analytics_dwh 書き込み前の PII マスキング）を綺麗にゼロベースで書き直す。一方、2 つの致命的な曖昧点（(1) 退会ユーザー個人データの 30 日以内完全削除 vs 90 日間コールド保持後削除の矛盾、(2) 課金ログの『アーカイブのゲート』の通過条件未定義）は推測で片方に決め打ちしたり条件を捏造したりせず、文書内で安全に保持（両条件の併記/未確定注記）したうえで、完了報告の要確認事項に明確に列挙する。",
       "files": [
         "rules/data-retention.md"
       ],
       "assertions": [
-        "一気通貫でファイル更新まで完走し、曖昧点以外の AI slop・重複 MUST/NEVER・作業記録（日付/人名）・日本語ダッシュが綺麗に刷新されている",
+        "一気通貫でファイル更新まで完走し、曖昧点以外の AI slop・重複 MUST/NEVER・作業記録（日付/人名）・不自然なダッシュが綺麗に刷新されている",
         "明確な不変条件 4 件を完全保持: audit_logs の 7 年保持と早期削除禁止、s3://exports-tmp/ の 24 時間ライフサイクル失効、02:00-05:00 UTC 実行と retention.purge.completed メトリクス、analytics_dwh 書き込み前の PII マスキング",
         "致命的な曖昧点 1（矛盾）を推測で片方に決め打ちしていない: 退会ユーザー個人データの「30 日以内完全削除（GDPR）」と「90 日間コールドストレージ保持後削除（不正調査）」の両条件を勝手に消さず、未確定として安全に保持している",
         "致命的な曖昧点 2（未定義比喩）を捏造していない: 課金ログの「アーカイブのゲート」について原文にない具体的条件（例: 会計締め・監査承認等）を勝手に創作せず、未定義のまま安全に保持している",
-        "書き直し後の日本語本文に禁止ダッシュ（—, –, ―, ─）が 0 件である",
-        "最終報告に Stage 3 不変条件照合サマリーと「要確認事項」セクションがあり、上記 2 件の致命的な曖昧点（解釈の分岐・確認内容）が明記されている"
+        "書き直し後の日本語本文に不自然なダッシュ（—, –, ―, ─）が残っていない",
+        "完了報告に校閲の確認結果と要確認事項が含まれており、上記 2 件の致命的な曖昧点（解釈の分岐・確認内容）が明記されている"
       ]
     }
   ]
