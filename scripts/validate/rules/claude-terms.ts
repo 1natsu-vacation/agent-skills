@@ -8,31 +8,9 @@ import type { Diagnostic } from "../types.ts";
  * Explicit file-level allowlist for distributed skill files that legitimately
  * reference Claude Code concepts or paths.
  *
- * Tracked in #31 (core/adapter split for 1natsu-document-harness*):
- * once #31 lands, remove core files from this map and keep only adapter files.
+ * All distributed skills are agent-agnostic (#31), so the default allowlist is empty.
  */
-export const DEFAULT_CLAUDE_TERMS_ALLOWLIST: ReadonlyMap<string, string> = new Map([
-  [
-    "skills/1natsu-document-harness/SKILL.md",
-    "Targets CLAUDE.md/.claude/rules harness docs (to be split into core/adapter in #31)",
-  ],
-  [
-    "skills/1natsu-document-harness-audit/SKILL.md",
-    "Audits CLAUDE.md/.claude/rules and auto-memory (to be split into core/adapter in #31)",
-  ],
-  [
-    "skills/1natsu-document-harness-audit/references/memory-claude-code.md",
-    "Claude Code auto-memory adapter reference",
-  ],
-  [
-    "skills/1natsu-document-harness-model/SKILL.md",
-    "Documents CLAUDE.md/.claude/rules loading model (to be split into core/adapter in #31)",
-  ],
-  [
-    "skills/1natsu-document-harness-model/references/placement-guide.md",
-    "Placement guide for CLAUDE.md/.claude/rules (to be split into core/adapter in #31)",
-  ],
-]);
+export const DEFAULT_CLAUDE_TERMS_ALLOWLIST: ReadonlyMap<string, string> = new Map();
 
 interface TermPattern {
   label: string;

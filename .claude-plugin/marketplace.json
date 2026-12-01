@@ -44,14 +44,12 @@
     {
       "name": "1natsu-document-harness",
       "source": "./",
-      "description": "Harness documentation generation and audit with consistent placement and granularity.",
+      "description": "Agent-agnostic harness documentation generation, sync, and audit with consistent placement and granularity.",
       "category": "engineering",
       "license": "MIT",
-      "keywords": ["documentation", "claude-md", "audit"],
+      "keywords": ["documentation", "harness", "audit"],
       "skills": [
-        "./skills/1natsu-document-harness",
-        "./skills/1natsu-document-harness-audit",
-        "./skills/1natsu-document-harness-model"
+        "./skills/1natsu-document-harness"
       ]
     },
     {
