@@ -15,7 +15,6 @@ skills/*-workspace/**
 README.md
 AGENTS.md
 docs/**
-skills/1natsu-document-harness/**
 skills/1natsu-commit/**
 skills/1natsu-create-pr/**
 skills/1natsu-pr-review-handler/**
