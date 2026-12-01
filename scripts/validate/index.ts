@@ -1,7 +1,6 @@
 import { discoverSkillDirs } from "./fs.ts";
 import { checkClaudeTerms, DEFAULT_CLAUDE_TERMS_ALLOWLIST } from "./rules/claude-terms.ts";
 import { checkFrontmatter } from "./rules/frontmatter.ts";
-import { checkJapaneseDash } from "./rules/japanese-dash.ts";
 import { checkMarkdownLinks } from "./rules/links.ts";
 import { checkMarketplace } from "./rules/marketplace.ts";
 import { checkReadme } from "./rules/readme.ts";
@@ -25,7 +24,6 @@ export function validateRepo(
     ...checkReadme(rootDir, discovery),
     ...checkMarkdownLinks(rootDir, discovery),
     ...checkClaudeTerms(rootDir, discovery, allowlist),
-    ...checkJapaneseDash(rootDir, discovery),
     ...checkSkillSize(rootDir, discovery, maxSkillLines),
   ];
 

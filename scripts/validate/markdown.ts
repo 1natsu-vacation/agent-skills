@@ -191,42 +191,6 @@ export function stripInlineCodeFromUnfencedLines(lines: UnfencedLine[]): Unfence
   return results;
 }
 
-const JAPANESE_CHAR_RE = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/;
-
-export function hasJapanese(text: string): boolean {
-  return JAPANESE_CHAR_RE.test(text);
-}
-
-/**
- * If `line` is a Markdown table row (`| cell | cell |`), returns its cells.
- * Otherwise returns null.
- */
-export function parseTableRowCells(line: string): string[] | null {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("|") || !trimmed.endsWith("|") || trimmed.length < 2) {
-    return null;
-  }
-
-  const inner = trimmed.slice(1, -1);
-  const cells: string[] = [];
-  let current = "";
-
-  for (let i = 0; i < inner.length; i++) {
-    if (inner[i] === "\\" && i + 1 < inner.length && inner[i + 1] === "|") {
-      current += "|";
-      i++;
-    } else if (inner[i] === "|") {
-      cells.push(current);
-      current = "";
-    } else {
-      current += inner[i];
-    }
-  }
-  cells.push(current);
-
-  return cells;
-}
-
 export function countLines(content: string): number {
   if (content.length === 0) return 0;
   return content.replace(/\r?\n$/, "").split(/\r?\n/).length;
