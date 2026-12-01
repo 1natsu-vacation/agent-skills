@@ -1,3 +1,6 @@
+# Note: textlint passes these patterns to globSync({ dot: true, ignore }), not .gitignore syntax.
+# Use `dir/**` for directories and minimatch extglobs (e.g. `!(a|b)`); leading `/` and `!` negation do not work.
+
 # Permanent ignores
 node_modules/**
 CLAUDE.md
