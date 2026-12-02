@@ -2,6 +2,7 @@ import { discoverSkillDirs } from "./fs.ts";
 import { checkClaudeTerms, DEFAULT_CLAUDE_TERMS_ALLOWLIST } from "./rules/claude-terms.ts";
 import { checkFrontmatter } from "./rules/frontmatter.ts";
 import { checkGitignore } from "./rules/gitignore.ts";
+import { checkInternalSymlinks } from "./rules/internal-symlinks.ts";
 import { checkMarkdownLinks } from "./rules/links.ts";
 import { checkMarketplace } from "./rules/marketplace.ts";
 import { checkReadme } from "./rules/readme.ts";
@@ -26,6 +27,7 @@ export function validateRepo(
     ...checkMarkdownLinks(rootDir, discovery),
     ...checkClaudeTerms(rootDir, discovery, allowlist),
     ...checkGitignore(rootDir),
+    ...checkInternalSymlinks(rootDir, discovery),
     ...checkSkillSize(rootDir, discovery, maxSkillLines),
   ];
 

@@ -1,18 +1,38 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_CLAUDE_TERMS_ALLOWLIST, validateRepo } from "./validate.ts";
 
 const tempDirs: string[] = [];
 
-function createTempRepo(files: Record<string, string>): string {
+const DEFAULT_SYMLINKS: Record<string, string> = {
+  ".claude/skills/internal-tool": "../../.agents/skills/internal-tool",
+};
+
+function createTempRepo(
+  files: Record<string, string>,
+  symlinkOverrides: Record<string, string | null> = {},
+): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "agent-skills-validate-"));
   tempDirs.push(dir);
   for (const [relPath, content] of Object.entries(files)) {
     const absPath = path.join(dir, relPath);
     mkdirSync(path.dirname(absPath), { recursive: true });
     writeFileSync(absPath, content, "utf8");
+  }
+  const symlinks: Record<string, string> = { ...DEFAULT_SYMLINKS };
+  for (const [linkPath, target] of Object.entries(symlinkOverrides)) {
+    if (target === null) {
+      delete symlinks[linkPath];
+    } else {
+      symlinks[linkPath] = target;
+    }
+  }
+  for (const [linkRel, target] of Object.entries(symlinks)) {
+    const absLink = path.join(dir, linkRel);
+    mkdirSync(path.dirname(absLink), { recursive: true });
+    symlinkSync(target, absLink);
   }
   return dir;
 }
@@ -592,12 +612,14 @@ describe("Rule 6: .gitignore external skill isolation", () => {
     expect(result.errors.some((e) => e.rule === "gitignore/missing-file")).toBe(true);
   });
 
-  it("errors when .agents/skills/* or .claude/skills/* is missing or commented out", () => {
+  it("errors when .agents/skills/* or .claude/skills/* is missing, commented out, or has leading whitespace", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
         ".gitignore": [
           "skills/*-workspace/",
           "# .agents/skills/*",
+          " .agents/skills/*",
+          " .claude/skills/*",
           ".agents/skills/",
         ].join("\n"),
       }),
@@ -609,20 +631,112 @@ describe("Rule 6: .gitignore external skill isolation", () => {
     expect(rules).toContain("gitignore/missing-claude-skills-ignore");
   });
 
-  it("accepts leading-slash ignore patterns", () => {
+  it("accepts leading-slash patterns and trailing unescaped spaces", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
         ".gitignore": [
-          "/.agents/skills/*",
-          "!/.agents/skills/internal-tool/",
-          "/.claude/skills/*",
-          "!/.claude/skills/internal-tool",
+          "/.agents/skills/*   ",
+          "!/.agents/skills/internal-tool/  ",
+          "/.claude/skills/*  ",
+          "!/.claude/skills/internal-tool  ",
         ].join("\n"),
       }),
     );
 
     const result = validateRepo(root);
     expect(result.errors).toEqual([]);
+  });
+
+  it("errors when a later broad negation undoes .agents/skills/* or .claude/skills/*", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          ".agents/skills/*",
+          "!.agents/skills/internal-tool/",
+          "!.agents/skills/*",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool",
+          "!.claude/skills/**",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const rules = result.errors.map((e) => e.rule);
+    expect(rules).toContain("gitignore/negated-agents-skills-ignore");
+    expect(rules).toContain("gitignore/negated-claude-skills-ignore");
+  });
+
+  it("errors when internal skill exemptions are asymmetric or Claude symlink exemption has a trailing slash", () => {
+    const rootMissingAgents = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          ".agents/skills/*",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool",
+        ].join("\n"),
+      }),
+    );
+    expect(
+      validateRepo(rootMissingAgents).errors.some(
+        (e) => e.rule === "gitignore/missing-agents-skill-exemption",
+      ),
+    ).toBe(true);
+
+    const rootTrailingSlash = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          ".agents/skills/*",
+          "!.agents/skills/internal-tool/",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool/",
+        ].join("\n"),
+      }),
+    );
+    expect(
+      validateRepo(rootTrailingSlash).errors.some(
+        (e) => e.rule === "gitignore/claude-symlink-trailing-slash",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("Rule 7: internal skill Claude Code symlinks", () => {
+  it("errors when Claude Code symlink is missing", () => {
+    const root = createTempRepo(makeMinimalValidRepo(), {
+      ".claude/skills/internal-tool": null,
+    });
+    const result = validateRepo(root);
+    expect(
+      result.errors.some((e) => e.rule === "internal-symlinks/missing-claude-symlink"),
+    ).toBe(true);
+  });
+
+  it("errors when .claude/skills/<name> is a regular directory instead of a symlink", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".claude/skills/internal-tool/SKILL.md": "# Not a symlink\n",
+      }),
+      { ".claude/skills/internal-tool": null },
+    );
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "internal-symlinks/not-a-symlink")).toBe(true);
+  });
+
+  it("errors when Claude Code symlink is broken or points to a different directory", () => {
+    const brokenRoot = createTempRepo(makeMinimalValidRepo(), {
+      ".claude/skills/internal-tool": "../../.agents/skills/does-not-exist",
+    });
+    expect(
+      validateRepo(brokenRoot).errors.some((e) => e.rule === "internal-symlinks/broken-symlink"),
+    ).toBe(true);
+
+    const wrongTargetRoot = createTempRepo(makeMinimalValidRepo(), {
+      ".claude/skills/internal-tool": "../../skills/1natsu-sample",
+    });
+    expect(
+      validateRepo(wrongTargetRoot).errors.some((e) => e.rule === "internal-symlinks/wrong-target"),
+    ).toBe(true);
   });
 });
 

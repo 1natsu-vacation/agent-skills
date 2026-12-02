@@ -15,28 +15,66 @@ export interface SkillDirDiscovery {
 }
 
 /**
+ * Strip unescaped trailing ASCII spaces per Git's .gitignore specification.
+ * Leading whitespace is preserved because Git treats it as part of the pattern.
+ */
+function stripTrailingUnescapedSpaces(line: string): string {
+  let end = line.length;
+  while (end > 0 && line[end - 1] === " ") {
+    let backslashes = 0;
+    for (let i = end - 2; i >= 0 && line[i] === "\\"; i--) {
+      backslashes++;
+    }
+    if (backslashes % 2 === 1) {
+      break;
+    }
+    end--;
+  }
+  return line.slice(0, end);
+}
+
+/**
+ * Read active (non-blank, non-comment) patterns from `.gitignore`,
+ * preserving leading whitespace per Git's gitignore rules.
+ * Returns null if `.gitignore` does not exist.
+ */
+export function readGitignorePatterns(rootDir: string): string[] | null {
+  const gitignorePath = path.join(rootDir, ".gitignore");
+  if (!existsSync(gitignorePath)) return null;
+
+  const rawLines = readFileSync(gitignorePath, "utf8").split(/\r?\n/);
+  const patterns: string[] = [];
+
+  for (const rawLine of rawLines) {
+    if (rawLine.startsWith("#")) continue;
+    const pattern = stripTrailingUnescapedSpaces(rawLine);
+    if (pattern.length === 0) continue;
+    patterns.push(pattern);
+  }
+
+  return patterns;
+}
+
+/**
  * Parse .gitignore to determine whether .agents/skills/* is ignored by default
  * and, if so, which subdirectories are explicitly un-ignored via `!.agents/skills/<name>/`.
  */
 function parseInternalSkillsAllowFromGitignore(rootDir: string): Set<string> | null {
-  const gitignorePath = path.join(rootDir, ".gitignore");
-  if (!existsSync(gitignorePath)) return null;
+  const patterns = readGitignorePatterns(rootDir);
+  if (!patterns) return null;
 
-  const lines = readFileSync(gitignorePath, "utf8").split(/\r?\n/);
   let ignoresAll = false;
   const unignored = new Set<string>();
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-
+  for (const line of patterns) {
     if (line === ".agents/skills/*" || line === "/.agents/skills/*") {
       ignoresAll = true;
+      unignored.clear();
       continue;
     }
 
     const match = line.match(/^!\/?\.agents\/skills\/([^/]+)\/?$/);
-    if (match && match[1]) {
+    if (match && match[1] && !match[1].includes("*")) {
       unignored.add(match[1]);
     }
   }
