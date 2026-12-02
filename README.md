@@ -8,16 +8,6 @@ Use Git, Bun, and Node.js with network access to the npm registry and GitHub. Th
 
 If you use mise, run `mise install` from the checkout root. If your shell does not activate mise, start a shell with the installed tools using `mise exec -- bash`.
 
-Flatt accepts anonymous downloads with a lower rate limit. For authenticated downloads, Bun can use a token scoped to `npm.flatt.tech` in your user-level `~/.npmrc`.
-
-On Codex Cloud, allow `npm.flatt.tech` in the environment's network settings. To use authenticated downloads, bind `FLATT_NPM_TOKEN` as a network secret for that host and run this in the shell that will run the setup:
-
-```bash
-if [ -n "${FLATT_NPM_TOKEN:-}" ]; then
-  export BUN_CONFIG_TOKEN="$FLATT_NPM_TOKEN"
-fi
-```
-
 After cloning the repository or creating a worktree, run the following from the root of that checkout:
 
 ```bash
