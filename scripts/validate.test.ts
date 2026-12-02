@@ -20,6 +20,13 @@ function createTempRepo(files: Record<string, string>): string {
 function makeMinimalValidRepo(overrides: Record<string, string | null> = {}): Record<string, string> {
   const base: Record<string, string> = {
     "LICENSE": "MIT\n",
+    ".gitignore": [
+      "skills/*-workspace/",
+      ".agents/skills/*",
+      "!.agents/skills/internal-tool/",
+      ".claude/skills/*",
+      "!.claude/skills/internal-tool",
+    ].join("\n"),
     "AGENTS.md": "# Agent Skills\n\nガイドは [docs/guide.md](./docs/guide.md) を参照。\n",
     "docs/guide.md": "# ガイド\n\nルートの規約は [AGENTS.md](../AGENTS.md) を参照。\n",
     "README.md": [
@@ -71,7 +78,7 @@ function makeMinimalValidRepo(overrides: Record<string, string | null> = {}): Re
       "",
     ].join("\n"),
     "skills/1natsu-sample/references/detail.md": "# Detail\n\n詳細な説明。\n",
-    ".claude/skills/internal-tool/SKILL.md": [
+    ".agents/skills/internal-tool/SKILL.md": [
       "---",
       "name: internal-tool",
       "description: リポジトリ内部向けのツール。",
@@ -214,7 +221,7 @@ describe("Rule 1: frontmatter integrity", () => {
   it("detects internal skill missing metadata.internal: true", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
-        ".claude/skills/internal-tool/SKILL.md": [
+        ".agents/skills/internal-tool/SKILL.md": [
           "---",
           "name: internal-tool",
           "description: Internal skill without flag",
@@ -276,16 +283,18 @@ describe("Rule 1: frontmatter integrity", () => {
     );
   });
 
-  it("ignores *-workspace directories under skills/ and gitignored .claude/skills/* directories", () => {
+  it("ignores *-workspace directories under skills/ and gitignored .agents/skills/* directories", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
         ".gitignore": [
           "skills/*-workspace/",
+          ".agents/skills/*",
+          "!.agents/skills/internal-tool/",
           ".claude/skills/*",
-          "!.claude/skills/internal-tool/",
+          "!.claude/skills/internal-tool",
         ].join("\n"),
         "skills/sample-workspace/iteration-1/notes.md": "日本語 — ダッシュと CLAUDE.md と [壊れ](missing.md)",
-        ".claude/skills/third-party-skill/SKILL.md": "---\nname: third-party-skill\ndescription: third party\n---\n",
+        ".agents/skills/third-party-skill/SKILL.md": "---\nname: third-party-skill\ndescription: third party\n---\n",
       }),
     );
 

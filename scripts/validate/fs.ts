@@ -10,15 +10,15 @@ export interface SkillDirDiscovery {
   distributedSkills: string[];
   /** Non-hidden, non-workspace directory names under skills/ missing the 1natsu- prefix */
   unexpectedSkillDirs: string[];
-  /** Repo-managed directory names under .claude/skills/ */
+  /** Repo-managed directory names under .agents/skills/ */
   internalSkills: string[];
 }
 
 /**
- * Parse .gitignore to determine whether .claude/skills/* is ignored by default
- * and, if so, which subdirectories are explicitly un-ignored via `!.claude/skills/<name>/`.
+ * Parse .gitignore to determine whether .agents/skills/* is ignored by default
+ * and, if so, which subdirectories are explicitly un-ignored via `!.agents/skills/<name>/`.
  */
-function parseClaudeSkillsAllowFromGitignore(rootDir: string): Set<string> | null {
+function parseInternalSkillsAllowFromGitignore(rootDir: string): Set<string> | null {
   const gitignorePath = path.join(rootDir, ".gitignore");
   if (!existsSync(gitignorePath)) return null;
 
@@ -30,12 +30,12 @@ function parseClaudeSkillsAllowFromGitignore(rootDir: string): Set<string> | nul
     const line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
 
-    if (line === ".claude/skills/*" || line === "/.claude/skills/*") {
+    if (line === ".agents/skills/*" || line === "/.agents/skills/*") {
       ignoresAll = true;
       continue;
     }
 
-    const match = line.match(/^!\/?\.claude\/skills\/([^/]+)\/?$/);
+    const match = line.match(/^!\/?\.agents\/skills\/([^/]+)\/?$/);
     if (match && match[1]) {
       unignored.add(match[1]);
     }
@@ -81,8 +81,8 @@ export function discoverSkillDirs(rootDir: string): SkillDirDiscovery {
     }
   }
 
-  const allInternalDirs = listImmediateDirs(path.join(rootDir, ".claude", "skills"));
-  const unignoredInternal = parseClaudeSkillsAllowFromGitignore(rootDir);
+  const allInternalDirs = listImmediateDirs(path.join(rootDir, ".agents", "skills"));
+  const unignoredInternal = parseInternalSkillsAllowFromGitignore(rootDir);
   const internalSkills = unignoredInternal
     ? allInternalDirs.filter((name) => unignoredInternal.has(name))
     : allInternalDirs;

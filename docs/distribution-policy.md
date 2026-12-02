@@ -1,12 +1,12 @@
 # 配布チャネルの選定判断
 
-このリポジトリの配布形態に関する判断と経緯をまとめる。チャネル一覧と運用規約は [AGENTS.md](../AGENTS.md)、公開ランブックは `.claude/skills/publish-this-repo` を参照する。
+このリポジトリの配布形態に関する判断と経緯をまとめる。チャネル一覧と運用規約は [AGENTS.md](../AGENTS.md)、公開ランブックは `.agents/skills/publish-this-repo` を参照する。
 
 ## 公開の運用形態とブランチ方針
 
 ### 手動・ローカル運用を維持する
 
-公開（`gh skill publish` による GitHub Release 作成）は手動・ローカル運用とし、CI や GitHub Actions は導入していない。Release と semver タグを公開ゲートにする理由と手順は `.claude/skills/publish-this-repo` を参照する。
+公開（`gh skill publish` による GitHub Release 作成）は手動・ローカル運用とし、CI や GitHub Actions は導入していない。Release と semver タグを公開ゲートにする理由と手順は `.agents/skills/publish-this-repo` を参照する。
 
 ### リリースブランチ運用を採らない
 

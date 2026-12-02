@@ -32,7 +32,7 @@ function checkSkillFrontmatter(
   const relPath =
     kind === "distributed"
       ? `skills/${dirName}/SKILL.md`
-      : `.claude/skills/${dirName}/SKILL.md`;
+      : `.agents/skills/${dirName}/SKILL.md`;
   const absPath = path.join(rootDir, relPath);
 
   if (!existsSync(absPath)) {
