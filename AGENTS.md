@@ -14,8 +14,10 @@
 docs/
 ├── distribution-policy.md  # 配布チャネル選定の判断・経緯と上流仕様の参照先
 └── local-verification.md   # マージ前のローカル実機検証手順
+evals/
+└── <skill-name>/           # Eval 定義
 eval-fixtures/
-└── <domain>/               # 静的ツリー型の eval fixture
+└── <domain>/               # Eval の入力資産
 skills/
 └── 1natsu-<skill-name>/
     └── SKILL.md            # 配布対象スキル（YAML frontmatter + Markdown 本文）
@@ -76,14 +78,14 @@ claude plugin validate .                      # marketplace.json のスキーマ
 - **常設の静的検査（Layer 1）**: `bun run check` が担う。`bun run validate`（`scripts/validate.ts` による構造・整合性検証）と `bun run lint:text`（textlint による en/ja 自然言語 Lint）を、トークン消費なし・決定論で実行する。`validate` は frontmatter、`marketplace.json`、`README.md`、相対リンク、配布スキルへの意図しない Claude Code 固有要素の混入などを検査する。
 - **動的 Eval（Layer 2）**: `anthropics/skills` の `skill-creator` を汎用スキルとして利用する。テスト実行・採点・比較・集計・HTML ビューアはエージェント非依存の手順と純粋 Python で動作する。`claude -p` に依存する Description Optimization（`scripts/run_loop.py`）のみ Claude Code 限定の任意ステップとして扱う。
   - **導入と復元**: 外部スキルは `skills-lock.json` で pin して管理する。導入される実体や symlink（`.agents/skills/skill-creator` や `.claude/skills/skill-creator` など）は `node_modules/` と同じく `.gitignore` 対象とする。クローン後や新規環境では `bun run setup:skills` で復元する。更新時は配布対象 `skills/` への誤 symlink を防ぐため、対象エージェントを明示する。具体的には `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように実行する。
-  - **実行**: 対象スキルの `evals/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。
+  - **実行**: スキル本体は `skills/<name>/SKILL.md`、eval 定義は `evals/<name>/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。
 
 ### Eval 資産の配置ルール
 
-- **eval 定義**: 各スキルの `skills/<name>/evals/evals.json` に置く。
-- **fixture（eval の入力資産）**: 再生成不能なため必ず git 管理する。`evals.json` から参照されるため、欠けると再クローン後に evals を実行できない。形態に応じて配置先を分ける。
-  - **生成スクリプト型**（使い捨て環境を作る `.sh` など）: スキル内の `evals/fixtures/` に置く（例: `1natsu-auto-resolve-conflicts`）。
-  - **静的ツリー型**（repo や memory などのスナップショット）: ルートの `eval-fixtures/<ドメイン>/` に置く（例: `eval-fixtures/document-harness/`）。
+- **eval 定義**: ルートの `evals/<name>/evals.json` に置く。Vercel `skills add` はスキルディレクトリを再帰的にコピーするため、配布対象の `skills/<name>/` から eval 資産を分離する。
+- **fixture（eval の入力資産）**: 生成スクリプトと静的ツリーは `eval-fixtures/<ドメイン>/` に置き、git で管理する。定義中の `fixture` はリポジトリルートからの相対パスとする。
+  - 生成スクリプトを実行するプロンプトでは、`<fixture>` をスクリプトの絶対パスに置き換える。
+  - 静的ツリーの `files` は fixture ディレクトリからの相対パスとして解決する。
 - **実行結果（iteration 出力）**: `skills/<name>-workspace/` に置く。`.gitignore` 対象であり、絶対パスや一時状態を含む**再生成可能物のみ**を置く。fixture はここに置かない。
 
 ### 比較 eval の設計知見
