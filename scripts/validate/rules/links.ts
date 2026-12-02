@@ -319,7 +319,7 @@ export function checkMarkdownLinks(
   }
 
   for (const dirName of discovery.internalSkills) {
-    files.push(...collectMarkdownFiles(rootDir, `.claude/skills/${dirName}`));
+    files.push(...collectMarkdownFiles(rootDir, `.agents/skills/${dirName}`));
   }
 
   for (const relFile of files) {

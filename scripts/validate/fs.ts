@@ -10,34 +10,100 @@ export interface SkillDirDiscovery {
   distributedSkills: string[];
   /** Non-hidden, non-workspace directory names under skills/ missing the 1natsu- prefix */
   unexpectedSkillDirs: string[];
-  /** Repo-managed directory names under .claude/skills/ */
+  /** Repo-managed directory names under .agents/skills/ */
   internalSkills: string[];
 }
 
 /**
- * Parse .gitignore to determine whether .claude/skills/* is ignored by default
- * and, if so, which subdirectories are explicitly un-ignored via `!.claude/skills/<name>/`.
+ * Strip unescaped trailing ASCII spaces per Git's .gitignore specification.
+ * Leading whitespace is preserved because Git treats it as part of the pattern.
  */
-function parseClaudeSkillsAllowFromGitignore(rootDir: string): Set<string> | null {
+function stripTrailingUnescapedSpaces(line: string): string {
+  let end = line.length;
+  while (end > 0 && line[end - 1] === " ") {
+    let backslashes = 0;
+    for (let i = end - 2; i >= 0 && line[i] === "\\"; i--) {
+      backslashes++;
+    }
+    if (backslashes % 2 === 1) {
+      break;
+    }
+    end--;
+  }
+  return line.slice(0, end);
+}
+
+/**
+ * Read active (non-blank, non-comment) patterns from `.gitignore`,
+ * preserving leading whitespace per Git's gitignore rules.
+ * Returns null if `.gitignore` does not exist.
+ */
+export function readGitignorePatterns(rootDir: string): string[] | null {
   const gitignorePath = path.join(rootDir, ".gitignore");
   if (!existsSync(gitignorePath)) return null;
 
-  const lines = readFileSync(gitignorePath, "utf8").split(/\r?\n/);
+  const rawLines = readFileSync(gitignorePath, "utf8").split(/\r?\n/);
+  const patterns: string[] = [];
+
+  for (const rawLine of rawLines) {
+    if (rawLine.startsWith("#")) continue;
+    const pattern = stripTrailingUnescapedSpaces(rawLine);
+    if (pattern.length === 0) continue;
+    patterns.push(pattern);
+  }
+
+  return patterns;
+}
+
+function normalizeLeadingSlash(pattern: string): string {
+  return pattern.startsWith("/") ? pattern.slice(1) : pattern;
+}
+
+/**
+ * Parse .gitignore to determine whether .agents/skills/* is ignored by default
+ * and, if so, which subdirectories are effectively un-ignored via `!.agents/skills/<name>/`.
+ */
+function parseInternalSkillsAllowFromGitignore(rootDir: string): Set<string> | null {
+  const patterns = readGitignorePatterns(rootDir);
+  if (!patterns) return null;
+
   let ignoresAll = false;
   const unignored = new Set<string>();
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-
-    if (line === ".claude/skills/*" || line === "/.claude/skills/*") {
-      ignoresAll = true;
+  for (const line of patterns) {
+    const normalized = normalizeLeadingSlash(line);
+    if (
+      normalized === ".agents/skills/*" ||
+      normalized === ".agents/skills/**" ||
+      normalized === "*" ||
+      normalized === "**"
+    ) {
+      if (normalized === ".agents/skills/*") {
+        ignoresAll = true;
+      }
+      unignored.clear();
       continue;
     }
 
-    const match = line.match(/^!\/?\.claude\/skills\/([^/]+)\/?$/);
-    if (match && match[1]) {
-      unignored.add(match[1]);
+    const exemptMatch = line.match(/^!\/?\.agents\/skills\/([^/]+)\/?$/);
+    if (exemptMatch && exemptMatch[1] && !exemptMatch[1].includes("*")) {
+      unignored.add(exemptMatch[1]);
+      continue;
+    }
+
+    if (!line.startsWith("!")) {
+      for (const name of [...unignored]) {
+        if (
+          normalized === `.agents/skills/${name}` ||
+          normalized === `.agents/skills/${name}/` ||
+          normalized === `.agents/skills/${name}/*` ||
+          normalized === `.agents/skills/${name}/**` ||
+          line === name ||
+          line === `${name}/`
+        ) {
+          unignored.delete(name);
+        }
+      }
     }
   }
 
@@ -81,8 +147,8 @@ export function discoverSkillDirs(rootDir: string): SkillDirDiscovery {
     }
   }
 
-  const allInternalDirs = listImmediateDirs(path.join(rootDir, ".claude", "skills"));
-  const unignoredInternal = parseClaudeSkillsAllowFromGitignore(rootDir);
+  const allInternalDirs = listImmediateDirs(path.join(rootDir, ".agents", "skills"));
+  const unignoredInternal = parseInternalSkillsAllowFromGitignore(rootDir);
   const internalSkills = unignoredInternal
     ? allInternalDirs.filter((name) => unignoredInternal.has(name))
     : allInternalDirs;

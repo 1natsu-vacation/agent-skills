@@ -148,12 +148,12 @@ vite.config.ts.timestamp-*
 # fixture はここに置かない。規約は CLAUDE.md「Evals」参照。
 skills/*-workspace/
 
-# `.claude/skills/` は `gh skill install` の取り込み先として gh CLI が前提にする
-# 場所のため、デフォルト ignore（他著者のスキルを誤って含めない）。
-# Internal skill は `!.claude/skills/<name>/` で個別に例外指定する。
-.claude/skills/*
-!.claude/skills/publish-this-repo/
+# `.agents/skills/` は外部スキル（skill-creator 等、`skills-lock.json` で管理）の展開先かつ
+# `gh skill install` の取り込み先のためデフォルト ignore とし、リポジトリ管理の Internal skill のみ例外指定する。
+.agents/skills/*
+!.agents/skills/publish-this-repo/
 
-# 外部スキル（例: anthropics/skills の skill-creator）の実体置き場。
-# node_modules と同様に外部依存として扱い、skills-lock.json で pin して `bun run setup:skills` で復元する。
-.agents/skills/
+# `.claude/skills/` も外部スキルや `gh skill install` の取り込み先のためデフォルト ignore とし、
+# Claude Code 向けに `.agents/skills/` へ張る Internal skill の symlink のみ例外指定する（symlink のため末尾 `/` なし）。
+.claude/skills/*
+!.claude/skills/publish-this-repo

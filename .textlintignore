@@ -6,10 +6,6 @@ node_modules/**
 CLAUDE.md
 eval-fixtures/**
 skills/*-workspace/**
-# Exclude locally installed external skills (mirrors .gitignore)
-.agents/skills/**
-.claude/skills/!(publish-this-repo)/**
-
-# Legacy docs pending rewrite (#33)
-# Remove entries as each skill or doc is rewritten so textlint enforces them going forward.
-.claude/skills/publish-this-repo/**
+# Exclude locally installed external skills and Claude Code symlinks (mirrors .gitignore)
+.agents/skills/!(publish-this-repo)/**
+.claude/skills/**
