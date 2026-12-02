@@ -60,8 +60,8 @@ ours と theirs がそれぞれ別の機能を実装しているのに片側を�
 auto モードと異なり、**fetch や merge を実行する前に必ず人間の承認を取る**。
 
 1. **前提確認**: 進行中の git 操作がなく、ワーキングツリーが clean であることを確かめる。未コミット変更があれば、先に commit か stash するよう伝える。
-2. **base ブランチの特定と提示**: `gh pr view --json baseRefName,mergeable,mergeStateStatus`（利用可能な場合）→ `@{upstream}` / default ブランチの順で base を割り出す。特定できたら `git merge origin/<base>` で追従してよいか確認し、不明なら人間に尋ねる。
-3. **承認後の追従実行**: 既定は `git fetch origin <base>` → `git merge origin/<base>` とする（force-push 不要で PR レビュー履歴が維持されるため）。**remote や `origin` がない環境では fetch を省き、ローカルの base ブランチを直接取り込む（`git merge <base>`）。** ローカル base もなければ人間に確認する。
+2. **base ブランチと remote の特定・提示**: `gh pr view --json baseRefName,mergeable,mergeStateStatus`（利用可能な場合）で base を確認する。取得できない場合はリポジトリの default ブランチ（`git symbolic-ref refs/remotes/<remote>/HEAD` 等）を候補にする。追跡ブランチ（`@{upstream}`）は同名 feature ブランチを指すことが多いため base と決め打ちしない。fork 運用を含め PR の base がある remote（通常は `origin`、fork では `upstream` 等）も特定し、`<remote>/<base>` へ追従してよいか確認する（特定できなければ人間に尋ねる）。
+3. **承認後の追従実行**: 既定は `git fetch <remote> <base>` → `git merge <remote>/<base>` とする（force-push 不要で PR レビュー履歴が維持されるため）。**該当する remote がない環境では fetch を省き、ローカルの base ブランチを直接取り込む（`git merge <base>`）。** ローカル base もなければ人間に確認する。
    - 衝突なしで完了したら、追従完了を報告して終了する（解消対象なし）。
    - 衝突が発生したら、Phase 0 に合流する。
 
@@ -76,7 +76,7 @@ git status
 git config rerere.enabled
 ```
 
-rerere（reuse recorded resolution）が有効な場合は、`git rerere status` で自動解消済み箇所を確認する。適用済みファイルがあれば「rerere が以前の解消を再適用した」と伝えて人間に内容確認を求め、怪しい場合は `git rerere forget <file>` での取り消しを提案する。rerere が無効なら言及不要であり、有効化も提案しない（設定変更はユーザー判断領域）。
+rerere（reuse recorded resolution）が有効な場合は、`git rerere status` で記録対象パスを確認する。この出力だけでは自動解消済みと断定できないため、`git rerere diff` や作業ツリー上のマーカー有無で再適用された内容を別途確かめる。再適用を確認できたファイルがあれば「rerere が以前の解消を再適用した」と伝えて人間に内容確認を求める。怪しい場合は、`git rerere forget <file>`（記録のリセットのみ）と `git checkout --merge -- <file>`（作業ツリーへの競合状態の復元）を合わせて取り消しを提案する。rerere が無効なら言及不要であり、有効化も提案しない（設定変更はユーザー判断領域）。
 
 ### Phase 1: コンフリクト全体の俯瞰
 
@@ -103,8 +103,11 @@ git log --oneline REBASE_HEAD~1..REBASE_HEAD -- <conflicted-files> # rebase
 
 ```bash
 git log --oneline --all -- <file>
-git log -p MERGE_HEAD -- <file>  # 相手側の変更履歴
-git log -p HEAD -- <file>        # 自分側の変更履歴
+git log -p HEAD -- <file>            # 自分側の変更履歴
+# 相手側の変更履歴（操作種別に応じた参照を使う）
+git log -p MERGE_HEAD -- <file>      # merge
+git log -p REBASE_HEAD -- <file>     # rebase
+git log -p CHERRY_PICK_HEAD -- <file> # cherry-pick
 ```
 
 コミットメッセージ、PR の文脈、周辺コードから、各ハンクの「なぜこう変わったか」を突き止める。
@@ -158,10 +161,13 @@ JWT版に移植するのが妥当です。
 
 ### Phase 3: 全体確認とステージング
 
-全ファイルの解消が完了したら、未解消が残っていないことと全体差分を確認する。
+全ファイルの解消が完了したら、ステージング前の状態で作業ツリー上のコンフリクトマーカー不在と全体差分を確認する（Phase 2 で `git add` していないため、この時点では index に unmerged 状態が残る）。
 
 ```bash
-git diff --name-only --diff-filter=U
+# 作業ツリーにコンフリクトマーカーが残っていないか確認
+git diff --check
+
+# 解消結果の全体差分を確認（まだステージング前）
 git diff
 ```
 
@@ -169,15 +175,18 @@ git diff
 
 1. **解消サマリー**: 各ファイルでどう解消したかの一覧を提示する。
 2. **全体の差分確認**: IDE の Diff ビューで全体を通覧するよう促し、やり直したい箇所があれば手戻りに対応する。
-3. **ステージングの確認**: 承認を得てから全ファイルをまとめて `git add <resolved-file-1> <resolved-file-2> ...` する。
-4. **次のアクションの提示**: 操作種別に応じた選択肢を示す。
+3. **コミット方式の選択（merge 時）とステージング**: merge の場合は、ステージング前に「通常の 1 コミット」か「履歴優先の 2 段コミット」かを人間へ確認する（採用は人間に委ね、AI が勝手に 2 段で確定しない）。
+   - **通常（1 コミット／rebase／cherry-pick）**: 承認を得てから全ファイルをまとめて `git add <resolved-file-1> <resolved-file-2> ...` する。その後、`git diff --name-only --diff-filter=U` が空になったことを確認する。
+   - **merge で 2 段コミットを選んだ場合**: 先に通常 `git add` すると index の unmerged 状態が消え、スナップショットを復元できなくなる。通常のステージングは行わず、次の順で進める（`1natsu-auto-resolve-conflicts` 同梱時は `references/two-stage-commit.md` の詳細手順を参照してもよい）。
+     1. 対象一覧（`git diff --name-only --diff-filter=U`）を確定し、検証済みの解消後ファイルを `mktemp -d` の一意ディレクトリへ退避する。
+     2. `git checkout --merge -- <file>` で index からマーカー入りの衝突原文を復元し、`git add` → `git commit --no-verify` で①スナップショットコミット（2 親）を作成する。
+     3. 退避した解消後ファイルを書き戻して `git add` → 通常 `git commit` で②解消コミット（1 親）を作成し、一時ディレクトリを削除する。
+4. **次のアクションの提示（通常ルート時）**: 操作種別に応じた選択肢を示す。
    - `git commit` でマージコミットを作成（merge）
    - `git rebase --continue`（rebase）
    - `git cherry-pick --continue`（cherry-pick）
    - コミット前にビルドやテストを実行して確認
    - コミットせずに終了（人間が後で手動コミット）
-
-**merge 時の 2 段コミット提案（推奨提示のみ）**: レビュワーが解消差分を `git diff <①>..<②>` で辿れるよう、2 段コミットを選択肢として提案してよい。手順は①マーカー入りのまま `git commit --no-verify` → ②解消後を書き戻して通常 `git commit` とする。`1natsu-auto-resolve-conflicts` が同梱されていれば `references/two-stage-commit.md` を参照してよく、単体導入時は本手順で完結する。採用するか通常の 1 コミットにするかは人間に委ね、AI が勝手に 2 段で確定しない。
 
 **AI が勝手にコミットや `--continue` を実行しない。** 必ず人間の明示的な指示を待つ。
 

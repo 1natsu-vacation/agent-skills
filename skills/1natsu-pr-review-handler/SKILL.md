@@ -28,19 +28,21 @@ PR_NUMBER=<番号>
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 PR_AUTHOR=<PR作成者のlogin>
 
-# 1. インラインコメント（特定行への指摘）
-gh api repos/$REPO/pulls/$PR_NUMBER/comments \
-  --jq '.[] | select(.in_reply_to_id == null) | {id, path, line, position, body, user: .user.login}'
+# 1. インラインコメント（特定行への指摘とスレッド返信を全ページ取得）
+gh api --paginate repos/$REPO/pulls/$PR_NUMBER/comments \
+  --jq '.[] | {id, in_reply_to_id, path, line, position, body, user: .user.login}'
 
-# 2. レビュー本文（CHANGES_REQUESTED 等の本文・折りたたみ内の nitpick を含む）
-gh api repos/$REPO/pulls/$PR_NUMBER/reviews \
+# 2. レビュー本文（CHANGES_REQUESTED 等の本文・折りたたみ内の nitpick を全ページ取得）
+gh api --paginate repos/$REPO/pulls/$PR_NUMBER/reviews \
   --jq '.[] | select(.state != "APPROVED" and .body != "") | {id, body, state, user: .user.login}'
 
-# 3. PR会話欄の一般コメント（Qodo 等の AI レビューや全体の指摘）
-gh api repos/$REPO/issues/$PR_NUMBER/comments \
+# 3. PR会話欄の一般コメント（Qodo 等の AI レビューや全体の指摘を全ページ取得）
+gh api --paginate repos/$REPO/issues/$PR_NUMBER/comments \
   --jq '.[] | {id, body, user: .user.login}'
 ```
 
+- いずれのソースも 30 件超で取りこぼさないよう必ず `--paginate` を付ける
+- インラインコメントは `in_reply_to_id` で親コメントと返信を紐づけ、スレッド内の返信も文脈（追加の修正要求や既返信の確認）に含めて判断する
 - CodeRabbitなどのAIレビューツールは、レビュー本文の `<details>` タグ内にnitpickを折りたたんで書くことが多い。折りたたみの中身も必ず確認する
 - Qodoなど一部のAIレビューツールは、インラインではなくPR会話欄（`issues/$PR_NUMBER/comments`）にのみ指摘を投稿する
 
@@ -159,6 +161,8 @@ https://github.com/$REPO/commit/$COMMIT_SHA
 
 PRにサマリーコメントを**1つだけ**投稿する。該当項目がないセクション（「見送り」「要確認」など）は省略する。フッター署名のフォールバック方針はステップ7と同じ。
 
+`'EOF'` の単一引用ヒアドキュメント内ではシェル変数が展開されないため、投稿前に `<REPO>`・`<COMMIT_SHA>`・`<FILE_PATH>`・`<LINE>` などを実値へ置き換えて記述する。本文中のバッククォートがコマンド置換されないよう、`<<'EOF'` の引用自体は外さない。
+
 ```bash
 COMMIT_SHA=$(git rev-parse HEAD)
 
@@ -166,7 +170,7 @@ gh pr comment $PR_NUMBER --body "$(cat <<'EOF'
 ## レビュー対応サマリー
 
 ### 対応済み
-- **[コメントの要約]**: [対応内容] ([`$FILE_PATH#L$LINE`](https://github.com/$REPO/blob/$COMMIT_SHA/$FILE_PATH#L$LINE))
+- **[コメントの要約]**: [対応内容] ([`<FILE_PATH>#L<LINE>`](https://github.com/<REPO>/blob/<COMMIT_SHA>/<FILE_PATH>#L<LINE>))
 - ...
 
 ### 見送り
@@ -178,7 +182,7 @@ gh pr comment $PR_NUMBER --body "$(cat <<'EOF'
 - ...
 
 ---
-<sub>🤖 by [1natsu-pr-review-handler](https://github.com/1natsu-vacation/agent-skills) | $AI_TOOL ($MODEL_NAME)</sub>
+<sub>🤖 by [1natsu-pr-review-handler](https://github.com/1natsu-vacation/agent-skills) | <AI_TOOL> (<MODEL_NAME>)</sub>
 EOF
 )"
 ```

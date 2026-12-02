@@ -12,7 +12,7 @@
 
 skills CLI は ref 未指定時、`HEAD`（デフォルトブランチ）→ `main` → `master` の順に参照先を解決する。リリース軸を別ブランチに分けても、デフォルトブランチが開発軸のままなら Vercel `skills` と apm は未リリース状態を配り続ける。全チャネルをリリース軸へ揃えるにはデフォルトブランチ自体を移す必要があり、運用の手間が利得を上回る。
 
-そのため Claude Code plugin チャネルも既存の互換チャネルと同じデフォルトブランチ追従に揃え、正規リリースは `gh skill publish` の Release のみに限定する。タグ固定が必要な利用者は、各インストーラの `#vX.Y.Z` 指定で対応できる。
+そのため Claude Code plugin チャネルも既存の互換チャネルと同じデフォルトブランチ追従に揃え、正規リリースは `gh skill publish` の Release のみに限定する。タグ固定が必要な利用者は、各インストーラの固定構文（`apm` なら `#vX.Y.Z`、`gh skill install` なら `--pin vX.Y.Z` または `<skill>@vX.Y.Z`）で対応できる。
 
 ## apm: Skill collection のまま維持し、ルート `apm.yml` を置かない
 

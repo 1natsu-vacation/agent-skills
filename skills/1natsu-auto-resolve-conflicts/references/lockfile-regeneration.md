@@ -49,7 +49,7 @@ lockfile は依存グラフ全体の整合性を表す機械生成ファイル�
 | `uv.lock` | `pyproject.toml` | `uv lock` | `uv sync --frozen` |
 | `Pipfile.lock` | `Pipfile` | `pipenv lock` | `pipenv install --deploy --ignore-pipfile` |
 | `Gemfile.lock` | `Gemfile` | `bundle install` | `bundle install --frozen` |
-| `composer.lock` | `composer.json` | `composer update --lock` | `composer install` |
+| `composer.lock` | `composer.json` | `composer update --lock`（既存ロックを削除せず競合解消後に実行） | `composer validate --strict` + `composer install` |
 | `mix.lock` (Elixir) | `mix.exs` | `mix deps.get` | `mix deps.get --check-locked` |
 | `flake.lock` (Nix flakes) | `flake.nix` | `nix flake lock` | `nix flake check` |
 
@@ -75,8 +75,8 @@ frozen 検証成功 → Phase 3 の通常検証へ進む
 ### 手順
 
 1. **manifest の状態確認**: manifest が未解消なら先に Auto-OK ループで解消する（片側のみ manifest 変更・他方は lockfile のみの場合は、変更側 manifest を採用する）。
-2. **削除と再生成**: 既存の競合 lockfile を `rm -f <lockfile>` で消してから再生成コマンド（例: `pnpm install`）を実行する。この時点でも **`git add` しない**（Phase 4 の 2 段コミット集合に含めるため）。
-3. **frozen 検証**: 対応表の frozen / immutable 検証コマンドを実行し、終了コード 0 を確認する。非ゼロなら bail-out する。
+2. **削除と再生成**: 既存の競合 lockfile を `rm -f <lockfile>` で消してから再生成コマンド（例: `pnpm install`）を実行する。ただし Composer（`composer update --lock`）は既存ロックを保持してハッシュを更新する仕組みのため、`composer.lock` を削除せず競合解消後に更新する。いずれもこの時点では **`git add` しない**（Phase 4 の 2 段コミット集合に含めるため）。
+3. **frozen 検証**: 対応表の frozen / immutable 検証コマンド（Composer では `composer validate --strict` を含む）を実行し、終了コード 0 を確認する。非ゼロなら bail-out する。
 4. **記録**: Phase 4 の解消サマリには `references/two-stage-commit.md` の `regenerated` 書式でコマンドと検証結果を残す。
 
 ## モノレポ・オフライン環境での注意

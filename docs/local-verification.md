@@ -6,7 +6,7 @@
 
 ## 準備: 使い捨てディレクトリの作成
 
-検証はすべて使い捨てディレクトリで実行する。`mktemp -d` を引数なしで呼ぶと `$TMPDIR` ではなく `/var/folders/...` 側を使うため、サンドボックス下のエージェントが実行すると `Operation not permitted` で落ちる。必ずテンプレートを明示する。
+静的検証と Vercel `skills` の一覧確認（`bunx skills add . --list`）はリポジトリルートで実行する。実際にファイルを配置するインストール確認はすべて使い捨てディレクトリで行う。`mktemp -d` を引数なしで呼ぶと `$TMPDIR` ではなく `/var/folders/...` 側を使うため、サンドボックス下のエージェントが実行すると `Operation not permitted` で落ちる。必ずテンプレートを明示する。
 
 ```bash
 D=$(mktemp -d "$TMPDIR/verify.XXXXXX")
@@ -89,4 +89,4 @@ cd "$D" && apm install "1natsu-vacation/agent-skills#<branch>" --skill 1natsu-hu
 
 ## 後片付け
 
-使い捨てディレクトリと `CLAUDE_CONFIG_DIR`（`$CFG`）を削除する。Claude Code 側のキャッシュも `$CFG` 配下に置かれるため、ディレクトリごと消せば何も残らない。
+push 前・push 後の各手順で作成した使い捨てディレクトリと `CLAUDE_CONFIG_DIR` をすべて削除する。同じ変数名（`D` や `CFG`）を再代入した場合は、上書き前に削除するか別名で保持して取りこぼさないようにする。Claude Code 側のキャッシュも `$CFG` 配下に置かれるため、ディレクトリごと消せば何も残らない。
