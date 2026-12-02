@@ -55,9 +55,13 @@ export function readGitignorePatterns(rootDir: string): string[] | null {
   return patterns;
 }
 
+function normalizeLeadingSlash(pattern: string): string {
+  return pattern.startsWith("/") ? pattern.slice(1) : pattern;
+}
+
 /**
  * Parse .gitignore to determine whether .agents/skills/* is ignored by default
- * and, if so, which subdirectories are explicitly un-ignored via `!.agents/skills/<name>/`.
+ * and, if so, which subdirectories are effectively un-ignored via `!.agents/skills/<name>/`.
  */
 function parseInternalSkillsAllowFromGitignore(rootDir: string): Set<string> | null {
   const patterns = readGitignorePatterns(rootDir);
@@ -67,15 +71,39 @@ function parseInternalSkillsAllowFromGitignore(rootDir: string): Set<string> | n
   const unignored = new Set<string>();
 
   for (const line of patterns) {
-    if (line === ".agents/skills/*" || line === "/.agents/skills/*") {
-      ignoresAll = true;
+    const normalized = normalizeLeadingSlash(line);
+    if (
+      normalized === ".agents/skills/*" ||
+      normalized === ".agents/skills/**" ||
+      normalized === "*" ||
+      normalized === "**"
+    ) {
+      if (normalized === ".agents/skills/*") {
+        ignoresAll = true;
+      }
       unignored.clear();
       continue;
     }
 
-    const match = line.match(/^!\/?\.agents\/skills\/([^/]+)\/?$/);
-    if (match && match[1] && !match[1].includes("*")) {
-      unignored.add(match[1]);
+    const exemptMatch = line.match(/^!\/?\.agents\/skills\/([^/]+)\/?$/);
+    if (exemptMatch && exemptMatch[1] && !exemptMatch[1].includes("*")) {
+      unignored.add(exemptMatch[1]);
+      continue;
+    }
+
+    if (!line.startsWith("!")) {
+      for (const name of [...unignored]) {
+        if (
+          normalized === `.agents/skills/${name}` ||
+          normalized === `.agents/skills/${name}/` ||
+          normalized === `.agents/skills/${name}/*` ||
+          normalized === `.agents/skills/${name}/**` ||
+          line === name ||
+          line === `${name}/`
+        ) {
+          unignored.delete(name);
+        }
+      }
     }
   }
 

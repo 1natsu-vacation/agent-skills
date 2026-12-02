@@ -699,6 +699,78 @@ describe("Rule 6: .gitignore external skill isolation", () => {
       ),
     ).toBe(true);
   });
+
+  it("errors when a parent directory (.agents/ or .claude/) is ignored", () => {
+    const rootAgentsParent = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          ".agents/",
+          ".agents/skills/*",
+          "!.agents/skills/internal-tool/",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool",
+        ].join("\n"),
+      }),
+    );
+    expect(
+      validateRepo(rootAgentsParent).errors.some(
+        (e) => e.rule === "gitignore/ignored-parent-directory",
+      ),
+    ).toBe(true);
+
+    const rootClaudeParent = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          ".agents/skills/*",
+          "!.agents/skills/internal-tool/",
+          ".claude/skills/",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool",
+        ].join("\n"),
+      }),
+    );
+    expect(
+      validateRepo(rootClaudeParent).errors.some(
+        (e) => e.rule === "gitignore/ignored-parent-directory",
+      ),
+    ).toBe(true);
+  });
+
+  it("errors when a later per-skill ignore rule undoes an internal skill exemption", () => {
+    const rootAgentsReignore = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          ".agents/skills/*",
+          "!.agents/skills/internal-tool/",
+          ".agents/skills/internal-tool/",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool",
+        ].join("\n"),
+      }),
+    );
+    expect(
+      validateRepo(rootAgentsReignore).errors.some(
+        (e) => e.rule === "gitignore/reignored-internal-skill",
+      ),
+    ).toBe(true);
+
+    const rootClaudeReignore = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          ".agents/skills/*",
+          "!.agents/skills/internal-tool/",
+          ".claude/skills/*",
+          "!.claude/skills/internal-tool",
+          ".claude/skills/internal-tool",
+        ].join("\n"),
+      }),
+    );
+    expect(
+      validateRepo(rootClaudeReignore).errors.some(
+        (e) => e.rule === "gitignore/reignored-internal-skill",
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("Rule 7: internal skill Claude Code symlinks", () => {

@@ -52,6 +52,86 @@ function evaluateIgnoreRule(
   return { everSawIgnore, effectiveIgnored, negatedBy };
 }
 
+function matchesParentDirIgnore(pattern: string, dirPath: string): boolean {
+  if (pattern.startsWith("!")) return false;
+  const normalized = normalizeLeadingSlash(pattern);
+  const slashIdx = dirPath.indexOf("/");
+
+  if (
+    normalized === "*" ||
+    normalized === "**" ||
+    normalized === dirPath ||
+    normalized === `${dirPath}/`
+  ) {
+    return true;
+  }
+
+  if (slashIdx === -1) {
+    // Top-level directory (e.g. `.agents`, `.claude`)
+    return pattern === dirPath || pattern === `${dirPath}/`;
+  }
+
+  // Nested directory (e.g. `.agents/skills`, `.claude/skills`)
+  const parent = dirPath.slice(0, slashIdx);
+  const base = dirPath.slice(slashIdx + 1);
+  return (
+    normalized === `${parent}/*` ||
+    normalized === `${parent}/**` ||
+    pattern === base ||
+    pattern === `${base}/`
+  );
+}
+
+function matchesParentDirNegation(pattern: string, dirPath: string): boolean {
+  if (!pattern.startsWith("!")) return false;
+  const inner = pattern.slice(1);
+  return matchesParentDirIgnore(inner, dirPath);
+}
+
+function findEffectiveParentIgnore(patterns: readonly string[], dirPath: string): string | null {
+  let ignoredBy: string | null = null;
+
+  for (const pattern of patterns) {
+    if (matchesParentDirIgnore(pattern, dirPath)) {
+      ignoredBy = pattern;
+    } else if (ignoredBy !== null && matchesParentDirNegation(pattern, dirPath)) {
+      ignoredBy = null;
+    }
+  }
+
+  return ignoredBy;
+}
+
+function matchesPerSkillAgentsReignore(pattern: string, name: string): boolean {
+  if (pattern.startsWith("!")) return false;
+  const normalized = normalizeLeadingSlash(pattern);
+  return (
+    normalized === "*" ||
+    normalized === "**" ||
+    normalized === ".agents/skills/*" ||
+    normalized === ".agents/skills/**" ||
+    normalized === `.agents/skills/${name}` ||
+    normalized === `.agents/skills/${name}/` ||
+    normalized === `.agents/skills/${name}/*` ||
+    normalized === `.agents/skills/${name}/**` ||
+    pattern === name ||
+    pattern === `${name}/`
+  );
+}
+
+function matchesPerSkillClaudeReignore(pattern: string, name: string): boolean {
+  if (pattern.startsWith("!")) return false;
+  const normalized = normalizeLeadingSlash(pattern);
+  return (
+    normalized === "*" ||
+    normalized === "**" ||
+    normalized === ".claude/skills/*" ||
+    normalized === ".claude/skills/**" ||
+    normalized === `.claude/skills/${name}` ||
+    pattern === name
+  );
+}
+
 export function checkGitignore(rootDir: string): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const patterns = readGitignorePatterns(rootDir);
@@ -65,6 +145,18 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
         "Missing .gitignore (must ignore '.agents/skills/*' and '.claude/skills/*' by default)",
     });
     return diagnostics;
+  }
+
+  for (const parentDir of [".agents", ".agents/skills", ".claude", ".claude/skills"]) {
+    const ignoredBy = findEffectiveParentIgnore(patterns, parentDir);
+    if (ignoredBy !== null) {
+      diagnostics.push({
+        severity: "error",
+        rule: "gitignore/ignored-parent-directory",
+        file: GITIGNORE_REL_PATH,
+        message: `Parent directory '${parentDir}/' is ignored by '${ignoredBy}' in .gitignore, which prevents Git from descending into it to honor internal skill exemptions`,
+      });
+    }
   }
 
   const agentsState = evaluateIgnoreRule(patterns, ".agents", ".agents/skills");
@@ -103,25 +195,15 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
     });
   }
 
-  // Verify symmetry between `.agents/skills/<name>/` and `.claude/skills/<name>` exemptions
-  const agentsExemptions = new Set<string>();
-  const claudeExemptions = new Set<string>();
+  // Track internal skill exemptions and detect later per-skill re-ignores or asymmetry
+  const agentsExemptions = new Map<string, string | null>(); // name -> reignoredBy (null if still exempted)
+  const claudeExemptions = new Map<string, string | null>();
   const claudeTrailingSlashExemptions = new Set<string>();
 
   for (const pattern of patterns) {
-    if (normalizeLeadingSlash(pattern) === ".agents/skills/*") {
-      agentsExemptions.clear();
-      continue;
-    }
-    if (normalizeLeadingSlash(pattern) === ".claude/skills/*") {
-      claudeExemptions.clear();
-      claudeTrailingSlashExemptions.clear();
-      continue;
-    }
-
     const agentsMatch = pattern.match(/^!\/?\.agents\/skills\/([^/]+)\/?$/);
     if (agentsMatch && agentsMatch[1] && !agentsMatch[1].includes("*")) {
-      agentsExemptions.add(agentsMatch[1]);
+      agentsExemptions.set(agentsMatch[1], null);
       continue;
     }
 
@@ -131,8 +213,44 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
       if (claudeMatch[2] === "/") {
         claudeTrailingSlashExemptions.add(name);
       } else {
-        claudeExemptions.add(name);
+        claudeTrailingSlashExemptions.delete(name);
+        claudeExemptions.set(name, null);
       }
+      continue;
+    }
+
+    for (const [name, reignoredBy] of agentsExemptions) {
+      if (reignoredBy === null && matchesPerSkillAgentsReignore(pattern, name)) {
+        agentsExemptions.set(name, pattern);
+      }
+    }
+
+    for (const [name, reignoredBy] of claudeExemptions) {
+      if (reignoredBy === null && matchesPerSkillClaudeReignore(pattern, name)) {
+        claudeExemptions.set(name, pattern);
+      }
+    }
+  }
+
+  for (const [name, reignoredBy] of agentsExemptions) {
+    if (reignoredBy !== null) {
+      diagnostics.push({
+        severity: "error",
+        rule: "gitignore/reignored-internal-skill",
+        file: GITIGNORE_REL_PATH,
+        message: `Exemption for '.agents/skills/${name}/' is undone by later ignore rule '${reignoredBy}'`,
+      });
+    }
+  }
+
+  for (const [name, reignoredBy] of claudeExemptions) {
+    if (reignoredBy !== null) {
+      diagnostics.push({
+        severity: "error",
+        rule: "gitignore/reignored-internal-skill",
+        file: GITIGNORE_REL_PATH,
+        message: `Exemption for '.claude/skills/${name}' is undone by later ignore rule '${reignoredBy}'`,
+      });
     }
   }
 
@@ -145,7 +263,7 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
     });
   }
 
-  const allClaudeNames = new Set([...claudeExemptions, ...claudeTrailingSlashExemptions]);
+  const allClaudeNames = new Set([...claudeExemptions.keys(), ...claudeTrailingSlashExemptions]);
   for (const name of allClaudeNames) {
     if (!agentsExemptions.has(name)) {
       diagnostics.push({
@@ -157,7 +275,7 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
     }
   }
 
-  for (const name of agentsExemptions) {
+  for (const name of agentsExemptions.keys()) {
     if (!allClaudeNames.has(name)) {
       diagnostics.push({
         severity: "error",
