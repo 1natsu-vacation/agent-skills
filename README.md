@@ -2,6 +2,28 @@
 
 A personal collection of agent skills for coding agents. Compatible with agents that support the [skills](https://github.com/vercel-labs/skills) ecosystem (Claude Code, Cursor, Cline, and OpenAI Codex).
 
+## Development setup
+
+Use Git, Bun, and Node.js with network access to the npm registry and GitHub. The project's Bun and Node.js versions are in [mise.toml](./mise.toml).
+
+If you use mise, run `mise install` from the checkout root. If your shell does not activate mise, start a shell with the installed tools using `mise exec -- bash`.
+
+After cloning the repository or creating a worktree, run the following from the root of that checkout:
+
+```bash
+bun install --frozen-lockfile &&
+  bun run setup:skills &&
+  test -f .agents/skills/skill-creator/SKILL.md &&
+  test -e .claude/skills/skill-creator/SKILL.md &&
+  bun run check
+```
+
+If Flatt returns `401` and installation completes without hitting the rate limit, you can continue. If you hit the rate limit, contact the code owner.
+
+The first command installs development dependencies from `bun.lock`. `bun run setup:skills` restores the external `skill-creator` used for evals from `skills-lock.json`. Git ignores the installed dependencies and skills, so run setup in each new worktree even if the original checkout is already set up.
+
+The file checks verify that `skill-creator` is available in `.agents/skills/` and through the Claude Code link. After the commands pass, start your agent from that checkout root. If an existing session does not discover the restored skill, start a new session from the same directory. See [AGENTS.md](./AGENTS.md) for repository conventions and test commands.
+
 ## Skills
 
 | Skill | Description |
