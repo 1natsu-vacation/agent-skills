@@ -86,7 +86,7 @@ claude plugin validate .                      # marketplace.json のスキーマ
 
 ### Eval 資産の配置ルール
 
-- **eval 定義**: ルートの `evals/<name>/evals.json` に置く。Vercel `skills add` はスキルディレクトリを再帰的にコピーするため、配布対象の `skills/<name>/` から eval 資産を分離する。
+- **eval 定義**: ルートの `evals/<name>/evals.json` に置く。
 - **fixture（eval の入力資産）**: 生成スクリプトと静的ツリーは `eval-fixtures/<ドメイン>/` に置き、git で管理する。定義中の `fixture` はリポジトリルートからの相対パスとする。
   - 生成スクリプトを実行するプロンプトでは、`<fixture>` をスクリプトの絶対パスに置き換える。
   - 静的ツリーの `files` は fixture ディレクトリからの相対パスとして解決する。
@@ -106,7 +106,7 @@ claude plugin validate .                      # marketplace.json のスキーマ
   - apm（Skill collection として認識される。`apm install --skill` で個別スキル取得、`apm.yml` 不要）
   - Claude Code plugin marketplace（`.claude-plugin/marketplace.json`、`/plugin marketplace add`）
 
-公開手順は Internal skill の `.agents/skills/publish-this-repo` に集約している。エージェントに「公開して」と伝えれば自動でガイドする。チャネル選定の判断・経緯（apm の維持理由と再検討トリガー、運用形態、plugin 設計根拠）は [docs/distribution-policy.md](./docs/distribution-policy.md) を参照する。
+公開手順は Internal skill の `.agents/skills/publish-this-repo` に集約している。エージェントに「公開して」と伝えれば自動でガイドする。Vercel `skills add` の配布範囲とチャネル選定の判断・経緯は [docs/distribution-policy.md](./docs/distribution-policy.md) を参照する。
 
 ### marketplace.json の規約
 
