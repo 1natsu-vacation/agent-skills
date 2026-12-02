@@ -4,16 +4,7 @@
 
 ## 開発環境のセットアップ
 
-クローン直後や新しいワークツリーでは、作業を始める前にそのルートで次を実行する。Bun と Node.js のバージョンや mise での導入方法は [README.md の開発手順](./README.md#development-setup) を参照する。
-
-```bash
-bun install --frozen-lockfile &&
-  bun run setup:skills &&
-  test -f .agents/skills/skill-creator/SKILL.md &&
-  bun run check
-```
-
-`node_modules/` と外部スキルの実体は Git の追跡対象外なので、ワークツリーごとに復元する。`skill-creator` のファイルが存在し、静的検証が通れば作業を開始できる。
+クローン直後や新しいワークツリーでは、作業を始める前にそのルートで [README.md の開発手順](./README.md#development-setup) を実行する。
 
 ## リポジトリ構成
 

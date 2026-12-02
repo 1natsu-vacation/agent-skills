@@ -14,12 +14,13 @@ After cloning the repository or creating a worktree, run the following from the 
 bun install --frozen-lockfile &&
   bun run setup:skills &&
   test -f .agents/skills/skill-creator/SKILL.md &&
+  test -e .claude/skills/skill-creator/SKILL.md &&
   bun run check
 ```
 
 The first command installs development dependencies from `bun.lock`. `bun run setup:skills` restores the external `skill-creator` used for evals from `skills-lock.json`. Git ignores the installed dependencies and skills, so run setup in each new worktree even if the original checkout is already set up.
 
-Once the skill file exists and the static checks pass, start your agent from that checkout root. If an existing session does not discover the restored skill, start a new session from the same directory. See [AGENTS.md](./AGENTS.md) for repository conventions and test commands.
+The file checks verify that `skill-creator` is available in `.agents/skills/` and through the Claude Code link. After the commands pass, start your agent from that checkout root. If an existing session does not discover the restored skill, start a new session from the same directory. See [AGENTS.md](./AGENTS.md) for repository conventions and test commands.
 
 ## Skills
 
