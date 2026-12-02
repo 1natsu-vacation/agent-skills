@@ -1,16 +1,35 @@
 # agent-skills
 
-Personal collection of agent skills for coding agents.
+A personal collection of agent skills for coding agents. Compatible with agents that support the [skills](https://github.com/vercel-labs/skills) ecosystem (Claude Code, Cursor, Cline, and OpenAI Codex).
 
-Compatible with any agent that supports the [skills](https://github.com/vercel-labs/skills) ecosystem (Claude Code, Cursor, Cline, OpenAI Codex, etc.).
+## Skills
+
+| Skill | Description |
+|-------|-------------|
+| [1natsu-auto-resolve-conflicts](./skills/1natsu-auto-resolve-conflicts/SKILL.md) | Autonomous git conflict resolution with validation, commit creation, and safe bail-out to pair mode |
+| [1natsu-commit](./skills/1natsu-commit/SKILL.md) | Git commit best practices built around Conventional Commits |
+| [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md) | GitHub pull request creation with Conventional Commit titles and en/ja support |
+| [1natsu-document-harness](./skills/1natsu-document-harness/SKILL.md) | Agent-agnostic harness documentation generation, sync, and audit (including read-only memory audit) |
+| [1natsu-hunk](./skills/1natsu-hunk/SKILL.md) | (experimental) Connects an agent to a live Hunk review session for local diff review |
+| [1natsu-pair-debug](./skills/1natsu-pair-debug/SKILL.md) | Collaborative debugging with human-in-the-loop observation |
+| [1natsu-pair-resolve-conflicts](./skills/1natsu-pair-resolve-conflicts/SKILL.md) | Collaborative git conflict resolution guided by commit history analysis |
+| [1natsu-pr-review-handler](./skills/1natsu-pr-review-handler/SKILL.md) | Autonomous pull request review comment triage and code fixes |
+| [1natsu-refactor-prose](./skills/1natsu-refactor-prose/SKILL.md) | Zero-base refactoring and restructuring for prose documents and document sets |
 
 ## Installation
 
-Choose any installer you prefer. All three reference the same repository; the difference is the **default source** they fetch from.
+All four installers pull from this repository. They differ mainly in the **default source** they fetch from and how skills are grouped.
+
+| Installer | Default source | Notes |
+|-----------|---------------|-------|
+| `gh skill install` | Latest GitHub Release tag | Requires gh CLI v2.90.0+ |
+| Vercel `skills` | `main` branch | Uses `npx` or `bunx` |
+| `apm` | `main` branch | Supports `#vX.Y.Z` tag pinning and `--skill` |
+| Claude Code plugin | `main` branch | Installs by plugin group (namespaced) |
 
 ### gh CLI (`gh skill install`)
 
-Fetches from the latest GitHub Release tag published via `gh skill publish` (requires gh CLI v2.90.0+):
+Fetches from the latest GitHub Release tag published with `gh skill publish` (requires gh CLI v2.90.0+):
 
 ```bash
 gh skill install 1natsu-vacation/agent-skills
@@ -28,9 +47,9 @@ bunx skills add 1natsu-vacation/agent-skills -g
 
 ### apm
 
-Fetches from the default branch (`main`) by default; tag pinning supported via `#vX.Y.Z`.
+Fetches from `main` by default, and supports tag pinning via `#vX.Y.Z`. Add `-g` to install in global/user scope.
 
-Install everything (mirrors `npx skills add`):
+Install the entire collection:
 
 ```bash
 apm install 1natsu-vacation/agent-skills
@@ -42,59 +61,43 @@ Install a single skill:
 apm install 1natsu-vacation/agent-skills --skill 1natsu-<skill-name>
 ```
 
-Pin to a tag:
+Pin a skill to a release tag:
 
 ```bash
 apm install 1natsu-vacation/agent-skills#v0.1.0 --skill 1natsu-<skill-name>
 ```
 
-Add `-g` for global / user scope.
-
 ### Claude Code plugin
 
-Fetches from the default branch (`main`). Skills are grouped into plugins, so you install only the groups you want:
+Fetches from `main`. Skills are grouped into plugins so you can install only what you need:
 
 ```bash
 /plugin marketplace add 1natsu-vacation/agent-skills
 /plugin install 1natsu-commit@1natsu
 ```
 
-Plugin skills are namespaced by the plugin, so `1natsu-commit` is invoked as `/1natsu-commit:1natsu-commit`. Installing through any other channel keeps the plain `/1natsu-commit` form.
+Plugin skills are namespaced by their plugin name. For example, `1natsu-commit` is invoked as `/1natsu-commit:1natsu-commit`, while the other channels keep the plain `/1natsu-commit` form.
 
 | Plugin | Skills |
 |--------|--------|
-| `1natsu-commit` | 1natsu-commit |
-| `1natsu-pr` | 1natsu-create-pr, 1natsu-pr-review-handler |
-| `1natsu-conflicts` | 1natsu-auto-resolve-conflicts, 1natsu-pair-resolve-conflicts |
-| `1natsu-document-harness` | 1natsu-document-harness |
-| `1natsu-debug` | 1natsu-pair-debug |
-| `1natsu-refactor` | 1natsu-refactor-prose |
-| `1natsu-hunk` | 1natsu-hunk (experimental) |
-
-## Skills
-
-| Skill | Description |
-|-------|-------------|
-| [1natsu-auto-resolve-conflicts](./skills/1natsu-auto-resolve-conflicts/SKILL.md) | Fully-autonomous git conflict resolution — resolves, validates, commits, with safe bail-out to pair mode |
-| [1natsu-commit](./skills/1natsu-commit/SKILL.md) | Git commit best practices with conventional commits |
-| [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md) | GitHub PR creation with conventional commits and multi-language support |
-| [1natsu-document-harness](./skills/1natsu-document-harness/SKILL.md) | Agent-agnostic harness documentation generation, sync, and audit (including read-only memory audit) |
-| [1natsu-hunk](./skills/1natsu-hunk/SKILL.md) | Connects the agent to a live Hunk review session for human-in-the-loop local diff review |
-| [1natsu-pair-debug](./skills/1natsu-pair-debug/SKILL.md) | Collaborative debugging with human-in-the-loop observation |
-| [1natsu-pair-resolve-conflicts](./skills/1natsu-pair-resolve-conflicts/SKILL.md) | Collaborative git conflict resolution with commit history analysis |
-| [1natsu-pr-review-handler](./skills/1natsu-pr-review-handler/SKILL.md) | Autonomous PR review comment handling and code fixes |
-| [1natsu-refactor-prose](./skills/1natsu-refactor-prose/SKILL.md) | Zero-base refactoring and restructuring for prose assets and document sets (skills, prompts, READMEs, rules, docs) |
+| `1natsu-commit` | `1natsu-commit` |
+| `1natsu-pr` | `1natsu-create-pr`, `1natsu-pr-review-handler` |
+| `1natsu-conflicts` | `1natsu-auto-resolve-conflicts`, `1natsu-pair-resolve-conflicts` |
+| `1natsu-document-harness` | `1natsu-document-harness` |
+| `1natsu-debug` | `1natsu-pair-debug` |
+| `1natsu-refactor` | `1natsu-refactor-prose` |
+| `1natsu-hunk` | `1natsu-hunk` (experimental) |
 
 ## Structure
 
-```
+```text
 skills/
 └── 1natsu-<skill-name>/
     ├── SKILL.md
     └── references/   # optional supporting references
 ```
 
-All skill names are prefixed with `1natsu-` to avoid naming conflicts with other skill packages.
+Every skill uses the `1natsu-` prefix to prevent naming collisions with other skill packages.
 
 ## License
 
