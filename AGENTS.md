@@ -81,16 +81,8 @@ claude plugin validate .                      # marketplace.json のスキーマ
 
 - **常設の静的検査（Layer 1）**: `bun run check` が担う。`bun run validate`（`scripts/validate.ts` による構造・整合性検証）と `bun run lint:text`（textlint による en/ja 自然言語 Lint）を、トークン消費なし・決定論で実行する。`validate` は frontmatter、`marketplace.json`、`README.md`、相対リンク、配布スキルへの意図しない Claude Code 固有要素の混入などを検査する。
 - **動的 Eval（Layer 2）**: `anthropics/skills` の `skill-creator` を汎用スキルとして利用する。テスト実行・採点・比較・集計・HTML ビューアはエージェント非依存の手順と純粋 Python で動作する。`claude -p` に依存する Description Optimization（`scripts/run_loop.py`）のみ Claude Code 限定の任意ステップとして扱う。
-<<<<<<< ours
-  - **導入と復元**: 外部スキルは `skills-lock.json` で pin して管理する。導入される実体や symlink（`.agents/skills/skill-creator` や `.claude/skills/skill-creator` など）は `node_modules/` と同じく `.gitignore` 対象とする。クローン後や新規環境では `bun run setup:skills` で復元する。更新時は配布対象 `skills/` への誤 symlink を防ぐため、対象エージェントを明示する。具体的には `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように実行する。
-  - **実行**: スキル本体は `skills/<name>/SKILL.md`、eval 定義は `evals/<name>/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。
-||||||| base
-  - **導入と復元**: 外部スキルは `skills-lock.json` で pin して管理する。導入される実体や symlink（`.agents/skills/skill-creator` や `.claude/skills/skill-creator` など）は `node_modules/` と同じく `.gitignore` 対象とする。クローン後や新規環境では `bun run setup:skills` で復元する。更新時は配布対象 `skills/` への誤 symlink を防ぐため、対象エージェントを明示する。具体的には `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように実行する。
-  - **実行**: 対象スキルの `evals/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。
-=======
   - **復元と更新**: 外部スキルは `skills-lock.json` で pin して管理する。復元は[開発環境のセットアップ](#開発環境のセットアップ)を参照する。更新時は配布対象 `skills/` への誤 symlink を防ぐため、対象エージェントを明示する。具体的には `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように実行する。
-  - **実行**: 対象スキルの `evals/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。
->>>>>>> theirs
+  - **実行**: スキル本体は `skills/<name>/SKILL.md`、eval 定義は `evals/<name>/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。
 
 ### Eval 資産の配置ルール
 
