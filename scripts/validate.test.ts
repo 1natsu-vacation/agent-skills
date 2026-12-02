@@ -585,6 +585,47 @@ describe("Rule 5: Claude Code specific terms", () => {
   });
 });
 
+describe("Rule 6: .gitignore external skill isolation", () => {
+  it("errors when .gitignore is missing", () => {
+    const root = createTempRepo(makeMinimalValidRepo({ ".gitignore": null }));
+    const result = validateRepo(root);
+    expect(result.errors.some((e) => e.rule === "gitignore/missing-file")).toBe(true);
+  });
+
+  it("errors when .agents/skills/* or .claude/skills/* is missing or commented out", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          "skills/*-workspace/",
+          "# .agents/skills/*",
+          ".agents/skills/",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    const rules = result.errors.map((e) => e.rule);
+    expect(rules).toContain("gitignore/missing-agents-skills-ignore");
+    expect(rules).toContain("gitignore/missing-claude-skills-ignore");
+  });
+
+  it("accepts leading-slash ignore patterns", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        ".gitignore": [
+          "/.agents/skills/*",
+          "!/.agents/skills/internal-tool/",
+          "/.claude/skills/*",
+          "!/.claude/skills/internal-tool",
+        ].join("\n"),
+      }),
+    );
+
+    const result = validateRepo(root);
+    expect(result.errors).toEqual([]);
+  });
+});
+
 describe("Warn: SKILL.md size threshold", () => {
   it("does not warn at exactly 500 lines and warns at 501 lines", () => {
     const header = [
