@@ -34,26 +34,26 @@ PR_AUTHOR=<PR作成者のlogin>
 
 # 1. インラインコメント（コードの特定行に紐づく指摘）
 gh api repos/$REPO/pulls/$PR_NUMBER/comments \
-  --jq '.[] | select(.in_reply_to_id == null) | {id, path, line, body, user: .user.login}'
+  --jq '.[] | select(.in_reply_to_id == null) | {id, path, line, position, body, user: .user.login}'
 
 # 2. レビュー単位のコメント（CHANGES_REQUESTED等のレビュー本文）
 #    レビュー本文にnitpickや追加指摘が含まれることがある
 gh api repos/$REPO/pulls/$PR_NUMBER/reviews \
   --jq '.[] | select(.state != "APPROVED" and .body != "") | {id, body, state, user: .user.login}'
 
-# 3. 特定レビューに紐づくコメント（レビュー本文内のnitpick等）
-#    レビューIDごとに取得
-gh api repos/$REPO/pulls/$PR_NUMBER/reviews/$REVIEW_ID/comments \
-  --jq '.[] | {id, path, line, body, user: .user.login}'
+# 3. PR会話欄の一般コメント（Qodo等のAIレビューや人間のPR全体コメント）
+gh api repos/$REPO/issues/$PR_NUMBER/comments \
+  --jq '.[] | {id, body, user: .user.login}'
 ```
 
-AIレビューツール（CodeRabbit等）はレビュー本文にnitpickを折りたたんで含めることが多い。レビュー本文の`<details>`タグ内にも指摘がないか確認する。
+AIレビューツール（CodeRabbit等）はレビュー本文にnitpickを折りたたんで含めることが多い。レビュー本文の`<details>`タグ内にも指摘がないか確認する。また、Qodoなど一部のAIレビューツールはインラインではなくPR会話欄（`issues/$PR_NUMBER/comments`）にのみレビュー指摘を投稿する。
 
 **スキップするコメント：**
 - PR作成者（`$PR_AUTHOR`）自身のコメント
-- `position == null`（outdated：コードが変わって対象行が消えた）
+- インラインコメントで `position == null`（outdated：コードが変わって対象行が消えた。なお `issues/$PR_NUMBER/comments` には `position` フィールドが存在しないため適用しない）
 - すでにresolvedになっているスレッド
-- 既に返信済みのコメント（二重対応を防ぐ）
+- 既に返信済み・対応済みのコメント（本スキルが過去に投稿したサマリーコメントや二重対応を防ぐ）
+- レビュー指摘を含まない単なる自動通知（CIステータス・デプロイプレビュー通知等）
 
 ## Phase 3: 各コメントの分析・判断
 
@@ -122,7 +122,7 @@ git push
 
 ## Phase 7: コメント返信
 
-各レビューコメントに個別に返信する。返信には**変更箇所へのリンク**を含める。
+各インラインレビューコメント（`pulls/$PR_NUMBER/comments`）に個別にスレッド返信する。返信には**変更箇所へのリンク**を含める。レビュー本文（`pulls/$PR_NUMBER/reviews`）やPR会話欄（`issues/$PR_NUMBER/comments`）の指摘は、スレッド返信先が無いため Phase 8 のサマリーコメントに集約して回答する。
 
 コミットSHAはPhase 6のプッシュ後に取得する：
 ```bash
@@ -174,6 +174,10 @@ gh pr comment $PR_NUMBER --body "$(cat <<'EOF'
 - **[コメントの要約]**: [対応内容] ([`$FILE_PATH#L$LINE`](https://github.com/$REPO/blob/$COMMIT_SHA/$FILE_PATH#L$LINE))
 - ...
 
+### 見送り
+- **[コメントの要約]**: [見送った理由]
+- ...
+
 ### 要確認
 - **[コメントの要約]**: [理由・質問内容]
 - ...
@@ -184,7 +188,7 @@ EOF
 )"
 ```
 
-要確認項目がなければ「要確認」セクションは省略する。フッター署名のフォールバック方針は Phase 7 と同じ。
+該当項目がないセクション（「見送り」「要確認」等）は省略する。フッター署名のフォールバック方針は Phase 7 と同じ。
 
 ## よくある注意点
 
