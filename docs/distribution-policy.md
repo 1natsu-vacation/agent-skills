@@ -14,6 +14,10 @@ skills CLI は ref 未指定時、`HEAD`（デフォルトブランチ）→ `ma
 
 そのため Claude Code plugin チャネルも既存の互換チャネルと同じデフォルトブランチ追従に揃え、正規リリースは `gh skill publish` の Release のみに限定する。タグ固定が必要な利用者は、各インストーラの固定構文（`apm` なら `#vX.Y.Z`、`gh skill install` なら `--pin vX.Y.Z` または `<skill>@vX.Y.Z`）で対応できる。
 
+## Vercel `skills add` の配布範囲
+
+Vercel `skills add` は、選択したスキルのディレクトリを固定の除外対象を除いて再帰的にコピーする。`skills/<name>/` 配下で Git 管理するファイルは、利用者の環境にも配置される前提で扱う。eval 定義や fixture などの開発専用資産はスキルディレクトリの外に置く。 [Vercel Skills CLI の実装](https://github.com/vercel-labs/skills/blob/main/src/installer.ts)
+
 ## apm: Skill collection のまま維持し、ルート `apm.yml` を置かない
 
 2026-07-31 に apm 0.26.0 の公式ドキュメントで仕様を再確認した結論をまとめる（実機検証は未実施）。出典は [package-types](https://microsoft.github.io/apm/reference/package-types/)、[targets-matrix](https://microsoft.github.io/apm/reference/targets-matrix/)、[primitives-and-targets](https://microsoft.github.io/apm/concepts/primitives-and-targets/) の3つを参照した。
