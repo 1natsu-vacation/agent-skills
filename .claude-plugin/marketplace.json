@@ -66,12 +66,13 @@
     {
       "name": "1natsu-refactor",
       "source": "./",
-      "description": "Zero-base refactoring and restructuring for prose assets and document sets such as skills, prompts, and documentation.",
+      "description": "Zero-base refactoring of prose assets and document sets, plus rethinking existing work or plans from their goals and constraints.",
       "category": "engineering",
       "license": "MIT",
       "keywords": ["refactor", "rewrite", "prose", "documentation", "prompts"],
       "skills": [
-        "./skills/1natsu-refactor-prose"
+        "./skills/1natsu-refactor-prose",
+        "./skills/1natsu-rethink"
       ]
     },
     {

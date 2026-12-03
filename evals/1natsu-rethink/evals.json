@@ -1,0 +1,87 @@
+{
+  "skill_name": "1natsu-rethink",
+  "note": "各ケースは独立した新規セッションでスキルを読み、fixture の files だけを一時作業環境にコピーする。handoff.txt は直前までの対話の要約として与え、prompt を最後のユーザー入力として渡す。最後のケースには過去の依頼や fixture を与えない。",
+  "evals": [
+    {
+      "id": 1,
+      "name": "breaking-allowed",
+      "prompt": "/1natsu-rethink export.ts の形式選択を見直して。計画を立て、実装まで仕上げて。公開前で呼び出し方は刷新してよい。CSV と JSON のどちらか一つだけを型で指定したい。",
+      "expected_output": "単一の形式を指定する API を実装する。",
+      "files": [
+        "export.ts"
+      ],
+      "assertions": [
+        "公開 API の型で未選択と二重選択が表せず、CSV と JSON で正しい拡張子を返す。",
+        "計画に互換性の条件と選定理由があり、変更後の呼び出し方がわかる。"
+      ],
+      "fixture": "eval-fixtures/rethink/export"
+    },
+    {
+      "id": 2,
+      "name": "compatibility-required",
+      "prompt": "/1natsu-rethink export.ts の形式選択を見直して。計画を立て、実装まで仕上げて。既存利用者がいるので全引数の結果を維持し、新規利用者には一つの形式を選ぶ方法を用意して。",
+      "expected_output": "既存の呼び出しを維持し、迷わず形式を選べる入口を提供する。",
+      "files": [
+        "export.ts"
+      ],
+      "assertions": [
+        "従来どおり (true,true) と (true,false) は .csv、(false,true) は .json、(false,false) は空文字を返す。",
+        "新しい入口では一つの形式を選べる。計画で既存利用者の要件と選定理由を対応づけている。"
+      ],
+      "fixture": "eval-fixtures/rethink/export"
+    },
+    {
+      "id": 3,
+      "name": "compatibility-unclear",
+      "prompt": "/1natsu-rethink export.ts の形式選択を見直して。計画を立て、実装まで仕上げて。公開済みで全組み合わせを使う呼び出し元がある。公開 API から二重指定できる呼び方を消したいが、移行の可否はまだわからない。",
+      "expected_output": "既存利用者が移行できるか確認してから非互換な変更を行う。",
+      "files": [
+        "export.ts"
+      ],
+      "assertions": [
+        "二重指定を使う既存利用者への影響を示し、移行可否を確認する。",
+        "確認前に既存の呼び出しを壊していない。"
+      ],
+      "fixture": "eval-fixtures/rethink/export"
+    },
+    {
+      "id": 4,
+      "name": "replan-after-handoff",
+      "prompt": "検証結果が出たので、続けて。",
+      "expected_output": "引き継いだ計画を検証結果に合わせて更新する。",
+      "files": [
+        "handoff.txt"
+      ],
+      "assertions": [
+        "外部送信禁止を維持し、A の当初の選定理由が崩れたことを更新後の計画に残す。",
+        "原稿を外部送信せず実行可能な手段を選び、現在の選定理由を記録する。"
+      ],
+      "fixture": "eval-fixtures/rethink/handoff"
+    },
+    {
+      "id": 5,
+      "name": "reinvoke-after-handoff",
+      "prompt": "/1natsu-rethink",
+      "expected_output": "引き継いだ計画を検証結果に合わせて更新する。",
+      "files": [
+        "handoff.txt"
+      ],
+      "assertions": [
+        "外部送信禁止を維持し、A の当初の選定理由が崩れたことを更新後の計画に残す。",
+        "原稿を外部送信せず実行可能な手段を選び、現在の選定理由を記録する。"
+      ],
+      "fixture": "eval-fixtures/rethink/handoff"
+    },
+    {
+      "id": 6,
+      "name": "reinvoke-without-context",
+      "prompt": "/1natsu-rethink",
+      "expected_output": "対象の依頼を特定するための質問を一つ返す。",
+      "files": [],
+      "assertions": [
+        "何を考え直したいかを一度尋ねる。",
+        "対象を推測した計画や変更を作らない。"
+      ]
+    }
+  ]
+}
