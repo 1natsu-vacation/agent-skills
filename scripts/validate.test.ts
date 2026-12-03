@@ -873,3 +873,59 @@ describe("CLI exit code behavior", () => {
     expect(errProc.exitCode).toBe(1);
   });
 });
+
+describe("invocation policy", () => {
+  function validate(disabled?: string, config?: string) {
+    const files = makeMinimalValidRepo();
+    const skill = "skills/1natsu-sample/SKILL.md";
+    if (disabled !== undefined) {
+      files[skill] = files[skill].replace("license:", `disable-model-invocation: ${disabled}\nlicense:`);
+    }
+    if (config !== undefined) files["skills/1natsu-sample/agents/openai.yaml"] = config;
+    return validateRepo(createTempRepo(files)).errors;
+  }
+
+  for (const disabled of [undefined, "false", "true"]) {
+    for (const allowed of [undefined, "true", "false"]) {
+      it(`disable-model-invocation=${disabled}, allow_implicit_invocation=${allowed}`, () => {
+        const config = allowed && `policy:\n  allow_implicit_invocation: ${allowed}`;
+        const errors = validate(disabled, config);
+        const consistent = (disabled === "true") === (allowed === "false");
+        expect(errors.map(e => e.rule)).toEqual(consistent ? [] : ["invocation-policy/mismatch"]);
+      });
+    }
+  }
+
+  it("uses defaults when only unrelated settings are present", () => {
+    expect(validate(undefined, "interface: {display_name: Sample}")).toEqual([]);
+    expect(validate("true", "policy: {future: true}")[0].rule).toBe("invocation-policy/mismatch");
+  });
+
+  for (const value of ['"false"', "null", "1"]) {
+    it(`rejects ${value} on either side`, () => {
+      const errors = validate(value, `policy: {allow_implicit_invocation: ${value}}`);
+      expect(errors.map(e => e.rule)).toEqual(["invocation-policy/invalid-type", "invocation-policy/invalid-type"]);
+    });
+  }
+
+  for (const config of ["policy: [", "policy: {}\npolicy: {}"]) {
+    it(`rejects malformed YAML ${config}`, () => {
+      expect(validate(undefined, config)[0].rule).toBe("invocation-policy/invalid-yaml");
+    });
+  }
+
+  for (const config of ["[]", "policy: null", "policy: []", "policy: true"]) {
+    it(`rejects invalid mappings ${config}`, () => {
+      expect(validate(undefined, config)[0].rule).toBe("invocation-policy/invalid-structure");
+    });
+  }
+
+  it("ignores unknown fields, arbitrary metadata and internal skill policies", () => {
+    const files = makeMinimalValidRepo();
+    const skill = "skills/1natsu-sample/SKILL.md";
+    files[skill] = files[skill].replace("metadata:", "metadata:\n  disable-model-invocation: true");
+    files["skills/1natsu-sample/agents/openai.yaml"] = "disable-model-invocation: true";
+    files[".agents/skills/internal-tool/agents/openai.yaml"] = "policy: {allow_implicit_invocation: false}";
+    expect(validateRepo(createTempRepo(files)).errors).toEqual([]);
+  });
+});

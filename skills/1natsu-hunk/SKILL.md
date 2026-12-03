@@ -5,7 +5,7 @@ disable-model-invocation: true
 license: MIT
 metadata:
   author: 1natsu
-  version: "0.1.0"
+  version: "0.1.1"
 ---
 
 # Hunk Review

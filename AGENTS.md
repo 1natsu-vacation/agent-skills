@@ -33,6 +33,7 @@ skills/
 - **ディレクトリ名との一致**: ディレクトリ名と `SKILL.md` の `name` フィールドを一致させる（例: `skills/1natsu-commit/SKILL.md` なら `name: 1natsu-commit`）。
 - **スコープと汎用性**: 1スキル1トピックに絞り、内容はエージェント非依存に保つ。Claude Code、Cursor、Cline、Codex などで横断的に使える構成とする。
 - **発動条件の明記**: `description` にはスキルの発動条件を具体的に書き、エージェントが利用可否を判断できるようにする。
+- **自動発動設定の同期**: 配布スキルを明示起動に限定するときは、`SKILL.md` の frontmatter 直下に `disable-model-invocation: true` を設定する。同じスキルの `agents/openai.yaml` の `policy` 配下に `allow_implicit_invocation: false` を設定する。自動発動を許可するときは両方を省略できる。`bun run validate` が既定値を含めて両者の整合性を検証する。
 - **必須 frontmatter**: `license: MIT` と `metadata`（`author`、`version`）を必ず含める。スキルを更新したら `metadata.version` をインクリメントする。
 - **Internal skill の隔離**: リポジトリ管理の Internal skill は `.agents/skills/<name>/SKILL.md` を正本とし、Claude Code 向けに `.claude/skills/<name>` へ相対 symlink を張る。frontmatter に `metadata.internal: true` を付け、配布チャネルから自動的に隠す。
 - **配布一覧の同期**: 配布対象スキルを追加・削除したら、`.claude-plugin/marketplace.json` の該当 plugin の `skills[]` と [README.md](./README.md) の一覧を必ず更新する。登録が漏れると Claude Code plugin チャネルに載らず、Vercel `skills` の UI では "Other" に落ちる（詳細は「marketplace.json の規約」を参照）。
