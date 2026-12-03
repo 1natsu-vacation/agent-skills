@@ -66,7 +66,7 @@
     {
       "name": "1natsu-refactor",
       "source": "./",
-      "description": "Refactor prose and reconsider existing work or plans from their goals and constraints.",
+      "description": "Zero-base refactoring of prose assets and document sets, plus rethinking existing work or plans from their goals and constraints.",
       "category": "engineering",
       "license": "MIT",
       "keywords": ["refactor", "rewrite", "prose", "documentation", "prompts"],
