@@ -4,7 +4,7 @@ description: agent-skills リポジトリの公開・デプロイ・リリース
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.4.0"
+  version: "1.4.1"
   internal: true
 ---
 
@@ -76,23 +76,9 @@ dry-run や本番公開では次の2件の警告が表示されるが、当リ�
 
 ### 3. 配布マニフェストと整合性を検証する
 
-`gh skill publish` は `.claude-plugin/marketplace.json` を読まないため、Claude Code plugin チャネルの破損や登録漏れは dry-run で検出されない。実行環境に応じて次の基準で検証する。
+公開前に必ず `bun run check` を実行する。Bun を使えない場合や検証に失敗した場合は公開を中断する。
 
-- **`bun` が使える環境（推奨・非 Claude 環境でも完結）**: `bun run check` を必須で実行する。`marketplace.json` の登録漏れ・禁止フィールド・`renames` 循環、frontmatter、`README.md`、相対リンク、自然言語 Lint を一括検証できる。`claude` CLI も使える場合は `claude plugin validate .` を併せて実行する。
-- **`bun` を使えず `claude` CLI がある場合**: `claude plugin validate .` を必須で実行し、併せて下の `comm` コマンドで未登録スキルを確認する。
-- **`bun` と `claude` CLI の両方が使えない場合**: スキーマ破損や `renames` の循環・終端を検証できないため、登録漏れ確認だけで公開へ進まずフローを中断する。
-
-```bash
-bun run check              # 構造・整合性検証（validate）と en/ja 自然言語 Lint（lint:text）を一括実行
-claude plugin validate .   # marketplace.json のスキーマと renames の循環・終端（Claude Code CLI がある場合）
-```
-
-`bun` が使えない場合の登録漏れ確認コマンド（出力があれば未登録スキル）は次のとおり。
-
-```bash
-comm -13 <(jq -r '.plugins[].skills[]' .claude-plugin/marketplace.json | sed 's|^\./||' | sort) \
-         <(ls -d skills/1natsu-*/ | sed 's|/$||' | sort)
-```
+`bun run check` は配布スキルの自動発動設定の整合性、frontmatter、配布一覧の登録漏れ、`renames` の循環・終端、相対リンク、自然言語を検証する。`claude` CLI が使える場合は `claude plugin validate .` も実行し、失敗したら公開を中断する。
 
 未登録スキルは Claude Code plugin チャネルに掲載されず、Vercel `skills` の UI では `"Other"` へ落ちる。該当があれば `.claude-plugin/marketplace.json` の該当 plugin の `skills[]` と [README.md](../../../README.md) の一覧に追加してから公開する。
 

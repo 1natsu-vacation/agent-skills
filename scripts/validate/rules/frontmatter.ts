@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseDocument } from "yaml";
 import type { SkillDirDiscovery } from "../fs.ts";
+import { checkInvocationPolicy } from "./invocation-policy.ts";
 import { extractFrontmatter } from "../markdown.ts";
 import type { Diagnostic } from "../types.ts";
 
@@ -152,6 +153,10 @@ function checkSkillFrontmatter(
       file: relPath,
       message: `Frontmatter 'license' must be 'MIT' (got: ${safeFormatValue(data.license)})`,
     });
+  }
+
+  if (kind === "distributed") {
+    diagnostics.push(...checkInvocationPolicy(rootDir, dirName, data["disable-model-invocation"]));
   }
 
   // metadata

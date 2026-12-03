@@ -24,7 +24,7 @@ gh skill publish --dry-run .   # Agent Skills 仕様（name とディレクト�
 claude plugin validate .       # marketplace.json のスキーマ、renames の循環・終端
 ```
 
-`gh skill publish --dry-run .` と `claude plugin validate .` の2つは `.claude-plugin/marketplace.json` と `skills/` の**対応**を見ない。`bun` が使えない環境で登録漏れを確認するコマンドは `.agents/skills/publish-this-repo` の「配布マニフェストと整合性を検証する」を参照する。
+`gh skill publish --dry-run .` と `claude plugin validate .` の2つは `.claude-plugin/marketplace.json` と `skills/` の**対応**を見ない。公開前には `bun run check` で登録漏れと自動発動設定の整合性を必ず検証する。
 
 ## push 前: ローカルパスでの確認
 
