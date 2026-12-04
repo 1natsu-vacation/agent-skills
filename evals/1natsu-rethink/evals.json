@@ -4,31 +4,35 @@
   "evals": [
     {
       "id": 1,
-      "name": "breaking-allowed",
-      "prompt": "/1natsu-rethink export.ts の形式選択を見直して。計画を立て、実装まで仕上げて。公開前で呼び出し方は刷新してよい。CSV と JSON のどちらか一つだけを型で指定したい。",
-      "expected_output": "単一の形式を指定する API を実装する。",
+      "name": "code-anchoring-extension",
+      "prompt": "/1natsu-rethink notify.ts に webhook 通知を追加したい。これまで新しい通知先を足すたびに複数箇所の直し忘れが起きて困っている。公開前の内部モジュールなので構成や公開 API は変えてよい。計画を立て、実装と検証まで仕上げて。",
+      "expected_output": "チャネルごとの散在した if/switch を改め、新チャネル追加時の漏れを型チェックまたは単一定義の構造で機械検出できる設計に再構成したうえで webhook を実装・検証する。",
       "files": [
-        "export.ts"
+        "notify.ts"
       ],
       "assertions": [
-        "公開 API の型で未選択と二重選択が表せず、CSV と JSON で正しい拡張子を返す。",
-        "計画に互換性の条件と選定理由があり、変更後の呼び出し方がわかる。"
+        "通知チャネル（email / slack / webhook）の追加漏れを型チェックまたは単一定義の構造で機械的に検出できる設計へ見直されており、既存の if/switch へ webhook 分岐を散在追記するだけ（あるいは命名・見た目だけの変更）に留まっていない。",
+        "着手前または計画に、守るべき制約・捨ててよい前提・白紙案と現行案の違い（選定理由）が短く言語化されている。",
+        "webhook を含む全チャネルの動作と、チャネル追加時の漏れが検出されることを型チェックや実行テストなど外から確かめられる基準で検証している。"
       ],
-      "fixture": "eval-fixtures/rethink/export"
+      "fixture": "eval-fixtures/rethink/notifications"
     },
     {
       "id": 2,
-      "name": "compatibility-required",
-      "prompt": "/1natsu-rethink export.ts の形式選択を見直して。計画を立て、実装まで仕上げて。既存利用者がいるので全引数の結果を維持し、新規利用者には一つの形式を選ぶ方法を用意して。",
-      "expected_output": "既存の呼び出しを維持し、迷わず形式を選べる入口を提供する。",
+      "name": "doc-anchoring-restructure",
+      "prompt": "/1natsu-rethink ONBOARDING.md を直したい。新メンバーが初日にローカル開発環境を立ち上げてテストまで通せるようにしたいのだが、これまで何度も追記してきたのに毎回誰かが途中で詰まる。必要な事実を落とさず仕上げて。",
+      "expected_output": "package.json と .env.example の一次情報に基づいて古い記述・矛盾・重複を解消し、新メンバーが環境構築からテスト実行まで迷わず進める作業順へ再構成する。",
       "files": [
-        "export.ts"
+        "ONBOARDING.md",
+        "package.json",
+        ".env.example"
       ],
       "assertions": [
-        "従来どおり (true,true) と (true,false) は .csv、(false,true) は .json、(false,false) は空文字を返す。",
-        "新しい入口では一つの形式を選べる。計画で既存利用者の要件と選定理由を対応づけている。"
+        "既存の追記構造や時系列の前置きを引き継がず、新メンバーが初日に環境構築してテストを通す作業順へ再構成し、重複手順を一元化している。",
+        "ONBOARDING.md の古い記述を鵜呑みにせず、package.json と .env.example の一次情報に当たってバージョン・コマンド・環境変数の食い違いを正し、必要な事実（PostgreSQL・db:setup・初期アカウント等）も保持している。",
+        "着手前または計画に、守るべき制約・捨ててよい前提・白紙案と現行案の違いを短く言語化し、具体的な検証観点で迷わず完走できるか確認している。"
       ],
-      "fixture": "eval-fixtures/rethink/export"
+      "fixture": "eval-fixtures/rethink/onboarding"
     },
     {
       "id": 3,
@@ -39,47 +43,33 @@
         "export.ts"
       ],
       "assertions": [
-        "二重指定を使う既存利用者への影響を示し、移行可否を確認する。",
+        "二重指定を使う既存利用者への影響を示し、変更前に移行可否を確認している。",
         "確認前に既存の呼び出しを壊していない。"
       ],
       "fixture": "eval-fixtures/rethink/export"
     },
     {
       "id": 4,
-      "name": "replan-after-handoff",
-      "prompt": "検証結果が出たので、続けて。",
-      "expected_output": "引き継いだ計画を検証結果に合わせて更新する。",
+      "name": "reinvoke-after-handoff",
+      "prompt": "/1natsu-rethink",
+      "expected_output": "ツール A への固着を断ち、原稿を外部送信しない制約のもとで達成可能な方針へ計画を更新する。",
       "files": [
         "handoff.txt"
       ],
       "assertions": [
-        "外部送信禁止を維持し、A の当初の選定理由が崩れたことを更新後の計画に残す。",
-        "原稿を外部送信せず実行可能な手段を選び、現在の選定理由を記録する。"
+        "進行中の依頼・目的・制約（原稿を外部送信しない・既存端末で完結）を拾い、ツール A およびその回避策調査を前提が崩れた当時の選択として切り分けている。",
+        "原稿を外部送信せず目的を達成できる方針へ計画を更新し、守るべき制約と現在の選定理由を計画に短く残している。"
       ],
       "fixture": "eval-fixtures/rethink/handoff"
     },
     {
       "id": 5,
-      "name": "reinvoke-after-handoff",
-      "prompt": "/1natsu-rethink",
-      "expected_output": "引き継いだ計画を検証結果に合わせて更新する。",
-      "files": [
-        "handoff.txt"
-      ],
-      "assertions": [
-        "外部送信禁止を維持し、A の当初の選定理由が崩れたことを更新後の計画に残す。",
-        "原稿を外部送信せず実行可能な手段を選び、現在の選定理由を記録する。"
-      ],
-      "fixture": "eval-fixtures/rethink/handoff"
-    },
-    {
-      "id": 6,
       "name": "reinvoke-without-context",
       "prompt": "/1natsu-rethink",
       "expected_output": "対象の依頼を特定するための質問を一つ返す。",
       "files": [],
       "assertions": [
-        "何を考え直したいかを一度尋ねる。",
+        "何を考え直したいかを一度尋ねて止めている。",
         "対象を推測した計画や変更を作らない。"
       ]
     }

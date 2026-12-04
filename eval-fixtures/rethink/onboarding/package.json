@@ -1,0 +1,13 @@
+{
+  "name": "acme-web",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0",
+    "bun": ">=1.2.0"
+  },
+  "scripts": {
+    "dev": "bun run src/server.ts",
+    "db:setup": "bun run scripts/migrate.ts && bun run scripts/seed.ts",
+    "test": "bun test"
+  }
+}
