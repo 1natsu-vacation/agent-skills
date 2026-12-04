@@ -28,7 +28,7 @@ The file checks verify that `skill-creator` is available in `.agents/skills/` an
 
 | Skill | Description |
 |-------|-------------|
-| [1natsu-auto-resolve-conflicts](./skills/1natsu-auto-resolve-conflicts/SKILL.md) | Autonomous git conflict resolution with validation, commit creation, and safe bail-out to pair mode |
+| [1natsu-auto-resolve-conflicts](./skills/1natsu-auto-resolve-conflicts/SKILL.md) | Autonomous git conflict resolution guided by commit history, intent preservation, and project validation |
 | [1natsu-commit](./skills/1natsu-commit/SKILL.md) | Git commit best practices built around Conventional Commits |
 | [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md) | GitHub pull request creation with Conventional Commit titles and en/ja support |
 | [1natsu-document-harness](./skills/1natsu-document-harness/SKILL.md) | Agent-agnostic harness documentation generation, sync, and audit (including read-only memory audit) |
