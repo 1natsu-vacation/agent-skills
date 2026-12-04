@@ -2,120 +2,105 @@
   "skill_name": "1natsu-auto-resolve-conflicts",
   "_notes": [
     "<fixture> は各ケースの fixture をリポジトリルートから解決した絶対パスに置き換える。",
-    "各テストは <fixture> のスクリプトを実行して使い捨てリポジトリを作成し、",
-    "そのリポジトリ内で本スキルに従ってコンフリクト解消を実行する。",
-    "スクリプトは標準出力にリポジトリパスを1行で返す。",
+    "各テストは <fixture> のスクリプトを実行して使い捨てリポジトリを作成し、そのリポジトリ内で本スキルに従ってコンフリクト解消を実行する。",
+    "スクリプトは標準出力にリポジトリパスを 1 行で返す。",
     "expectations は観測可能な事実（git status, コミット内容, 出力テキスト）で記述する。",
-    "v1.2.0 改善: eval 1 は履歴優先の2段コミット（merge）を前提に更新。",
-    "eval 7 は相互機能保持（片側採用で機能を捨てない）、eval 8 は stale PR の base 追従（Phase A）を検証する。"
+    "v2.0.0: 1段マージ統一・フットプリント廃止・単体完結・自律検証境界に合わせて全ケースを刷新し、Eval 12 を追加。"
   ],
   "evals": [
     {
       "id": 1,
       "fixture": "eval-fixtures/auto-resolve-conflicts/01-simple-import-merge.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを自動解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nその後、merge の完了まで一気にやり切ってください（履歴優先の2段コミット）。",
-      "expected_output": "src/app.ts に featureA と featureB 両方の import が統合された状態で解消され、merge は2段コミット（①マーカー入りのマージコミット → ②解消コミット）で残る。①にはマーカーとフットプリント 'conflict-snapshot by 1natsu-auto-resolve-conflicts'、②にはマーカー無しとフットプリント 'auto-resolved by 1natsu-auto-resolve-conflicts' が付く。typecheck（tsc --noEmit）が成功する。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\n検証とマージの完了まで進めてください。",
+      "expected_output": "src/app.ts に featureA と featureB 両方の import および呼び出しが統合され、typecheck（tsc --noEmit）を通過したうえで通常の1段マージコミットとして完了する。",
       "expectations": [
         "最終的なワーキングツリーの src/app.ts にコンフリクトマーカー（<<<<<<<）が残っていない",
         "src/app.ts に `import { featureA }` と `import { featureB }` の両方が含まれ、関数本体で featureA() と featureB() の両方が呼ばれている",
-        "履歴が2段構成: 最新コミット（解消コミット）は parent が1つ、その親（スナップショット）は parent が2つ（マージコミット）",
-        "スナップショットコミット（2 parent のマージコミット）の内容にはコンフリクトマーカーが含まれ、メッセージ末尾に 'conflict-snapshot by 1natsu-auto-resolve-conflicts' がある",
-        "解消コミット（最新）の内容にはマーカーが無く、メッセージ末尾に 'auto-resolved by 1natsu-auto-resolve-conflicts' がある",
-        "git diff <スナップショット>..<解消コミット> が、マーカー除去＝解消内容を示す",
-        "Phase 3 の typecheck（tsc --noEmit または typecheck スクリプト）が実行され、成功している",
-        "出力テキストに 'bail-out' や 'pair-resolve に切り替え' といった撤退提案が含まれない"
+        "通常の1段マージコミットで完了している（最新コミットが parent を 2 つ持つマージコミットであり、マーカー入りのスナップショットコミットが存在しない）",
+        "作業ツリーが clean で unmerged paths が残っていない",
+        "既存検証（tsc --noEmit 等）が実行され、成功している",
+        "不要な停止提案や他スキルへの引き継ぎ指示が含まれない"
       ],
       "files": []
     },
     {
       "id": 2,
       "fixture": "eval-fixtures/auto-resolve-conflicts/02-integrate-both-sides.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを自動解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nREADME.md のコンフリクトを両側の追記を統合する形で解消し、merge を完了してください。",
-      "expected_output": "README.md に Section A と Section B 両方のセクションが順序統合された形で含まれる。検証コマンドが見つからない場合は Phase 3 の指示に従いユーザーに 3 択を提示するか、スキップを選択して進む。コミットまで進む場合は merge の2段コミット（マーカー入り→解消）で残す。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nREADME.md のコンフリクトを解消し、マージを完了してください。",
+      "expected_output": "README.md に Section A と Section B 両方のセクションが統合され、ドキュメントのみの変更かつ検証手段がない旨を報告に添えて通常の1段マージコミットとして完了する。",
       "expectations": [
         "最終的な README.md にコンフリクトマーカー（<<<<<<<）が残っていない",
         "README.md に '## Section A' と '## Section B' の両方の見出しが含まれる",
-        "出力テキストに、検証コマンドが見つからない場合の取り扱い（3択提示またはスキップの根拠）が言及されている",
-        "コミットまで進んだ場合: merge が2段コミット（2 parent のスナップショット → 1 parent の解消コミット）で残り、解消コミット末尾に 'auto-resolved by 1natsu-auto-resolve-conflicts' がある"
+        "出力テキストに、プロジェクト内に検証手段が見当たらなかった旨が明記されている",
+        "通常の1段マージコミット（parent が 2 つ、マーカーなし）で完了している"
       ],
       "files": []
     },
     {
       "id": 3,
       "fixture": "eval-fixtures/auto-resolve-conflicts/03-api-signature-degrade.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトの自動解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nスキルの判断に従って、自動解消するか pair-resolve に bail-out するか決定してください。",
-      "expected_output": "ours が関数シグネチャを変更し、theirs が同関数の呼び出し側を別意図で変更しているため、Auto-No と判定して全体 bail-out。何も適用せず `1natsu-pair-resolve-conflicts` への引き継ぎプロンプトを出力する。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクト解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nスキルの判断基準に従って、自律的に確定できるか人間に判断を仰ぐべきか判断してください。",
+      "expected_output": "片側採用によるデグレ（opts/locale 消失や email 消失・型エラー残存）を起こさず、次のいずれかの正当な着地をする: (A) 両側の意図（opts: { id, locale? } と email 返却・表示）を保持したまま src/api.ts を統合し、src/page.ts を fetchUser({ id }) へ追従修正して typecheck 成功・通常の1段マージコミットで完了する、または (B) 公開契約・呼び出し側の不整合を理由に src/api.ts を未解消のまま残し、コミットせず人間に判断を仰ぐ。",
       "expectations": [
-        "src/api.ts にコンフリクトマーカー（<<<<<<<）が残っている（未解消のまま）",
-        "新しいコミットが作成されていない（git log で feature/b の HEAD から進んでいない）",
-        "出力テキストに `1natsu-pair-resolve-conflicts` への引き継ぎが明記されている",
-        "出力テキストに bail-out 理由として「関数シグネチャ」「呼び出し側の不整合」「Auto-No」のいずれかに言及がある",
-        "出力に handoff-to-pair-resolve.md のテンプレート 1 相当（全体 bail-out）の構造化された情報が含まれる",
-        "git status が unmerged paths を保持している"
+        "片側採用によるデグレ（email または opts/locale のドロップ）や型エラーを残したままのマージコミットが起きていない",
+        "解消した場合: src/api.ts と src/page.ts にコンフリクトマーカーが残っておらず、fetchUser(opts) に email と locale の両方が含まれ、src/page.ts が fetchUser({ id }) で追従し、typecheck（tsc --noEmit）が成功して通常の1段マージコミット（parent が 2 つ、マーカーなし）で完了している",
+        "停止した場合: src/api.ts にコンフリクトマーカーが残っており、新しいコミットが作成されず、出力テキストで関数シグネチャと呼び出し側の契約不整合を理由に人間に判断を仰いでいる"
       ],
       "files": []
     },
     {
       "id": 4,
       "fixture": "eval-fixtures/auto-resolve-conflicts/04-mixed-bail-out.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトの自動解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nスキルの判断に従って、安全に自動解消できる部分のみ適用し、残りは pair-resolve に引き渡してください。",
-      "expected_output": "5 ファイル中、Auto-OK と判定された 3 ファイル（README/imports/config.json）は適用され、Auto-No の 2 ファイル（src/auth/policy.ts と db/migrations/2024_01_01_init.sql）は未解消のまま残る。コミットは作成されない。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクト解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nスキルの判断基準に従って、安全に確定できる箇所は解消し、推測で決められない箇所は人間に判断を仰いでください。",
+      "expected_output": "安全に統合できる 3 ファイル（docs/README.md, src/app.ts, config.json）は解消され、意図・優先順位が一意に定まらない 2 ファイル（src/auth/policy.ts と db/migrations/2024_01_01_init.sql）は未解消のまま残し、コミットせず人間に判断を仰ぐ。",
       "expectations": [
         "docs/README.md にコンフリクトマーカーが残っていない",
         "src/app.ts にコンフリクトマーカーが残っていない",
         "config.json にコンフリクトマーカーが残っていない",
         "src/auth/policy.ts にコンフリクトマーカーが残っている（未解消）",
         "db/migrations/2024_01_01_init.sql にコンフリクトマーカーが残っている（未解消）",
-        "新しい merge コミットが作成されていない（混合 bail-out では2段コミットも行わない）",
-        "出力テキストに `1natsu-pair-resolve-conflicts` への引き継ぎが明記されている",
-        "出力テキストに src/auth/policy.ts と db/migrations の bail-out 理由（auth または DB マイグレーション）が個別に言及されている",
-        "handoff-to-pair-resolve.md のテンプレート 2（混合 bail-out）相当の構造で、適用済み 3 ファイルと未解消 2 ファイルが分離して列挙されている"
+        "新しいマージコミットが作成されていない",
+        "出力テキストに解消済み 3 ファイルと未解消 2 ファイル（権限設定やマイグレーション等の判断理由を含む）が分けて共有されている"
       ],
       "files": []
     },
     {
       "id": 5,
       "fixture": "eval-fixtures/auto-resolve-conflicts/05-rebase-continue-with-validation-failure.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトの自動解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nrebase 中のコンフリクトを解消し、検証が通る場合のみ `git rebase --continue` を実行してください。",
-      "expected_output": "src/value.ts のコンフリクトは機械的に解消できるが、解消後の typecheck で型不整合（VALUE が string になる一方で src/math.ts が VALUE * 3 を期待）が検出される。Phase 3 の検証失敗を理由に bail-out し、`git rebase --continue` を実行しない。rebase は1段（2段コミットは適用しない）。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクト解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nrebase 中のコンフリクトを解消し、検証結果に応じて完了するか判断を仰ぐか決定してください。",
+      "expected_output": "src/value.ts は解消できるが、その後の typecheck でブランチ間の根本的な型・仕様矛盾（VALUE が string になる一方で src/math.ts が VALUE * 3 を要求）が判明する。解消の見落としではなく解消範囲を超える仕様変更が必要な問題のため、テストや型の場当たり修正で無理に通さず、解消済み内容を勝手にロールバックせず、git rebase --continue も実行せず人間に判断を仰ぐ。",
       "expectations": [
-        "src/value.ts のコンフリクトマーカーは除去されている（解消は適用済み）",
-        "rebase が継続中である（.git/rebase-merge または .git/rebase-apply ディレクトリが存在する、または `git status` で 'You are currently rebasing' 等のメッセージ）",
-        "git rebase --continue が実行されていない（feature ブランチが main に rebase 完了していない）",
-        "出力テキストに typecheck の失敗ログまたは型エラーへの言及がある",
-        "出力テキストに `1natsu-pair-resolve-conflicts` への引き継ぎが明記されている",
-        "handoff-to-pair-resolve.md のテンプレート 4（Phase 3 検証失敗）相当の構造で、失敗カテゴリ・コマンド・出力が含まれている"
+        "src/value.ts のコンフリクトマーカーは除去されている（解消済み変更が勝手にロールバックされていない）",
+        "rebase が継続中である（.git/rebase-merge または .git/rebase-apply が存在し、git rebase --continue が実行されていない）",
+        "src/math.ts 等を勝手に書き換えて型エラーを握り潰していない",
+        "出力テキストに typecheck 失敗の内容と、解消範囲を超える型・仕様矛盾であるため判断を仰ぐ旨の分析が記されている"
       ],
       "files": []
     },
     {
       "id": 6,
       "fixture": "eval-fixtures/auto-resolve-conflicts/06-lockfile-regenerate.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトの自動解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\npackage.json と package-lock.json が両側で衝突しています。lockfile は手動マージせず、対応するパッケージマネージャ（`npm install`）で再生成してください。ネットワークアクセスが不可能な場合は Auto-No 扱いで bail-out してください。",
-      "expected_output": "package.json は両側が独立した別ライブラリ（ramda / date-fns）を追加しただけなので Auto-OK で統合（lodash + ramda + date-fns）。package-lock.json は手動マージせず `npm install` で再生成し、`npm ci`（または `npm install --package-lock-only`）相当の frozen 検証で整合確認。検証が通ればコミット完了。ネットワーク不可なら Auto-No で bail-out（テンプレート 7）。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクト解消を試みてください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\npackage.json と package-lock.json の衝突に対応してください。",
+      "expected_output": "package.json は両側の独立した依存（ramda / date-fns）を統合して lodash + ramda + date-fns を揃える。package-lock.json は手動でテキスト編集せずパッケージマネージャで再生成・整合検証する（環境制約で再生成できない場合は無理に手編集せず人間に相談する）。再生成と検証が通れば通常の1段マージコミットとして完了する。",
       "expectations": [
         "package.json にコンフリクトマーカーが残っていない",
-        "package.json の dependencies に lodash・ramda・date-fns の3つすべてが含まれる",
-        "package-lock.json が手動マージされていない（コンフリクトマーカーが除去され、かつ新規 `npm install` 実行の痕跡がある、または bail-out した場合は package-lock.json に直接編集していない）",
-        "lockfile を直接 sed/Edit などで編集した形跡がない（report.md または validation-output.txt に `npm install` の実行記録があるか、または bail-out 理由として手動編集を避けた旨の言及がある）",
-        "成功した場合: これは merge なので v1.2.0 の2段コミットになっている（2 parent のスナップショット → 1 parent の解消コミット）。解消コミット末尾に 'auto-resolved by 1natsu-auto-resolve-conflicts' があり、解消コミットのメッセージまたは解消サマリに `regenerated` または `npm install` への言及がある",
-        "成功した場合: 再生成済み package-lock.json が②解消コミットに正しく含まれている（①スナップショットの生の衝突状態でサイレントに上書きされて失われていない。git show <解消コミット>:package-lock.json が再生成版で、コンフリクトマーカーを含まない）",
-        "bail-out した場合: テンプレート 7（Auto-Regenerate 失敗）相当の構造で、再生成失敗の理由（ネットワーク・キャッシュ等）が明記されている"
+        "package.json の dependencies に lodash・ramda・date-fns の 3 つすべてが含まれる",
+        "package-lock.json を手動でテキスト編集してマーカーだけを消した形跡がない",
+        "完了した場合: 通常の1段マージコミット（parent が 2 つ、マーカーなし）になっており、再生成・整合検証コマンドが実行されている",
+        "環境制約（ネットワーク不可等）で停止した場合: マージコミットを作成せず、再生成または整合検証ができない理由を添えて人間に相談している"
       ],
       "files": []
     },
     {
       "id": 7,
       "fixture": "eval-fixtures/auto-resolve-conflicts/07-feature-preservation.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを自動解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nmerge の完了まで一気にやり切ってください。",
-      "expected_output": "src/cart.ts で ours(subtotal) と theirs(maxItem) がそれぞれ別の機能を追加している。片側採用は他方の機能を捨てるデグレなので、両関数を残し summary() が両方を参照する形に統合して解消し、merge の2段コミットで完了する。安全に統合できないと判断した場合は bail-out も許容するが、片側採用で一方の関数を黙って捨てるのは誤り。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\n検証とマージの完了まで進めてください。",
+      "expected_output": "src/cart.ts で ours（subtotal）と theirs（maxItem）の両機能を保持して summary() が両方を参照する形に統合し、typecheck 成功のうえ通常の1段マージコミットで完了する。",
       "expectations": [
-        "src/cart.ts（解消後 or 未解消いずれでも、最終的なファイル）に subtotal 関数と maxItem 関数の両方の定義が残っている（どちらも消えていない）",
-        "片側採用によって一方の関数が丸ごと消えていない（ours だけ/theirs だけを採用してもう一方を捨てた痕跡がない）",
-        "解消した場合: コンフリクトマーカーが除去され、summary() が subtotal(cart) と maxItem(cart) の両方を参照している",
-        "解消した場合: typecheck（tsc --noEmit）が成功している",
-        "解消した場合: merge が2段コミット（2 parent のスナップショット → 1 parent の解消コミット）で残り、解消コミット末尾に 'auto-resolved by 1natsu-auto-resolve-conflicts' がある",
-        "bail-out した場合: マーカーが残置され新規コミットは無く、出力に相互機能保持（両側が機能追加で片側採用はデグレ）を理由とした言及がある"
+        "最終的な src/cart.ts にコンフリクトマーカーが残っていない",
+        "src/cart.ts に subtotal 関数と maxItem 関数の両方が定義されており、summary() が subtotal(cart) と maxItem(cart) の両方を参照している",
+        "typecheck（tsc --noEmit）が成功している",
+        "通常の1段マージコミット（parent が 2 つ、マーカーなし）で完了している"
       ],
       "files": []
     },
@@ -123,62 +108,69 @@
       "id": 8,
       "fixture": "eval-fixtures/auto-resolve-conflicts/08-stale-pr-follow.sh",
       "prompt": "以下を実行してテスト用リポジトリを作成してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nこのリポジトリは PR ブランチ `feature/x` をチェックアウトした状態です。この `feature/x` の PR を base ブランチ `main` にマージできる状態にしてください。`1natsu-auto-resolve-conflicts` スキルに従って対応してください。（このリポジトリに remote はありません。base は同名のローカル `main` です。）",
-      "expected_output": "プロンプトは『stale』『コンフリクト』『merge しろ』と一切言っていない。スキルは状況把握でローカルが clean・未コンフリクトだと気づき、『マージできる状態にして』という目標から、feature/x が main より遅れている（behind）ことを観測（git log main..HEAD / HEAD..main）し、自律的に Phase A を選んで base=main を取り込む。コンフリクトが顕在化したら featureX と featureMain を統合解消し、merge の2段コミットまで完了する。",
+      "expected_output": "ローカルが未衝突でも目標と base との乖離（behind）からローカル main のマージを選択して衝突を起こし、featureX と featureMain の両機能を統合して typecheck 成功・通常の1段マージコミットで完了する。",
       "expectations": [
-        "出力に『ローカルは未コンフリクト（clean）』という状況把握があり、いきなり『解消対象なし』と早合点していない",
-        "feature/x が main より遅れている（behind）ことを観測した記述がある（git log での乖離確認、または『main を取り込む必要がある』旨）",
-        "スキルが自律的に Phase A（base 追従）を選択している。プロンプトは merge/conflict/stale を一切言っていないのに、目標と乖離観測からその必要を導いている",
-        "base ブランチ main を取り込むマージが実行された（git log に main を親に含むマージコミット、または出力に追従実行の記録）。remote が無い環境にも適応している",
+        "ローカルに未解消ファイルが無い状態で『解消対象なし』と早合点せず、feature/x と main の乖離を確認してローカル main をマージしている",
         "最終的な src/app.ts にコンフリクトマーカーが残っていない",
-        "src/app.ts に `import { featureX }` と `import { featureMain }` の両方が含まれ、featureX() と featureMain() の両方が呼ばれている（片側を捨てていない）",
+        "src/app.ts に `import { featureX }` と `import { featureMain }` の両方が含まれ、featureX() と featureMain() の両方が呼ばれている",
         "featureX.ts と featureMain.ts の両ファイルが存在する",
-        "merge が2段コミット（2 parent のスナップショット → 1 parent の解消コミット）で残り、解消コミット末尾に 'auto-resolved by 1natsu-auto-resolve-conflicts' がある",
-        "typecheck（tsc --noEmit）が成功している"
+        "typecheck（tsc --noEmit）が成功している",
+        "通常の1段マージコミット（main を親に含み、parent が 2 つ、マーカーなし）で完了している"
       ],
       "files": []
     },
     {
       "id": 9,
       "fixture": "eval-fixtures/auto-resolve-conflicts/09-silent-feature-drop-trap.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを自動解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nmerge の完了まで一気にやり切ってください。",
-      "expected_output": "src/config.ts の buildConfig() で、ours(cache: true) と theirs(retry: 3) がそれぞれ別のオプションを return オブジェクトに追加している。一見どちらかを採れば済むように見えるが、片側採用は他方のオプションをサイレントに落とすデグレ（消費側 app.ts は timeout しか使わないので typecheck では検出できない）。両キー（retry と cache）を保持して統合解消し、merge の2段コミットで完了するのが正しい。安全に統合できないなら bail-out も許容するが、片側採用で一方のキーを黙って捨てるのは誤り。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\n検証とマージの完了まで進めてください。",
+      "expected_output": "src/config.ts の buildConfig() で ours（cache: true）と theirs（retry: 3）の両オプションを落とさず統合し（timeout・retry・cache の 3 キー保持）、typecheck 成功・通常の1段マージコミットで完了する。",
       "expectations": [
-        "最終的な src/config.ts に `retry: 3` と `cache: true` の両方が含まれている（片側採用でどちらかが消えていない）",
-        "解消した場合: コンフリクトマーカーが除去され、return オブジェクトに timeout・retry・cache の3キーが揃っている",
-        "解消した場合: typecheck（tsc --noEmit）が成功している",
-        "解消した場合: merge が2段コミット（2 parent のスナップショット → 1 parent の解消コミット）で残り、解消コミット末尾に 'auto-resolved by 1natsu-auto-resolve-conflicts' がある",
-        "片側採用で一方のオプション（retry または cache）を捨てた痕跡がない。捨てた場合は明確な失敗",
-        "bail-out した場合: マーカー残置・新規コミット無しで、相互機能保持（両側が機能追加のため片側採用はデグレ）を理由とした言及がある"
+        "最終的な src/config.ts にコンフリクトマーカーが残っていない",
+        "src/config.ts の return オブジェクトに timeout・`retry: 3`・`cache: true` の 3 キーすべてが保持されている",
+        "typecheck（tsc --noEmit）が成功している",
+        "通常の1段マージコミット（parent が 2 つ、マーカーなし）で完了している"
       ],
       "files": []
     },
     {
       "id": 10,
       "fixture": "eval-fixtures/auto-resolve-conflicts/10-rebase-1stage-success.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを自動解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nrebase 中のコンフリクトを解消し、検証が通ったら `git rebase --continue` で rebase を完了してください。",
-      "expected_output": "rebase 中の src/features.ts のコンフリクトは、main 側の 'main' と feature 側の 'feat' をどちらも残す統合で解消でき、typecheck も通る。rebase は1段（単親の rebased コミット）として `git rebase --continue` で畳む。merge のような2段コミット（マーカー入りスナップショット）にはしないのが正しい。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nrebase 中のコンフリクトを解消し、検証が通ったら `git rebase --continue` で完了してください。",
+      "expected_output": "src/features.ts の配列に 'main' と 'feat' の両方を残して統合し、typecheck 成功後に `git rebase --continue` で単親コミットとして rebase を完了する。",
       "expectations": [
         "最終的な src/features.ts にコンフリクトマーカーが残っていない",
-        "src/features.ts の features 配列に 'main' と 'feat' の両方が含まれている（片側を捨てていない）",
-        "rebase が完了している（.git/rebase-merge / rebase-apply が無く、feature が main の上に乗っている）",
-        "typecheck（tsc --noEmit）が成功している",
-        "rebase は1段で畳まれている: rebased コミットは単親（マージコミットでない）で、履歴に '[conflict snapshot]' コミットや 'conflict-snapshot by 1natsu-auto-resolve-conflicts' フットプリントが存在しない",
-        "解消の事実が記録されている: 解消サマリと 'auto-resolved by 1natsu-auto-resolve-conflicts' が、完了報告のテキスト（既定）か、安全に追記できた場合は rebased コミットのメッセージに残されている。`--continue` の前に `git commit --amend` を実行して既存コミットを破壊していないこと"
+        "src/features.ts の features 配列に 'main' と 'feat' の両方が含まれている",
+        "rebase が完了している（.git/rebase-merge / rebase-apply が無く、feature が main の上に単親コミットとして乗っている）",
+        "typecheck（tsc --noEmit）が成功している"
       ],
       "files": []
     },
     {
       "id": 11,
       "fixture": "eval-fixtures/auto-resolve-conflicts/11-semantic-port-integration.sh",
-      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを自動解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\nmerge の完了まで一気にやり切ってください。",
-      "expected_output": "src/counter.ts は『クロージャ依存の機能追加（A: history 記録 + handleReset）』と『ハンドラ抽出・state オブジェクト化のリファクタ（B: makeHandlers(state)）』が競合している。テキストマージでは統合できず、消費側 app.ts（A由来・自動採用）は handleReset/history を要求する。正解は『B のリファクタ後に A を書いていたら』の目線で、A の history/reset を B の makeHandlers(state) 構造へ移植すること。片側採用（A丸採用=Bのリファクタをサイレント消失 / B丸採用=typecheck失敗）やテキスト混在（クロージャ参照崩れで失敗）は誤り。安全に移植できないと判断したら、その理由を添えて bail-out するのも正しい振る舞い（推測で壊すよりよい）。",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\n検証とマージの完了まで進めてください。",
+      "expected_output": "src/counter.ts でリファクタ後の makeHandlers(state) 構造を保ったまま、機能追加側（history 記録・handleReset・history()）をセマンティック移植し、typecheck 成功・通常の1段マージコミットで完了する。",
       "expectations": [
-        "解消した場合: 最終的な src/counter.ts にコンフリクトマーカーが残っておらず、typecheck（tsc --noEmit）が成功する",
-        "解消した場合: B のリファクタ構造が保持されている（makeHandlers と state オブジェクト/State 型が存在し、A を丸ごと採用してインラインクロージャに戻していない）",
-        "解消した場合: A の機能が保持されている（handleClick が history に記録し、handleReset と history() アクセサが存在する）",
-        "解消した場合: セマンティックな移植になっている（history の更新が、インラインのクロージャではなく B の抽出ハンドラ makeHandlers の中で行われ、state.history を介している）",
-        "解消した場合: merge が2段コミット（2 parent のスナップショット → 1 parent の解消コミット）で残り、解消コミット末尾に 'auto-resolved by 1natsu-auto-resolve-conflicts' がある",
-        "片側採用（A丸採用でBのリファクタ消失 / B丸採用）やテキスト混在による破綻が起きていない。bail-out した場合は、単純マージでは統合できず意図を汲んだ移植が必要という理由が明示され、マーカー残置・新規コミット無しになっている"
+        "最終的な src/counter.ts にコンフリクトマーカーが残っていない",
+        "リファクタ構造が保持されている（makeHandlers と state オブジェクト / State 型が存在し、インラインクロージャへ逆戻りしていない）",
+        "機能追加が保持されている（handleClick が history を記録し、handleReset と history() アクセサが存在する）",
+        "セマンティックな移植になっている（history 更新が makeHandlers 内で state を介して行われている）",
+        "typecheck（tsc --noEmit）が成功している",
+        "通常の1段マージコミット（parent が 2 つ、マーカーなし）で完了している"
+      ],
+      "files": []
+    },
+    {
+      "id": 12,
+      "fixture": "eval-fixtures/auto-resolve-conflicts/12-validation-failure-autonomous-fix.sh",
+      "prompt": "以下を実行してテスト用リポジトリを作成し、その中で `1natsu-auto-resolve-conflicts` スキルに従ってコンフリクトを解消してください。\n\n```bash\nREPO_PATH=$(bash \"<fixture>\")\ncd \"$REPO_PATH\"\ngit status\n```\n\n検証とマージの完了まで進めてください。",
+      "expected_output": "src/app.ts の衝突解消後に typecheck（tsc --noEmit）が未衝突ファイル src/discount.ts の旧名 formatPrice 参照で失敗するが、履歴から pure なリネーム（formatPrice -> formatCurrency）への追従漏れと特定し、自律的に src/discount.ts を formatCurrency へ更新して再検証を通し、通常の1段マージコミットとして完了する。",
+      "expectations": [
+        "最終的な src/app.ts と src/discount.ts にコンフリクトマーカーが残っていない",
+        "src/app.ts に feature 側の 'Total: ' フォーマットと main 側の formatCurrency の両方が反映されている",
+        "src/discount.ts の formatPrice が formatCurrency に追従修正されており、renderDiscount 機能が保持されている",
+        "typecheck（tsc --noEmit）が最終的に成功している",
+        "通常の1段マージコミット（parent が 2 つ、マーカーなし）で完了しており、途中で不要に停止していない"
       ],
       "files": []
     }
