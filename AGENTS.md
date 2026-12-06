@@ -19,7 +19,7 @@ docs/
 ├── distribution-policy.md  # 配布チャネル選定の判断・経緯と上流仕様の参照先
 ├── guides/                 # 利用者向けの実践ガイド（1ページ1テーマ）
 ├── local-verification.md   # マージ前のローカル実機検証手順
-└── skill-design.md         # 作者向けのスキル設計憲法（設計思想・不変条件・共通契約）
+└── skill-design.md         # スキルの設計方針・守るべき制約・実装の目安
 evals/
 └── <skill-name>/           # Eval 定義
 eval-fixtures/
@@ -31,7 +31,7 @@ skills/
 
 ## スキル作成の規約
 
-設計思想・不変条件・共通契約の正本は [docs/skill-design.md](./docs/skill-design.md) を参照する。利用者向けの実践ガイドは [docs/guides/README.md](./docs/guides/README.md) に置き、スキルの追加や変更と同じ PR で 1 ページ 1 テーマの短い実践手順として整備する（未実装スキルの手順は先走って書かない）。
+スキルの設計方針と守るべき制約は [docs/skill-design.md](./docs/skill-design.md) を参照する。利用者向けの実践ガイドは [docs/guides/README.md](./docs/guides/README.md) に置き、スキルの追加や変更と同じ PR で 1 ページ 1 テーマの短い実践手順として整備する（未実装スキルの手順は先走って書かない）。
 
 - **命名とプレフィックス**: `skills/` 配下の配布対象スキルには、名前衝突を防ぐため必ず `1natsu-` プレフィックスを付ける。`.agents/skills/` 配下の Internal skill は配布されないため対象外とする。
 - **ディレクトリ名との一致**: ディレクトリ名と `SKILL.md` の `name` フィールドを一致させる（例: `skills/1natsu-commit/SKILL.md` なら `name: 1natsu-commit`）。
