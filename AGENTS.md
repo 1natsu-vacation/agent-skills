@@ -18,7 +18,7 @@
 docs/
 ├── distribution-policy.md  # 配布チャネル選定の判断・経緯と上流仕様の参照先
 ├── guides/                 # 利用者向けガイド（入口と 1 ページ 1 テーマの手順）
-├── local-verification.md   # マージ前のローカル実機検証手順
+├── local-verification.md   # マージ前のローカル実機検証の方針・注意点
 └── skill-design.md         # 配布スキルの設計方針・守るべき制約・実装と検証の目安
 evals/
 └── <skill-name>/           # Eval 定義
@@ -66,20 +66,10 @@ metadata:
 
 ## 検証とテスト
 
-変更時は次のコマンドで静的検証と配布確認を進める。
+互換チャネルはデフォルトブランチを追従するため、**`main` へのマージが実質の公開**になる。壊れた状態を配らないよう、静的検証からローカル実機配布確認までをブランチのまま済ませる。
 
-```bash
-bun run check                                 # 常設の静的検証を一括実行（validate + lint:text）
-bun run validate                              # 構造・整合性検証（frontmatter・marketplace.json・README.md・相対リンク・Claude 固有要素など）
-bun run lint:text                             # en/ja 自然言語 Lint（textlint）
-bun test                                      # validate スクリプトの単体テスト
-bunx skills add . --list                      # スキルの認識確認（Internal skill の非表示と plugin のグループ表示も確認可）
-bunx skills add . -g -y                       # グローバルインストール
-gh skill publish --dry-run .                  # Agent Skills 仕様への準拠をリポジトリ全体で検証（要 gh CLI v2.90.0+）
-claude plugin validate .                      # marketplace.json のスキーマと renames の循環・終端を検証
-```
-
-互換チャネルはデフォルトブランチを追従するため、**`main` へのマージが実質の公開**になる。壊れた状態を配らないよう、配布物の実機確認はブランチのまま（push 不要）ローカルパスで済ませる。手順と注意点は [docs/local-verification.md](./docs/local-verification.md) を参照する。
+- **実行レシピ（正本）**: [.agents/skills/verify/SKILL.md](./.agents/skills/verify/SKILL.md)（静的・単体検査から 3 チャネルの実機配布検証・後片付けまで）
+- **背景・方針・注意点**: [docs/local-verification.md](./docs/local-verification.md)（2 段階検証の方針、サンドボックス制約、非汚染ルール）
 
 ## 品質検証と Evals
 
