@@ -5,6 +5,7 @@ set -euo pipefail
 
 FIXTURE_TMP="${REVIEW_FIXTURE_TMP:-${TMPDIR:-/tmp}/review-eval-fixtures}"
 mkdir -p "$FIXTURE_TMP"
+FIXTURE_TMP="$(cd "$FIXTURE_TMP" && pwd)"
 BASE_DIR="$(mktemp -d "$FIXTURE_TMP/fixture-02-XXXXXX")"
 BARE_DIR="$BASE_DIR/origin.git"
 REPO_DIR="$BASE_DIR/repo"
