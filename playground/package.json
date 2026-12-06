@@ -1,0 +1,12 @@
+{
+  "name": "notebox-playground",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "cli": "node src/cli.mjs",
+    "check": "node --check src/store.mjs && node --check src/server.mjs && node --check src/cli.mjs",
+    "test": "node --test test/app.test.mjs"
+  }
+}
