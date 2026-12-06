@@ -9,10 +9,8 @@ REPO_ROOT="$(cd "$REPO_ROOT" && pwd)"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
 
-RUN_ID="$(date +%Y%m%dT%H%M%S)-$$"
-EVIDENCE_DIR="${VERIFY_EVIDENCE_DIR:-$TMP_BASE/agent-skills-verify-evidence/$RUN_ID}"
-
 CLEANUP_PATHS=()
+EVIDENCE_DIR=""
 
 cleanup() {
   local rc=$?
@@ -24,38 +22,62 @@ cleanup() {
       fi
     done
   fi
-  echo "EVIDENCE_DIR=$EVIDENCE_DIR"
+  if [[ -n "$EVIDENCE_DIR" ]]; then
+    echo "EVIDENCE_DIR=$EVIDENCE_DIR"
+  fi
   exit "$rc"
 }
 
-trap cleanup EXIT INT TERM
+on_sigint() {
+  exit 130
+}
+
+on_sigterm() {
+  exit 143
+}
+
+trap cleanup EXIT
+trap on_sigint INT
+trap on_sigterm TERM
 
 ensure_evidence_dir() {
+  local subcmd="${1:-run}"
+  if [[ -n "$EVIDENCE_DIR" ]]; then
+    return 0
+  fi
+
+  local evidence_base="${VERIFY_EVIDENCE_DIR:-$TMP_BASE/agent-skills-verify-evidence}"
+  mkdir -p "$evidence_base"
+  evidence_base="$(cd "$evidence_base" && pwd)"
+
+  local run_id
+  run_id="$(date +%Y%m%dT%H%M%S)-$$-${subcmd}"
+  EVIDENCE_DIR="$evidence_base/$run_id"
   mkdir -p "$EVIDENCE_DIR"
+
   local summary_file="$EVIDENCE_DIR/summary.tsv"
-  if [[ ! -f "$summary_file" ]]; then
-    printf "timestamp\tsubcommand\tstep\texit_code\tlog_file\n" > "$summary_file"
-  fi
+  printf "timestamp\tsubcommand\tstep\texit_code\tlog_file\n" > "$summary_file"
+
   local meta_file="$EVIDENCE_DIR/meta.txt"
-  if [[ ! -f "$meta_file" ]]; then
-    local head_sha dirty_status
-    head_sha="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo "unavailable")"
-    if dirty_status="$(git -C "$REPO_ROOT" status --short 2>/dev/null)"; then
-      if [[ -z "$dirty_status" ]]; then
-        dirty_status="clean"
-      else
-        dirty_status="dirty"
-      fi
+  local head_sha dirty_status
+  head_sha="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo "unavailable")"
+  if dirty_status="$(git -C "$REPO_ROOT" status --short 2>/dev/null)"; then
+    if [[ -z "$dirty_status" ]]; then
+      dirty_status="clean"
     else
-      dirty_status="unavailable"
+      dirty_status="dirty"
     fi
-    {
-      echo "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-      echo "repo_root=$REPO_ROOT"
-      echo "head_sha=$head_sha"
-      echo "working_tree=$dirty_status"
-    } > "$meta_file"
+  else
+    dirty_status="unavailable"
   fi
+  {
+    echo "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "run_id=$run_id"
+    echo "subcommand=$subcmd"
+    echo "repo_root=$REPO_ROOT"
+    echo "head_sha=$head_sha"
+    echo "working_tree=$dirty_status"
+  } > "$meta_file"
 }
 
 register_cleanup() {
@@ -80,18 +102,33 @@ run_step() {
   local step="$2"
   shift 2
   local log_file="$EVIDENCE_DIR/${subcmd}__${step}.log"
-  local rc=0
+  local statuses=()
+  local cmd_rc=0
+  local tee_rc=0
+  local effective_rc=0
 
   echo "==> [$subcmd:$step] $*"
   set +e
   "$@" 2>&1 | tee "$log_file"
-  rc=${PIPESTATUS[0]}
+  statuses=("${PIPESTATUS[@]}")
   set -e
 
-  record_summary "$subcmd" "$step" "$rc" "$log_file"
-  if [[ $rc -ne 0 ]]; then
-    echo "FAIL [$subcmd:$step] exit=$rc (log: $log_file)" >&2
-    return "$rc"
+  cmd_rc="${statuses[0]:-1}"
+  tee_rc="${statuses[1]:-0}"
+  if [[ $cmd_rc -ne 0 ]]; then
+    effective_rc="$cmd_rc"
+  elif [[ $tee_rc -ne 0 ]]; then
+    effective_rc="$tee_rc"
+  fi
+
+  record_summary "$subcmd" "$step" "$effective_rc" "$log_file"
+  if [[ $effective_rc -ne 0 ]]; then
+    if [[ $cmd_rc -eq 0 && $tee_rc -ne 0 ]]; then
+      echo "FAIL [$subcmd:$step] tee write failed exit=$tee_rc (log: $log_file)" >&2
+    else
+      echo "FAIL [$subcmd:$step] exit=$effective_rc (log: $log_file)" >&2
+    fi
+    return "$effective_rc"
   fi
   return 0
 }
@@ -125,7 +162,8 @@ assert_no_internal_skills_in_list() {
     {
       echo "ERROR: Internal skill(s) exposed in skills --list output:"
       echo "$leaked"
-    } | tee "$check_log" >&2
+    } > "$check_log"
+    cat "$check_log" >&2
     record_summary "$subcmd" "$step" 1 "$check_log"
     return 1
   fi
@@ -133,6 +171,110 @@ assert_no_internal_skills_in_list() {
   echo "OK: No internal skills exposed in skills --list output" > "$check_log"
   record_summary "$subcmd" "$step" 0 "$check_log"
   return 0
+}
+
+inspect_skills_placement() {
+  local subcmd="$1"
+  local step="$2"
+  local work_dir="$3"
+  local skill="$4"
+  local inspect_log="$EVIDENCE_DIR/${subcmd}__${step}.log"
+  local rc=0
+
+  {
+    echo "work_dir=$work_dir"
+    echo "skill=$skill"
+    find "$work_dir" -maxdepth 4 | sort
+    if [[ -f "$work_dir/.agents/skills/$skill/SKILL.md" ]]; then
+      echo "OK: canonical SKILL.md present at .agents/skills/$skill/SKILL.md"
+    else
+      echo "ERROR: missing .agents/skills/$skill/SKILL.md"
+      rc=1
+    fi
+    if [[ -L "$work_dir/.claude/skills/$skill" && -f "$work_dir/.claude/skills/$skill/SKILL.md" ]]; then
+      echo "OK: Claude Code symlink valid at .claude/skills/$skill"
+    else
+      echo "ERROR: missing or broken symlink .claude/skills/$skill"
+      rc=1
+    fi
+  } > "$inspect_log" 2>&1
+
+  cat "$inspect_log"
+  record_summary "$subcmd" "$step" "$rc" "$inspect_log"
+  return "$rc"
+}
+
+assert_claude_plugin_details() {
+  local subcmd="$1"
+  local step="$2"
+  local plugin="$3"
+  local details_log="$4"
+  local manifest_path="$5"
+  local assert_log="$EVIDENCE_DIR/${subcmd}__${step}.log"
+  local rc=0
+
+  local details_clean
+  details_clean="$(strip_ansi < "$details_log")"
+
+  set +e
+  DETAILS_CLEAN="$details_clean" bun -e '
+    import { readFileSync } from "node:fs";
+    import path from "node:path";
+
+    const [pluginName, manifestPath] = process.argv.slice(1);
+    const detailsRaw = process.env.DETAILS_CLEAN ?? "";
+    const normalizedDetails = detailsRaw.replace(/\s+/g, " ").trim();
+    if (!normalizedDetails) {
+      console.error("ERROR: claude plugin details output is empty");
+      process.exit(1);
+    }
+
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    const entry = (manifest.plugins ?? []).find((p) => p.name === pluginName);
+    if (!entry) {
+      console.error(`ERROR: plugin "${pluginName}" not found in ${manifestPath}`);
+      process.exit(1);
+    }
+
+    const errors = [];
+    if (!normalizedDetails.includes(pluginName)) {
+      errors.push(`missing plugin name "${pluginName}"`);
+    }
+
+    const expectedDesc = String(entry.description ?? "").replace(/\s+/g, " ").trim();
+    if (!expectedDesc) {
+      errors.push(`manifest plugin "${pluginName}" has empty description`);
+    } else if (!normalizedDetails.includes(expectedDesc)) {
+      errors.push(`missing expected description "${expectedDesc}"`);
+    }
+
+    const expectedSkills = (entry.skills ?? []).map((s) => path.posix.basename(s));
+    if (expectedSkills.length === 0) {
+      errors.push(`manifest plugin "${pluginName}" defines no skills`);
+    }
+    for (const skillName of expectedSkills) {
+      if (!normalizedDetails.includes(skillName)) {
+        errors.push(`missing expected skill "${skillName}" in component inventory`);
+      }
+    }
+
+    if (errors.length > 0) {
+      for (const err of errors) {
+        console.error(`ERROR: ${err}`);
+      }
+      process.exit(1);
+    }
+
+    console.log(
+      `OK: claude plugin details verified plugin="${pluginName}", description, and skills=[${expectedSkills.join(", ")}]`,
+    );
+  ' "$plugin" "$manifest_path" > "$assert_log" 2>&1
+  rc=$?
+  set -e
+
+  cat "$assert_log"
+  record_summary "$subcmd" "$step" "$rc" "$assert_log"
+  return "$rc"
 }
 
 usage() {
@@ -150,19 +292,20 @@ Subcommands:
       Verify Vercel skills --list (no internal exposure) and isolated -p install (default: 1natsu-hunk).
   local-claude [--plugin <name>]
       Verify Claude Code plugin marketplace add/install/details in isolated CLAUDE_CONFIG_DIR (default: 1natsu-hunk).
-  remote <ref> [--skill <name>] [--plugin <name>] [--channel all|skills|claude|apm]
+  remote <ref> [--skill <name>] [--plugin <name>] [--channel all|skills|claude|apm] [--allow-head-mismatch]
       Verify pushed branch/tag #<ref> across Vercel skills, Claude Code plugin, and apm.
+      Resolves remote ref SHA and enforces match with local HEAD unless --allow-head-mismatch is set.
   help
       Show this help message.
 
 Environment variables:
   VERIFY_REPO_ROOT      Override target repository root (used for isolated fail tests).
-  VERIFY_EVIDENCE_DIR   Override evidence output directory (preserved after cleanup).
+  VERIFY_EVIDENCE_DIR   Override base evidence directory (each invocation writes to <dir>/<run-id>/).
 EOF
 }
 
 cmd_doctor() {
-  ensure_evidence_dir
+  ensure_evidence_dir "doctor"
   local log_file="$EVIDENCE_DIR/doctor__check.log"
   local failures=0
 
@@ -241,8 +384,9 @@ cmd_doctor() {
     else
       echo "DOCTOR_STATUS=FAIL ($failures issue(s))"
     fi
-  } 2>&1 | tee "$log_file"
+  } > "$log_file" 2>&1
 
+  cat "$log_file"
   local rc=0
   if [[ $failures -ne 0 ]]; then
     rc=1
@@ -252,7 +396,7 @@ cmd_doctor() {
 }
 
 cmd_static() {
-  ensure_evidence_dir
+  ensure_evidence_dir "static"
   (
     cd "$REPO_ROOT"
     run_step "static" "bun-check" bun run check
@@ -262,7 +406,7 @@ cmd_static() {
 }
 
 cmd_gh_dry_run() {
-  ensure_evidence_dir
+  ensure_evidence_dir "gh-dry-run"
   (
     cd "$REPO_ROOT"
     run_step "gh-dry-run" "publish-dry-run" gh skill publish --dry-run .
@@ -284,7 +428,7 @@ cmd_local_skills() {
     esac
   done
 
-  ensure_evidence_dir
+  ensure_evidence_dir "local-skills"
 
   (
     cd "$REPO_ROOT"
@@ -301,27 +445,7 @@ cmd_local_skills() {
     run_step "local-skills" "install-project" bunx skills add "$REPO_ROOT" -p -y -a claude-code antigravity --skill "$skill"
   )
 
-  local inspect_log="$EVIDENCE_DIR/local-skills__inspect.log"
-  local rc=0
-  {
-    echo "work_dir=$work_dir"
-    echo "skill=$skill"
-    find "$work_dir" -maxdepth 4 | sort
-    if [[ -f "$work_dir/.agents/skills/$skill/SKILL.md" ]]; then
-      echo "OK: canonical SKILL.md present at .agents/skills/$skill/SKILL.md"
-    else
-      echo "ERROR: missing .agents/skills/$skill/SKILL.md"
-      rc=1
-    fi
-    if [[ -L "$work_dir/.claude/skills/$skill" && -f "$work_dir/.claude/skills/$skill/SKILL.md" ]]; then
-      echo "OK: Claude Code symlink valid at .claude/skills/$skill"
-    else
-      echo "ERROR: missing or broken symlink .claude/skills/$skill"
-      rc=1
-    fi
-  } 2>&1 | tee "$inspect_log"
-  record_summary "local-skills" "inspect" "$rc" "$inspect_log"
-  return "$rc"
+  inspect_skills_placement "local-skills" "inspect" "$work_dir" "$skill"
 }
 
 cmd_local_claude() {
@@ -339,7 +463,7 @@ cmd_local_claude() {
     esac
   done
 
-  ensure_evidence_dir
+  ensure_evidence_dir "local-claude"
   local cfg_dir
   cfg_dir="$(mktemp -d "$TMP_BASE/agent-skills-verify-claude-cfg.XXXXXX")"
   register_cleanup "$cfg_dir"
@@ -351,17 +475,63 @@ cmd_local_claude() {
   run_step "local-claude" "details" \
     env CLAUDE_CONFIG_DIR="$cfg_dir" claude plugin details "${plugin}@1natsu"
 
-  local assert_log="$EVIDENCE_DIR/local-claude__assert-details.log"
-  local details_clean
-  details_clean="$(strip_ansi < "$EVIDENCE_DIR/local-claude__details.log")"
-  if [[ -n "$details_clean" ]] && grep -Fq "$plugin" <<< "$details_clean"; then
-    echo "OK: claude plugin details contains '$plugin'" > "$assert_log"
-    record_summary "local-claude" "assert-details" 0 "$assert_log"
-  else
-    echo "ERROR: claude plugin details output missing '$plugin'" | tee "$assert_log" >&2
-    record_summary "local-claude" "assert-details" 1 "$assert_log"
-    return 1
-  fi
+  assert_claude_plugin_details "local-claude" "assert-details" "$plugin" \
+    "$EVIDENCE_DIR/local-claude__details.log" "$REPO_ROOT/.claude-plugin/marketplace.json"
+}
+
+resolve_remote_ref_sha() {
+  local ref="$1"
+  local allow_head_mismatch="$2"
+  local remote_url="https://github.com/1natsu-vacation/agent-skills.git"
+
+  run_step "remote" "resolve-ref" \
+    git ls-remote "$remote_url" "refs/heads/${ref}" "refs/tags/${ref}" "refs/tags/${ref}^{}"
+
+  local check_log="$EVIDENCE_DIR/remote__assert-ref.log"
+  local ls_log="$EVIDENCE_DIR/remote__resolve-ref.log"
+  local remote_sha=""
+
+  remote_sha="$(awk -v ref="$ref" '
+    $2 == ("refs/tags/" ref "^{}") { peeled = $1 }
+    $2 == ("refs/tags/" ref) { tag = $1 }
+    $2 == ("refs/heads/" ref) { head = $1 }
+    END {
+      if (peeled != "") print peeled
+      else if (tag != "") print tag
+      else if (head != "") print head
+    }
+  ' "$ls_log")"
+
+  local local_head=""
+  local_head="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+
+  local rc=0
+  {
+    echo "remote_ref=$ref"
+    echo "remote_sha=${remote_sha:-missing}"
+    echo "local_head=${local_head:-unavailable}"
+    if [[ -z "$remote_sha" ]]; then
+      echo "ERROR: ref '$ref' was not found on $remote_url"
+      rc=1
+    elif [[ -n "$local_head" && "$remote_sha" != "$local_head" ]]; then
+      if [[ "$allow_head_mismatch" -eq 1 ]]; then
+        echo "WARN: remote ref '$ref' ($remote_sha) differs from local HEAD ($local_head); continuing due to --allow-head-mismatch"
+      else
+        echo "ERROR: remote ref '$ref' ($remote_sha) does not match local HEAD ($local_head). Push local commits or pass --allow-head-mismatch."
+        rc=1
+      fi
+    else
+      echo "OK: remote ref '$ref' resolved to $remote_sha"
+    fi
+  } > "$check_log" 2>&1
+
+  cat "$check_log"
+  {
+    echo "remote_ref=$ref"
+    echo "remote_sha=${remote_sha:-missing}"
+  } >> "$EVIDENCE_DIR/meta.txt"
+  record_summary "remote" "assert-ref" "$rc" "$check_log"
+  return "$rc"
 }
 
 cmd_remote() {
@@ -369,6 +539,7 @@ cmd_remote() {
   local skill="1natsu-hunk"
   local plugin="1natsu-hunk"
   local channel="all"
+  local allow_head_mismatch=0
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -383,6 +554,10 @@ cmd_remote() {
       --channel)
         channel="${2:?missing value for --channel}"
         shift 2
+        ;;
+      --allow-head-mismatch)
+        allow_head_mismatch=1
+        shift
         ;;
       -*)
         echo "Unknown option for remote: $1" >&2
@@ -413,11 +588,23 @@ cmd_remote() {
       ;;
   esac
 
-  ensure_evidence_dir
+  ensure_evidence_dir "remote"
+  resolve_remote_ref_sha "$ref" "$allow_head_mismatch"
 
   if [[ "$channel" == "all" || "$channel" == "skills" ]]; then
     run_step "remote" "skills-list" bunx skills add "1natsu-vacation/agent-skills#${ref}" --list
     assert_no_internal_skills_in_list "$EVIDENCE_DIR/remote__skills-list.log" "remote" "skills-assert-no-internal"
+
+    local skills_work_dir
+    skills_work_dir="$(mktemp -d "$TMP_BASE/agent-skills-verify-remote-skills.XXXXXX")"
+    register_cleanup "$skills_work_dir"
+
+    (
+      cd "$skills_work_dir"
+      run_step "remote" "skills-install-project" \
+        bunx skills add "1natsu-vacation/agent-skills#${ref}" -p -y -a claude-code antigravity --skill "$skill"
+    )
+    inspect_skills_placement "remote" "skills-inspect" "$skills_work_dir" "$skill"
   fi
 
   if [[ "$channel" == "all" || "$channel" == "claude" ]]; then
@@ -432,17 +619,13 @@ cmd_remote() {
     run_step "remote" "claude-details" \
       env CLAUDE_CONFIG_DIR="$cfg_dir" claude plugin details "${plugin}@1natsu"
 
-    local claude_assert_log="$EVIDENCE_DIR/remote__claude-assert-details.log"
-    local details_clean
-    details_clean="$(strip_ansi < "$EVIDENCE_DIR/remote__claude-details.log")"
-    if [[ -n "$details_clean" ]] && grep -Fq "$plugin" <<< "$details_clean"; then
-      echo "OK: remote claude plugin details contains '$plugin'" > "$claude_assert_log"
-      record_summary "remote" "claude-assert-details" 0 "$claude_assert_log"
-    else
-      echo "ERROR: remote claude plugin details output missing '$plugin'" | tee "$claude_assert_log" >&2
-      record_summary "remote" "claude-assert-details" 1 "$claude_assert_log"
-      return 1
+    local remote_manifest
+    remote_manifest="$(find "$cfg_dir" -path '*/.claude-plugin/marketplace.json' 2>/dev/null | head -n 1 || true)"
+    if [[ -z "$remote_manifest" ]]; then
+      remote_manifest="$REPO_ROOT/.claude-plugin/marketplace.json"
     fi
+    assert_claude_plugin_details "remote" "claude-assert-details" "$plugin" \
+      "$EVIDENCE_DIR/remote__claude-details.log" "$remote_manifest"
   fi
 
   if [[ "$channel" == "all" || "$channel" == "apm" ]]; then
@@ -461,13 +644,15 @@ cmd_remote() {
       echo "apm_dir=$apm_dir"
       echo "skill=$skill"
       find "$apm_dir" -maxdepth 4 | sort
-      if [[ -f "$apm_dir/.claude/skills/$skill/SKILL.md" || -f "$apm_dir/.agents/skills/$skill/SKILL.md" ]]; then
+      if [[ -f "$apm_dir/.claude/skills/$skill/SKILL.md" ]]; then
         echo "OK: apm installed SKILL.md for '$skill'"
       else
-        echo "ERROR: apm did not install SKILL.md under .claude/skills/$skill or .agents/skills/$skill"
+        echo "ERROR: apm did not install SKILL.md under .claude/skills/$skill"
         apm_rc=1
       fi
-    } 2>&1 | tee "$apm_inspect_log"
+    } > "$apm_inspect_log" 2>&1
+
+    cat "$apm_inspect_log"
     record_summary "remote" "apm-inspect" "$apm_rc" "$apm_inspect_log"
     if [[ $apm_rc -ne 0 ]]; then
       return "$apm_rc"

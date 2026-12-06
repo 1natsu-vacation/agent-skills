@@ -1,6 +1,6 @@
 ---
 name: verify
-description: agent-skills リポジトリの変更を検証するときに使う。安価な静的・単体検査から、Vercel skills・Claude Code plugin・apm の隔離実機配布検証（push 前ローカル / push 後 #<ref>）までを証跡付き・後片付け保証で実行する。
+description: "agent-skills リポジトリの変更を検証するときに使う。安価な静的・単体検査から、Vercel skills・Claude Code plugin・apm の隔離実機配布検証（push 前ローカル / push 後 #<ref>）までを証跡付き・後片付け保証で実行する。"
 license: MIT
 metadata:
   author: 1natsu
@@ -19,7 +19,7 @@ metadata:
 
 ## Launch
 
-このリポジトリには常駐サーバがなく、短命の CLI 群を都度隔離実行する。実行前に次の前提と共通証跡ディレクトリを揃える。
+このリポジトリには常駐サーバがなく、短命の CLI 群を都度隔離実行する。実行前に次の前提と共通証跡ルートを揃える。
 
 1. 新規クローンやワークツリーでは、ルートで開発環境を復元する。
 
@@ -27,10 +27,10 @@ metadata:
 bun install --frozen-lockfile && bun run setup:skills
 ```
 
-2. 連続実行の証跡を 1 か所へまとめるため、`VERIFY_EVIDENCE_DIR` を指定する。未指定時は `${TMPDIR:-/tmp}/agent-skills-verify-evidence/<timestamp>-<pid>` が自動生成される。
+2. 連続実行の証跡を 1 つの親ディレクトリ配下へまとめる場合は、`VERIFY_EVIDENCE_DIR` を指定する。各呼び出しは `<base>/<run-id>/` へ独立記録するため、再実行しても前回のログや `meta.txt` は上書きされない。
 
 ```bash
-export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/run-$(date +%Y%m%dT%H%M%S)"
+export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session-$(date +%Y%m%dT%H%M%S)"
 ```
 
 ## Doctor
@@ -85,7 +85,7 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/run-$(d
 .agents/skills/verify/scripts/verify.sh local-claude --plugin 1natsu-hunk
 ```
 
-隔離した `CLAUDE_CONFIG_DIR` へ `marketplace add`・`install`・`details` を実行する。`details` 出力で plugin のスキル束と `(experimental)` 等の `description` 表示を確認する。
+隔離した `CLAUDE_CONFIG_DIR` へ `marketplace add`・`install`・`details` を実行する。`details` 出力に plugin 名・`marketplace.json` の `description`・含まれる全スキル名が含まれることを検証する。
 
 ローカルパスからの `install` はリポジトリ全体を `scandir` するため、`.entire/` 等で `EPERM` になる環境ではサンドボックス外で実行する。
 
@@ -97,23 +97,23 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/run-$(d
 .agents/skills/verify/scripts/verify.sh remote <branch-or-tag> --skill 1natsu-hunk --plugin 1natsu-hunk
 ```
 
-`--channel`（`all` / `skills` / `claude` / `apm`）で個別実行もできる。
+`git ls-remote` で `<ref>` の `remote_sha` を解決して `meta.txt` に記録し、ローカル `HEAD` と一致しない場合は既定で停止する。別 ref を意図して試すときは `--allow-head-mismatch` を付け、`--channel`（`all` / `skills` / `claude` / `apm`）で個別実行もできる。
 
 ## Evidence
 
-- **保存先**: `${TMPDIR:-/tmp}/agent-skills-verify-evidence/<run-id>/`（または `VERIFY_EVIDENCE_DIR` の値）
+- **保存先**: `${TMPDIR:-/tmp}/agent-skills-verify-evidence/<run-id>/`（`VERIFY_EVIDENCE_DIR` 指定時は `<VERIFY_EVIDENCE_DIR>/<run-id>/`）
 - **記録物**:
-  - `meta.txt`: 実行日時・対象ルート・`HEAD` SHA・作業ツリー状態
-  - `summary.tsv`: 全ステップの `timestamp`・`subcommand`・`step`・`exit_code`・`log_file`
+  - `meta.txt`: 実行日時・対象ルート・`HEAD` SHA・作業ツリー状態（`remote` 時は `remote_ref` / `remote_sha` を追記）
+  - `summary.tsv`: 該当試行における全ステップの `timestamp`・`subcommand`・`step`・`exit_code`・`log_file`
   - `<subcommand>__<step>.log`: 各コマンドの生の標準出力と標準エラー出力
-- **証明基準**: 全ステップの終了コードが 0 で、かつ次の実測を満たすこと。
+- **証明基準**: 全ステップの終了コードと `tee` 記録が 0 で、かつ次の実測を満たすこと。
   - `local-skills`: `publish-this-repo` や `verify` が配布一覧に含まれず、`-p` 配置で canonical 本体と Claude 用 symlink が成立する
-  - `local-claude`: `details` 出力に対象 plugin 名と意図したスキル・`description` が現れる
-  - `remote`: `#<ref>` から 3 チャネルとも取得・配置に成功する
+  - `local-claude`: `details` 出力に対象 plugin 名・`description`・全スキル名が現れる
+  - `remote`: `remote_sha` 検証の後、3 チャネル（`skills` 一覧と配置・Claude `details`・`apm` の `.claude/skills/<skill>/SKILL.md`）すべてが成功する
 
 ## Cleanup
 
-`verify.sh` は作業用一時ディレクトリを `trap cleanup EXIT INT TERM` で必ず削除し、`VERIFY_EVIDENCE_DIR` だけを残す。
+`verify.sh` は作業用一時ディレクトリを `trap cleanup EXIT`（`INT` は 130、`TERM` は 143 で終了）で必ず削除し、証跡ディレクトリだけを残す。
 
 - **非汚染制約**: `bunx skills add -g` は禁止する。`claude plugin` は必ず隔離 `CLAUDE_CONFIG_DIR` を使う。`apm install` は絶対にリポジトリルートで実行しない。
 - **残骸ゼロの確認**: 実行後に作業一時ディレクトリが残っていないことと、作業ツリーが汚れていないことを確かめる。
@@ -139,4 +139,4 @@ ls -d "${TMPDIR:-/tmp}"/agent-skills-verify-* 2>/dev/null || true
 
 ## Sync commit
 
-- **Verified HEAD**: `85ae08fddea186b15f2b80625b9030d5cb3db82e`
+- **Verified HEAD**: `ed7879b30470ee5ed3447650973e82cb528e030d`
