@@ -152,8 +152,10 @@ skills/*-workspace/
 # `gh skill install` の取り込み先のためデフォルト ignore とし、リポジトリ管理の Internal skill のみ例外指定する。
 .agents/skills/*
 !.agents/skills/publish-this-repo/
+!.agents/skills/verify/
 
 # `.claude/skills/` も外部スキルや `gh skill install` の取り込み先のためデフォルト ignore とし、
 # Claude Code 向けに `.agents/skills/` へ張る Internal skill の symlink のみ例外指定する（symlink のため末尾 `/` なし）。
 .claude/skills/*
 !.claude/skills/publish-this-repo
+!.claude/skills/verify
