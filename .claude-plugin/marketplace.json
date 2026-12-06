@@ -85,6 +85,19 @@
       "skills": [
         "./skills/1natsu-hunk"
       ]
+    },
+    {
+      "name": "1natsu-ship",
+      "source": "./",
+      "description": "Verification and shipping skills for proving real application behavior and maintaining project-local verify harnesses.",
+      "category": "engineering",
+      "license": "MIT",
+      "keywords": ["verify", "verification", "testing", "ship"],
+      "skills": [
+        "./skills/1natsu-verify",
+        "./skills/1natsu-create-verify",
+        "./skills/1natsu-maintain-verify"
+      ]
     }
   ],
   "renames": {
