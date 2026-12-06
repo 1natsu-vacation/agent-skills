@@ -28,6 +28,8 @@
 /1natsu-maintain-verify .agents/skills/verify/ の内容を最新の実装に合わせて監査・保守して。
 ```
 
+plugin として導入した場合は名前空間付きで `/1natsu-ship:1natsu-create-verify` や `/1natsu-ship:1natsu-maintain-verify` として起動します。
+
 ## `playground/` を使った安全な実機ドッグフーディング
 
 このリポジトリ直下の `playground/` には、外部依存ゼロ（`node:*` 標準のみ、Node / Bun 両対応）で CLI・Web UI・HTTP API を備えたミニアプリ（Notebox）を置いています。自分のプロジェクトへ導入する前やスキル改修時の実機確認は、必ず `$TMPDIR` へコピーして使い捨ての Git リポジトリで試します。
@@ -35,14 +37,14 @@
 ### 1. 使い捨てリポジトリを用意する
 
 ```bash
-D=$(mktemp -d "$TMPDIR/verify-dogfood.XXXXXX")
-cp -R playground/. "$D/"
-cd "$D"
-git init -q --initial-branch=main
-git config user.email "dogfood@example.invalid"
-git config user.name "Dogfood"
-git add .
-git commit -q -m "chore: seed playground"
+D=$(mktemp -d "${TMPDIR:-/tmp}/verify-dogfood.XXXXXX") &&
+  cp -R playground/. "$D/" &&
+  cd "$D" &&
+  git init -q --initial-branch=main &&
+  git config user.email "dogfood@example.invalid" &&
+  git config user.name "Dogfood" &&
+  git add . &&
+  git commit -q -m "chore: seed playground"
 ```
 
 ### 2. 3 スキルのサイクルを試す

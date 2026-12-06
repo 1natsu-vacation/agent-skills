@@ -2,6 +2,13 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+export class ValidationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
+
 export function resolveDataDir(explicitDir) {
   return path.resolve(explicitDir || process.env.DATA_DIR || "./data");
 }
@@ -43,7 +50,7 @@ function saveNotes(dataDir, notes) {
 export function addNote(dataDir, { title, tag = "" }) {
   const cleanTitle = typeof title === "string" ? title.trim() : "";
   if (!cleanTitle) {
-    throw new Error("Note title is required");
+    throw new ValidationError("Note title is required");
   }
   const cleanTag = typeof tag === "string" ? tag.trim() : "";
   const notes = listNotes(dataDir);

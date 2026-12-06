@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  ValidationError,
   addNote,
   deleteNote,
   ensureDataDir,
@@ -40,11 +41,31 @@ function decodeNoteId(rawId) {
 
 function escapeHtml(value) {
   return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function assertSameOrigin(req) {
+  const secFetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+  if (secFetchSite === "cross-site") {
+    throw new HttpError(403, "Cross-site requests are not allowed");
+  }
+  const origin = req.headers.origin;
+  if (!origin) {
+    return;
+  }
+  let originHost = "";
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    throw new HttpError(403, "Invalid request origin");
+  }
+  if (!req.headers.host || originHost !== req.headers.host) {
+    throw new HttpError(403, "Cross-origin requests are not allowed");
+  }
 }
 
 function sendJson(res, statusCode, payload) {
@@ -72,12 +93,20 @@ function redirectHome(res, location = "/") {
 async function readBody(req) {
   const chunks = [];
   let totalBytes = 0;
+  let tooLarge = false;
   for await (const chunk of req) {
     totalBytes += chunk.length;
     if (totalBytes > 64 * 1024) {
-      throw new HttpError(413, "Request body too large");
+      tooLarge = true;
+      chunks.length = 0;
+      continue;
     }
-    chunks.push(chunk);
+    if (!tooLarge) {
+      chunks.push(chunk);
+    }
+  }
+  if (tooLarge) {
+    throw new HttpError(413, "Request body too large");
   }
   return Buffer.concat(chunks).toString("utf8");
 }
@@ -182,6 +211,10 @@ export function createRequestHandler({ dataDir } = {}) {
       const { pathname, searchParams } = url;
       const method = req.method || "GET";
 
+      if (method !== "GET" && method !== "HEAD") {
+        assertSameOrigin(req);
+      }
+
       if (method === "GET" && pathname === "/healthz") {
         const notes = listNotes(resolvedDataDir);
         sendJson(res, 200, {
@@ -221,7 +254,10 @@ export function createRequestHandler({ dataDir } = {}) {
             redirectHome(res);
           }
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          if (!(err instanceof ValidationError)) {
+            throw err;
+          }
+          const message = err.message;
           if (format === "json") {
             sendJson(res, 400, { error: message });
           } else {

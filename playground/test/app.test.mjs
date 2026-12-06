@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -223,6 +223,68 @@ describe("notebox Web UI and HTTP API", () => {
     });
     assert.equal(badUri.statusCode, 400);
     assert.match(badUri.body, /Invalid note id encoding/);
+
+    const emptyTitle = await invoke(handler, {
+      method: "POST",
+      url: "/api/notes",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "   " }),
+    });
+    assert.equal(emptyTitle.statusCode, 400);
+    assert.match(emptyTitle.body, /title is required/i);
+  });
+
+  it("returns 500 on storage failure and enforces same-origin and HTML escaping", async () => {
+    const dataDir = makeTempDir();
+    const handler = createRequestHandler({ dataDir });
+
+    const crossOriginPost = await invoke(handler, {
+      method: "POST",
+      url: "/api/notes",
+      headers: {
+        host: "127.0.0.1:3000",
+        origin: "https://evil.example",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: "title=CSRF",
+    });
+    assert.equal(crossOriginPost.statusCode, 403);
+
+    const crossSiteToggle = await invoke(handler, {
+      method: "POST",
+      url: "/api/notes/abc/toggle",
+      headers: { "sec-fetch-site": "cross-site" },
+    });
+    assert.equal(crossSiteToggle.statusCode, 403);
+
+    const sameOriginCreate = await invoke(handler, {
+      method: "POST",
+      url: "/api/notes",
+      headers: {
+        host: "127.0.0.1:3000",
+        origin: "http://127.0.0.1:3000",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ title: "Safe <script>\"'& note" }),
+    });
+    assert.equal(sameOriginCreate.statusCode, 201);
+
+    const xssCheck = await invoke(handler, {
+      method: "GET",
+      url: "/?q=%3Cscript%3E%22%27%26",
+    });
+    assert.equal(xssCheck.statusCode, 200);
+    assert.doesNotMatch(xssCheck.body, /<script>"'&/);
+    assert.match(xssCheck.body, /&lt;script&gt;&quot;&#39;&amp;/);
+
+    writeFileSync(path.join(dataDir, "notes.json"), "{corrupt", "utf8");
+    const storageFailure = await invoke(handler, {
+      method: "POST",
+      url: "/api/notes",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Valid title" }),
+    });
+    assert.equal(storageFailure.statusCode, 500);
   });
 
   it("parses --port and --data-dir CLI flags and rejects missing values", () => {
