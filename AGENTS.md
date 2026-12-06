@@ -24,6 +24,7 @@ evals/
 └── <skill-name>/           # Eval 定義
 eval-fixtures/
 └── <domain>/               # Eval の入力資産
+playground/                 # verify 系スキルの実機ドッグフーディング用ミニアプリ（配布対象外）
 skills/
 └── 1natsu-<skill-name>/
     └── SKILL.md            # 配布対象スキル（YAML frontmatter + Markdown 本文）
