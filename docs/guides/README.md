@@ -45,9 +45,11 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 | 長くなったり読みにくくなったりした文書を、意図を保ったまま 0 から書き直す | [1natsu-refactor-prose](../../skills/1natsu-refactor-prose/SKILL.md) |
 | 成果物や設計案を前提から見直し、白紙の案と比べる | [1natsu-rethink](../../skills/1natsu-rethink/SKILL.md) |
 | 変更後のテスト・実機確認・証跡収集を、現 `HEAD` の実測結果で裏取りする | [1natsu-verify](../../skills/1natsu-verify/SKILL.md) |
+| PR 作成前の差分や修正コミットを、独立コンテキストの敵対的レビューで審査する | [1natsu-review](../../skills/1natsu-review/SKILL.md) |
 | リポジトリ固有の検証スキル（`.agents/skills/verify/` 等）を調査・生成し、実機証明まで行う（明示起動のみ） | [1natsu-create-verify](../../skills/1natsu-create-verify/SKILL.md) |
 | 既存の検証スキルをソース照合とライブ実行で監査し、乖離やハーネス不備を保守する（明示起動のみ） | [1natsu-maintain-verify](../../skills/1natsu-maintain-verify/SKILL.md) |
 
 ## トピック別ガイド
 
 - [プロジェクト固有の検証スキルを作る・使う・保つ（verify.md）](./verify.md)
+- [独立コンテキストでレビューする・`REVIEW.md` を育てる（review.md）](./review.md)
