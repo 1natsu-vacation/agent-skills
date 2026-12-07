@@ -27,7 +27,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 ## データの取得経路（最小 3 呼び出し）
 
-`watch-pr` は 1 回のポーリングで最大 3 つの `gh` 呼び出ししか行いません。すでに `MERGED` または `CLOSED` になっている PR では 1 回目の取得だけで短絡終了します。
+`watch-pr` は 1 回のポーリングを 3 種類の `gh` 呼び出しに絞っています（スレッドやチェックが 100 件を超える場合のみページネーションで追加取得）。すでに `MERGED` または `CLOSED` になっている PR では 1 回目の取得だけで短絡終了します。
 
 ```mermaid
 flowchart LR
