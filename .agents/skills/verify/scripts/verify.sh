@@ -173,6 +173,94 @@ assert_no_internal_skills_in_list() {
   return 0
 }
 
+verify_bundled_scripts() {
+  local work_dir="$1"
+  local installed_dir="$2"
+  local source_skill_dir="${3:-}"
+  local vrc=0
+
+  if [[ -n "$source_skill_dir" && -d "$source_skill_dir/scripts" ]]; then
+    local src_file rel
+    while IFS= read -r src_file; do
+      [[ -z "$src_file" ]] && continue
+      rel="${src_file#"$source_skill_dir/"}"
+      if [[ -f "$installed_dir/$rel" ]]; then
+        if cmp -s "$src_file" "$installed_dir/$rel"; then
+          echo "OK: bundled script matches source: $rel"
+        else
+          echo "ERROR: bundled script content mismatch: $rel"
+          vrc=1
+        fi
+        if [[ -x "$src_file" && ! -x "$installed_dir/$rel" ]]; then
+          echo "ERROR: executable bit lost on installed script: $rel"
+          vrc=1
+        fi
+      else
+        echo "ERROR: missing bundled script in installed skill: $rel"
+        vrc=1
+      fi
+    done < <(find "$source_skill_dir/scripts" -type f | sort)
+  fi
+
+  if [[ -d "$installed_dir/scripts" ]]; then
+    local inst_file rel_inst smoke_out
+    local js_ts_count=0
+    local js_ts_exec_count=0
+    while IFS= read -r inst_file; do
+      [[ -z "$inst_file" ]] && continue
+      rel_inst="${inst_file#"$installed_dir/"}"
+      case "$inst_file" in
+        *.d.ts)
+          ;;
+        *.ts|*.mts|*.mjs|*.js)
+          js_ts_count=$((js_ts_count + 1))
+          if [[ ! -x "$inst_file" ]]; then
+            continue
+          fi
+          js_ts_exec_count=$((js_ts_exec_count + 1))
+          if smoke_out="$(cd "$work_dir" && bun "$inst_file" --help 2>&1)"; then
+            echo "OK: bun $rel_inst --help succeeded"
+          else
+            echo "ERROR: bun $rel_inst --help failed"
+            [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
+            vrc=1
+          fi
+          if command -v node >/dev/null 2>&1; then
+            if smoke_out="$(cd "$work_dir" && node "$inst_file" --help 2>&1)"; then
+              echo "OK: node $rel_inst --help succeeded"
+            else
+              echo "ERROR: node $rel_inst --help failed"
+              [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
+              vrc=1
+            fi
+          else
+            echo "ERROR: node is required to verify bundled JS/TS entrypoint: $rel_inst"
+            vrc=1
+          fi
+          ;;
+        *.sh)
+          if [[ ! -x "$inst_file" ]]; then
+            echo "ERROR: shell script missing +x: $rel_inst"
+            vrc=1
+          elif smoke_out="$(bash -n "$inst_file" 2>&1)"; then
+            echo "OK: bash -n $rel_inst succeeded (+x)"
+          else
+            echo "ERROR: bash -n $rel_inst failed"
+            [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
+            vrc=1
+          fi
+          ;;
+      esac
+    done < <(find "$installed_dir/scripts" -type f | sort)
+    if [[ $js_ts_count -gt 0 && $js_ts_exec_count -eq 0 ]]; then
+      echo "ERROR: scripts/ contains JS/TS file(s) but no executable (+x) JS/TS entrypoint was verified"
+      vrc=1
+    fi
+  fi
+
+  return "$vrc"
+}
+
 inspect_skills_placement() {
   local subcmd="$1"
   local step="$2"
@@ -217,60 +305,8 @@ inspect_skills_placement() {
       echo "OK: no forbidden dev/test artifacts in installed skill"
     fi
 
-    if [[ -n "$source_skill_dir" && -d "$source_skill_dir/scripts" ]]; then
-      local src_file rel
-      while IFS= read -r src_file; do
-        [[ -z "$src_file" ]] && continue
-        rel="${src_file#"$source_skill_dir/"}"
-        if [[ -f "$installed_dir/$rel" ]]; then
-          echo "OK: bundled script present at .agents/skills/$skill/$rel"
-          if [[ -x "$src_file" && ! -x "$installed_dir/$rel" ]]; then
-            echo "ERROR: executable bit lost on installed script: $rel"
-            rc=1
-          fi
-        else
-          echo "ERROR: missing bundled script in installed skill: $rel"
-          rc=1
-        fi
-      done < <(find "$source_skill_dir/scripts" -type f | sort)
-    fi
-
-    if [[ -d "$installed_dir/scripts" ]]; then
-      local inst_file
-      while IFS= read -r inst_file; do
-        [[ -z "$inst_file" ]] && continue
-        case "$inst_file" in
-          *.d.ts)
-            ;;
-          *.ts|*.mts|*.mjs|*.js)
-            if (cd "$work_dir" && bun "$inst_file" --help >/dev/null 2>&1); then
-              echo "OK: bun ${inst_file#"$installed_dir/"} --help succeeded"
-            else
-              echo "ERROR: bun ${inst_file#"$installed_dir/"} --help failed"
-              rc=1
-            fi
-            if command -v node >/dev/null 2>&1; then
-              if (cd "$work_dir" && node "$inst_file" --help >/dev/null 2>&1); then
-                echo "OK: node ${inst_file#"$installed_dir/"} --help succeeded"
-              else
-                echo "ERROR: node ${inst_file#"$installed_dir/"} --help failed"
-                rc=1
-              fi
-            else
-              echo "ERROR: node is required to verify bundled JS/TS script: ${inst_file#"$installed_dir/"}"
-              rc=1
-            fi
-            ;;
-          *.sh)
-            if [[ -x "$inst_file" ]] && bash -n "$inst_file"; then
-              echo "OK: bash -n ${inst_file#"$installed_dir/"} succeeded (+x)"
-            else
-              echo "ERROR: shell script invalid or missing +x: ${inst_file#"$installed_dir/"}"
-              rc=1
-            fi
-            ;;
-        esac
-      done < <(find "$installed_dir/scripts" -type f | sort)
+    if ! verify_bundled_scripts "$work_dir" "$installed_dir" "$source_skill_dir"; then
+      rc=1
     fi
   } > "$inspect_log" 2>&1
 
@@ -417,7 +453,7 @@ cmd_doctor() {
     fi
 
     local tool
-    for tool in bun claude gh apm; do
+    for tool in bun node claude gh apm; do
       if command -v "$tool" >/dev/null 2>&1; then
         echo "OK: $tool -> $(command -v "$tool")"
       else
@@ -762,6 +798,13 @@ cmd_remote() {
         if [[ -n "$apm_forbidden" ]]; then
           echo "ERROR: forbidden dev/test artifact(s) found in apm-installed skill:"
           echo "$apm_forbidden"
+          apm_rc=1
+        fi
+        local apm_src=""
+        if [[ "$allow_head_mismatch" -eq 0 ]]; then
+          apm_src="$REPO_ROOT/skills/$skill"
+        fi
+        if ! verify_bundled_scripts "$apm_dir" "$apm_dir/.claude/skills/$skill" "$apm_src"; then
           apm_rc=1
         fi
       fi
