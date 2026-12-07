@@ -43,7 +43,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 - `--owner` / `--hostname` / 自前 `git remote` パーサー（`-R` と `url` 抽出に統一）
 - `--stack` / `--queued-stack` / `--stack-prs` / `--sweep-interval`（単一 PR 専任）
 - `--settle` / `--out` / `--full-bodies`
-- `databaseId` / `fullDatabaseId`、レビュー本文や Issue コメント本文の取得・抜粋
+- `databaseId` / `fullDatabaseId`、レビュー本体（`reviews.body`）や Issue コメント本文（`comments.body`）の取得・抜粋（スレッド先頭・末尾のインラインコメント本文のみ取得し、`--pretty` 表示で 140 文字へ整形する）
 - `gh pr checks` 二重経路・`commits(last: 50)` クエリ
 - 既知 Bot 名ハードコード・レート制限正規表現・特定レビューツール決め打ち
 
@@ -62,7 +62,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
    - GraphQL レスポンスに `errors` が含まれる場合、`NOT_FOUND` / `FORBIDDEN` / `INSUFFICIENT_SCOPES` は恒久エラー、それ以外は一時エラーとして失敗させる。
 3. **GraphQL `CHECK_ROLLUP_QUERY`**:
    - `repository.object(oid: $oid)` に `headRefOid` をピン留めし、`statusCheckRollup.state` と `contexts(first: 100, after: $after)` をカーソル終端まで取得する。対象ノードは `CheckRun`（`name` / `status` / `conclusion` / `detailsUrl` / `title`）と `StatusContext`（`context` / `state` / `description` / `targetUrl`）とする。
-   - `statusCheckRollup === null`（CI 0 件）は正常扱い（`headRollupState: null`, `checks: []`）とする。`repository.object === null` はコミット未取得として一時エラーで fail-closed とする。
+   - `statusCheckRollup === null` は 1 ページ目（`after === null`）のみ CI 0 件として正常扱い（`headRollupState: null`, `checks: []`）とする。継続ページ（`after !== null`）の `null` や `repository.object === null` は一時エラーで fail-closed とする。
 
 ### 境界正規化ルール
 
@@ -138,7 +138,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
   - `ENOENT` / `EACCES`、不正 PR URL、認証失敗（401 / 未ログイン）、存在しない PR / リポジトリ（404）、レート制限以外の 403、不正リポジトリ指定は恒久エラー（`retryable: false`）とし即座に終了コード `7` で終了する。
   - レート制限（403/429 含む）・ネットワーク・5xx・タイムアウト・JSON パース/スキーマ異常は一時エラー（`retryable: true`）とする。
   - `--once` では一時エラーでもリトライせず即座に終了コード `7` で終了する。
-  - `--watch` では一時エラーのたびに `RETRY` を出力し、`min(max(interval, 60) * 2^(failures - 1), 300)` 秒（残りデッドラインで上限切り詰め）の指数バックオフで再試行する。連続失敗が `--max-query-errors` に達すれば終了コード `7`、その前にデッドラインへ達すれば終了コード `5`（`status-unavailable`）を返す。成功したら連続失敗カウンタを `0` に戻す。
+  - `--watch` では再試行する一時エラー時に `RETRY` を出力し、`min(max(interval, 60) * 2^(failures - 1), 300)` 秒（残りデッドラインで上限切り詰め）の指数バックオフで再試行する。連続失敗が `--max-query-errors` に達した回は `RETRY` を出さず終了コード `7` の終端 `BLOCKER` のみを返し、その前にデッドラインへ達すれば終了コード `5`（`status-unavailable`）を返す。成功したら連続失敗カウンタを `0` に戻す。
 
 ## 6. JSON / NDJSON 出力スキーマ
 

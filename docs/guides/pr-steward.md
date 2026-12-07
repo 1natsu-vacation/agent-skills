@@ -43,7 +43,7 @@ PR #123 に付いたレビュー指摘と CI 失敗を once モードで対応�
 
 - **人間のスレッド**: 原則として自動では Resolve せず、返信して判断を待つ。
 - **AI Bot のスレッド（`dismiss`）**: コードやテストに基づく反証根拠を返信したうえで Resolve する。
-- **AI Bot のスレッド（`fix`）**: 修正プッシュ後にコミット SHA を引用して返信し、Bot 側の自動 Resolve を待つため未解決のまま残す（`watch-pr` 側で `awaitingResolution` 扱いとなり無限ループしない）。
+- **AI Bot のスレッド（`fix`）**: 修正プッシュ後にコミット SHA を引用して返信し、Bot 側の自動 Resolve を待つため未解決のまま残す。Bot が開始したスレッドへ PR 作成者が最後に返信した場合のみ `watch-pr` で `awaitingResolution` 扱いとなり、共同作業者の返信時は要対応のまま残る。
 - **未検証残留の Bot スレッド**: `NEUTRAL` / `SKIPPED` チェックの `name`・`title` からレート制限等で未検証のまま残ったと判断した場合は、強行 Resolve しない。Merge Brief の `unverified-bot-threads` に正直報告する。
 
 残存スレッドの強制 Resolve は、人間から明示指示がある場合、またはベース側 `REVIEW.md` に明文の許可がある場合に限って実行します。
