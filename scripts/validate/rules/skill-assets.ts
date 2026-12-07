@@ -50,7 +50,7 @@ function walkSkillDir(
         });
         continue;
       }
-      if (entry.name.startsWith(".")) continue;
+      if (entry.name === ".git") continue;
       walkSkillDir(nextAbs, nextRel, diagnostics);
       continue;
     }

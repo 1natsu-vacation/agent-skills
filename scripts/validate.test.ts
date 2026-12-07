@@ -942,17 +942,19 @@ describe("Rule 8: distributed skill asset hygiene", () => {
     expect(validateRepo(root).errors).toEqual([]);
   });
 
-  it("rejects test files, tsconfig.json, and node_modules inside distributed skill directories", () => {
+  it("rejects test files, tsconfig.json, and node_modules inside distributed skill directories (including hidden dirs)", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
         "skills/1natsu-sample/tsconfig.json": "{}\n",
         "skills/1natsu-sample/scripts/helper.test.ts": "export {};\n",
+        "skills/1natsu-sample/.tests/helper.test.ts": "export {};\n",
         "skills/1natsu-sample/scripts/helper.spec.mjs": "export {};\n",
         "skills/1natsu-sample/node_modules/pkg/index.js": "module.exports = {};\n",
       }),
     );
     const errors = validateRepo(root).errors.filter((e) => e.rule === "skill-assets/forbidden-entry");
     expect(errors.map((e) => e.file).sort()).toEqual([
+      "skills/1natsu-sample/.tests/helper.test.ts",
       "skills/1natsu-sample/node_modules",
       "skills/1natsu-sample/scripts/helper.spec.mjs",
       "skills/1natsu-sample/scripts/helper.test.ts",

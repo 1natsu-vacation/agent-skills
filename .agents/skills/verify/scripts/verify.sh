@@ -242,7 +242,7 @@ inspect_skills_placement() {
         case "$inst_file" in
           *.d.ts)
             ;;
-          *.ts|*.mjs|*.js)
+          *.ts|*.mts|*.mjs|*.js)
             if (cd "$work_dir" && bun "$inst_file" --help >/dev/null 2>&1); then
               echo "OK: bun ${inst_file#"$installed_dir/"} --help succeeded"
             else
@@ -256,6 +256,9 @@ inspect_skills_placement() {
                 echo "ERROR: node ${inst_file#"$installed_dir/"} --help failed"
                 rc=1
               fi
+            else
+              echo "ERROR: node is required to verify bundled JS/TS script: ${inst_file#"$installed_dir/"}"
+              rc=1
             fi
             ;;
           *.sh)
@@ -694,7 +697,11 @@ cmd_remote() {
       run_step "remote" "skills-install-project" \
         bunx skills add "1natsu-vacation/agent-skills#${ref}" -p -y -a claude-code antigravity --skill "$skill"
     )
-    inspect_skills_placement "remote" "skills-inspect" "$skills_work_dir" "$skill"
+    if [[ "$allow_head_mismatch" -eq 0 ]]; then
+      inspect_skills_placement "remote" "skills-inspect" "$skills_work_dir" "$skill" "$REPO_ROOT/skills/$skill"
+    else
+      inspect_skills_placement "remote" "skills-inspect" "$skills_work_dir" "$skill"
+    fi
   fi
 
   if [[ "$channel" == "all" || "$channel" == "claude" ]]; then
