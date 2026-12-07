@@ -489,18 +489,28 @@ resolve_remote_ref_sha() {
 
   local check_log="$EVIDENCE_DIR/remote__assert-ref.log"
   local ls_log="$EVIDENCE_DIR/remote__resolve-ref.log"
+  local resolved_pair=""
+  local branch_sha=""
+  local tag_sha=""
   local remote_sha=""
 
-  remote_sha="$(awk -v ref="$ref" '
+  resolved_pair="$(awk -v ref="$ref" '
     $2 == ("refs/tags/" ref "^{}") { peeled = $1 }
     $2 == ("refs/tags/" ref) { tag = $1 }
     $2 == ("refs/heads/" ref) { head = $1 }
     END {
-      if (peeled != "") print peeled
-      else if (tag != "") print tag
-      else if (head != "") print head
+      t = (peeled != "") ? peeled : tag
+      printf "%s:%s\n", head, t
     }
   ' "$ls_log")"
+  branch_sha="${resolved_pair%%:*}"
+  tag_sha="${resolved_pair#*:}"
+
+  if [[ -n "$branch_sha" && -z "$tag_sha" ]]; then
+    remote_sha="$branch_sha"
+  elif [[ -n "$tag_sha" && -z "$branch_sha" ]]; then
+    remote_sha="$tag_sha"
+  fi
 
   local local_head=""
   local_head="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
@@ -508,9 +518,14 @@ resolve_remote_ref_sha() {
   local rc=0
   {
     echo "remote_ref=$ref"
+    echo "branch_sha=${branch_sha:-none}"
+    echo "tag_sha=${tag_sha:-none}"
     echo "remote_sha=${remote_sha:-missing}"
     echo "local_head=${local_head:-unavailable}"
-    if [[ -z "$remote_sha" ]]; then
+    if [[ -n "$branch_sha" && -n "$tag_sha" ]]; then
+      echo "ERROR: ambiguous ref '$ref' matches both branch ($branch_sha) and tag ($tag_sha)"
+      rc=1
+    elif [[ -z "$remote_sha" ]]; then
       echo "ERROR: ref '$ref' was not found on $remote_url"
       rc=1
     elif [[ -n "$local_head" && "$remote_sha" != "$local_head" ]]; then
@@ -621,8 +636,12 @@ cmd_remote() {
 
     local remote_manifest
     remote_manifest="$(find "$cfg_dir" -path '*/.claude-plugin/marketplace.json' 2>/dev/null | head -n 1 || true)"
-    if [[ -z "$remote_manifest" ]]; then
-      remote_manifest="$REPO_ROOT/.claude-plugin/marketplace.json"
+    if [[ -z "$remote_manifest" || ! -f "$remote_manifest" ]]; then
+      local claude_assert_log="$EVIDENCE_DIR/remote__claude-assert-details.log"
+      echo "ERROR: failed to locate fetched .claude-plugin/marketplace.json under $cfg_dir" > "$claude_assert_log"
+      cat "$claude_assert_log" >&2
+      record_summary "remote" "claude-assert-details" 1 "$claude_assert_log"
+      return 1
     fi
     assert_claude_plugin_details "remote" "claude-assert-details" "$plugin" \
       "$EVIDENCE_DIR/remote__claude-details.log" "$remote_manifest"
