@@ -37,7 +37,7 @@ const cleanCi = {
     mergeStateStatus: "CLEAN",
     headRollupState: "SUCCESS",
   },
-} satisfies CiClean;
+} as const satisfies CiClean;
 
 const readyPr = {
   kind: "ready-pr",
@@ -131,11 +131,20 @@ const changesRequestedIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.pr
 // @ts-expect-error READY verdict cannot carry a non-zero exit code.
 const readyWithBlockerExit: ReadyVerdict = { ...ready, exitCode: 4 };
 
-const unprovenPr = { kind: "ready-pr", context } as const;
+const { proof: _omittedProof, ...readyWithoutProofFields } = readyPr;
 
 // @ts-expect-error ReadyPr must carry positive readiness proof.
-const readyWithoutProof: ReadyPr = unprovenPr;
+const readyWithoutProof: ReadyPr = readyWithoutProofFields;
 
+const blockedCi = {
+  ...cleanCi,
+  github: { kind: "allowed", basis: "rollup", mergeStateStatus: "BLOCKED", headRollupState: "SUCCESS" },
+} as const;
+
+// @ts-expect-error ReadyPr CI proof cannot carry BLOCKED mergeStateStatus even with SUCCESS rollup.
+const blockedCiInReadyPr: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, ci: blockedCi } };
+
+void _omittedProof;
 void rawPrNumber;
 void refusalIsNotAllowed;
 void errorRefusalIsNotAllowed;
@@ -150,3 +159,4 @@ void reviewRequiredIsNotReady;
 void changesRequestedIsNotReady;
 void readyWithBlockerExit;
 void readyWithoutProof;
+void blockedCiInReadyPr;

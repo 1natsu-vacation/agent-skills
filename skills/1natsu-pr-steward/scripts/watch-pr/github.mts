@@ -320,7 +320,8 @@ export function buildReviewThreads(rawThreads: readonly T.RawReviewThread[], prA
 
 export function mapRollupNode(value: unknown): T.Check | null {
   const obj = record(value, "rollup node");
-  if (obj.__typename === "CheckRun") {
+  const typename = str(obj.__typename, "rollup node.__typename");
+  if (typename === "CheckRun") {
     const name = str(obj.name, "CheckRun.name");
     const status = typeof obj.status === "string" ? obj.status.toUpperCase() : "";
     const conclusion = typeof obj.conclusion === "string" ? obj.conclusion.toUpperCase() : "";
@@ -331,7 +332,7 @@ export function mapRollupNode(value: unknown): T.Check | null {
     if (conclusion === "NEUTRAL" || conclusion === "SKIPPED") return { kind: "skipped", name, reportedState: conclusion, title, link };
     return { kind: "failed", name, reportedState: conclusion || "FAILURE", title, link };
   }
-  if (obj.__typename === "StatusContext") {
+  if (typename === "StatusContext") {
     const name = str(obj.context, "StatusContext.context");
     const state = typeof obj.state === "string" ? obj.state.toUpperCase() : "";
     const title = typeof obj.description === "string" ? obj.description : null;
@@ -343,10 +344,13 @@ export function mapRollupNode(value: unknown): T.Check | null {
   return null;
 }
 
-export function parseCheckRollupPage(value: unknown): T.CheckRollupPage {
+export function parseCheckRollupPage(value: unknown, allowNullRollup = true): T.CheckRollupPage {
   checkGraphQlErrors(value);
   const commit = record(at(value, ["data", "repository", "object"]), "repository.object");
-  if (commit.statusCheckRollup === null) return { headRollupState: null, checks: [], endCursor: null };
+  if (commit.statusCheckRollup === null) {
+    if (!allowNullRollup) missing("repository.object.statusCheckRollup", null);
+    return { headRollupState: null, checks: [], endCursor: null };
+  }
   const rollup = record(commit.statusCheckRollup, "repository.object.statusCheckRollup");
   const headRollupState = nullableEnum(rollup.state, ROLLUP_STATES, "statusCheckRollup.state");
   const contexts = record(rollup.contexts, "statusCheckRollup.contexts");
@@ -381,7 +385,7 @@ export class GhGitHubReader implements T.GitHubReader {
   async checkRollupPage(context: T.PrContext, headRefOid: string, after: string | null, options?: T.ReadOptions): Promise<T.CheckRollupPage> {
     const extra = ["-f", `oid=${headRefOid}`];
     if (after !== null) extra.push("-f", `after=${after}`);
-    return parseCheckRollupPage(await runJson(graphqlArgs(context, CHECK_ROLLUP_QUERY, extra), options?.timeoutMs));
+    return parseCheckRollupPage(await runJson(graphqlArgs(context, CHECK_ROLLUP_QUERY, extra), options?.timeoutMs), after === null);
   }
 }
 

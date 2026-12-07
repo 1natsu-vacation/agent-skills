@@ -210,13 +210,17 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
     expect(mapRollupNode({ __typename: "FutureNode" })).toBeNull();
   });
 
-  it("treats null statusCheckRollup as clean zero-CI and rejects null commit object", () => {
-    expect(parseCheckRollupPage({ data: { repository: { object: { statusCheckRollup: null } } } })).toEqual({
+  it("treats null statusCheckRollup as clean zero-CI on page 1 and rejects null on continuation pages or null commit", () => {
+    expect(parseCheckRollupPage({ data: { repository: { object: { statusCheckRollup: null } } } }, true)).toEqual({
       headRollupState: null,
       checks: [],
       endCursor: null,
     });
+    expect(() => parseCheckRollupPage({ data: { repository: { object: { statusCheckRollup: null } } } }, false)).toThrow(WatcherQueryError);
     expect(() => parseCheckRollupPage({ data: { repository: { object: null } } })).toThrow(WatcherQueryError);
+    expect(() => mapRollupNode({ name: "broken" })).toThrow(WatcherQueryError);
+    expect(() => mapRollupNode({ __typename: 123 })).toThrow(WatcherQueryError);
+    expect(mapRollupNode({ __typename: "WorkflowRun" })).toBeNull();
   });
 
   it("classifies GraphQL errors into permanent vs transient", () => {

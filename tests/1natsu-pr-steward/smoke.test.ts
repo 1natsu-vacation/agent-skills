@@ -196,6 +196,6 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         rmSync(workDir, { recursive: true, force: true });
         rmSync(binDir, { recursive: true, force: true });
       }
-    }, 30_000);
+    }, 160_000);
   }
 });

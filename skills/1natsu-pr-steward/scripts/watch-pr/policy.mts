@@ -169,6 +169,15 @@ export function classifyPr(snapshot: T.PrSnapshot, allowDraft = false): T.PrDeci
   if (facts.headRefOid === null) {
     throw new WatcherQueryError({ kind: "missing-key", retryable: true, detail: "open pull request missing headRefOid" });
   }
+  const readyCi: T.ReadyCiClean = {
+    ...snapshot.ci,
+    github: {
+      kind: "allowed",
+      basis: "merge-state",
+      mergeStateStatus: facts.mergeStateStatus,
+      headRollupState: snapshot.ci.headRollupState,
+    },
+  };
   return {
     kind: "ready",
     pr: {
@@ -182,7 +191,7 @@ export function classifyPr(snapshot: T.PrSnapshot, allowDraft = false): T.PrDeci
         mergeability: "clear",
         mergeStateStatus: facts.mergeStateStatus,
         actionableThreads: [],
-        ci: snapshot.ci,
+        ci: readyCi,
         gate: {
           state: "OPEN",
           reviewDecision: facts.reviewDecision,

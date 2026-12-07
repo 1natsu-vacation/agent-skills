@@ -185,6 +185,17 @@ export type ReadyMergeStateStatus = Exclude<
   "CONFLICTING" | "DIRTY" | "BEHIND" | "BLOCKED" | "UNKNOWN"
 >;
 
+export interface ReadyGitHubMergeAllowed {
+  readonly kind: "allowed";
+  readonly basis: "merge-state";
+  readonly mergeStateStatus: ReadyMergeStateStatus;
+  readonly headRollupState: Exclude<RollupState, "PENDING" | "EXPECTED">;
+}
+
+export type ReadyCiClean = Omit<CiClean, "github"> & {
+  readonly github: ReadyGitHubMergeAllowed;
+};
+
 export interface ReadyPr {
   readonly kind: "ready-pr";
   readonly context: PrContext;
@@ -196,7 +207,7 @@ export interface ReadyPr {
     readonly mergeability: "clear";
     readonly mergeStateStatus: ReadyMergeStateStatus;
     readonly actionableThreads: readonly [];
-    readonly ci: CiClean;
+    readonly ci: ReadyCiClean;
     readonly gate: {
       readonly state: "OPEN";
       readonly reviewDecision: Exclude<ReviewDecision, "CHANGES_REQUESTED" | "REVIEW_REQUIRED">;
