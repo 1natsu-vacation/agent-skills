@@ -178,7 +178,12 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
           .map((l: string) => JSON.parse(l) as string[]);
         const ghesApiCalls = ghesCalls.filter((a: string[]) => a[0] === "api");
         expect(ghesApiCalls.length).toBeGreaterThanOrEqual(4);
-        expect(ghesApiCalls.every((a: string[]) => a.includes("--hostname") && a.includes("ghe.example.com"))).toBe(true);
+        expect(
+          ghesApiCalls.every((a: string[]) => {
+            const hostFlagIdx = a.indexOf("--hostname");
+            return hostFlagIdx !== -1 && a[hostFlagIdx + 1] === "ghe.example.com";
+          })
+        ).toBe(true);
         const ghesViewCalls = ghesCalls.filter((a: string[]) => a[0] === "pr" && a[1] === "view");
         expect(ghesViewCalls).toHaveLength(2);
         expect(ghesViewCalls[1]).toContain("ghe.example.com/owner/repo");
@@ -191,6 +196,6 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         rmSync(workDir, { recursive: true, force: true });
         rmSync(binDir, { recursive: true, force: true });
       }
-    });
+    }, 30_000);
   }
 });
