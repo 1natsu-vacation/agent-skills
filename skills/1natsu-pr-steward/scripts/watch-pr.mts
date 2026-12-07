@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { setTimeout as sleepWithPromises } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -34,7 +35,7 @@ export const KNOWN_REVIEW_BOTS = new Set<string>([
 ]);
 
 export const USAGE = `Usage:
-  watch-pr.ts [--once | --watch] [options]
+  watch-pr.mts [--once | --watch] [options]
 
 Modes:
   --once                     Fetch 1 normalized PR snapshot and exit (default)
@@ -45,20 +46,22 @@ Options:
   --owner <owner>            GitHub repository owner (inferred from gh/git if omitted)
   --repo <repo>              GitHub repository name (inferred from gh/git if omitted)
   --interval <seconds>       Poll interval in seconds (> 0, default: 60)
-  --settle <seconds>         Settle grace window in seconds (>= 0, default: 20)
+  --settle <seconds>         Settle grace window in seconds (>= 0, default: 0)
   --timeout <seconds>        Overall watch deadline in seconds (>= 0, 0 = unlimited, default: 0)
   --max-query-errors <int>   Consecutive retryable query errors before exit 7 (>= 1, default: 5)
   --allow-draft              Do not treat draft PR state as a merge-gate blocker
+  --out <path>               Write full JSON snapshot to <path> and print compact summary to stdout
+  --full-bodies              Include full review/issueComment bodies in stdout JSON (default: excerpts)
   --pretty                   Render human-readable output instead of JSON/NDJSON
   -h, --help                 Show this help message and exit 0
 
 Exit Codes:
   0   --once success, or --watch READY / MERGED
-  2   --watch merge-conflicts blocker
-  3   --watch unresolved active review-threads blocker
+  2   --watch merge-conflicts or behind-base blocker
+  3   --watch actionable unresolved review-threads blocker
   4   --watch failing-checks blocker
   5   --watch TIMEOUT
-  6   --watch merge-gate blocker (CLOSED, CHANGES_REQUESTED, or DRAFT without --allow-draft)
+  6   --watch merge-gate blocker (CLOSED, CHANGES_REQUESTED, REVIEW_REQUIRED, BLOCKED, or DRAFT without --allow-draft)
   7   GitHub query or context resolution failure
   64  Invalid CLI arguments
 `;
@@ -75,6 +78,8 @@ export interface CliOptions {
   timeout: number;
   maxQueryErrors: number;
   allowDraft: boolean;
+  out?: string;
+  fullBodies: boolean;
   pretty: boolean;
   help: boolean;
 }
@@ -84,6 +89,7 @@ export type ParseCliResult =
   | { ok: false; exitCode: typeof EXIT_CODES.USAGE; error: string };
 
 export interface PrContext {
+  host?: string;
   owner: string;
   repo: string;
   prNumber: number;
@@ -130,6 +136,7 @@ export interface NormalizedThread {
   id: string;
   isResolved: boolean;
   isOutdated: boolean;
+  awaitingResolution: boolean;
   path: string | null;
   line: number | null;
   originalLine: number | null;
@@ -146,7 +153,9 @@ export interface NormalizedReview {
   authorAssociation: string | null;
   isBot: boolean;
   state: string;
-  body: string;
+  bodyLength: number;
+  bodyExcerpt: string;
+  body?: string;
   hasDetailsBlock: boolean;
   submittedAt: string | null;
   commitOid: string | null;
@@ -160,7 +169,9 @@ export interface NormalizedIssueComment {
   authorType: string | null;
   authorAssociation: string | null;
   isBot: boolean;
-  body: string;
+  bodyLength: number;
+  bodyExcerpt: string;
+  body?: string;
   createdAt: string;
   updatedAt: string | null;
   url: string | null;
@@ -218,9 +229,12 @@ export type GateVerdict = "READY" | "ACTION_NEEDED" | "WAITING" | "MERGED" | "CL
 export interface BlockerReason {
   kind:
     | "merge-conflicts"
+    | "behind-base"
     | "review-threads"
     | "failing-checks"
     | "changes-requested"
+    | "review-required"
+    | "merge-blocked"
     | "draft"
     | "mergeability-unknown"
     | "pending-checks"
@@ -261,6 +275,8 @@ export interface PrSnapshot {
     resolvedCount: number;
     unresolvedCount: number;
     outdatedUnresolvedCount: number;
+    actionableUnresolvedCount: number;
+    awaitingResolutionCount: number;
     items: NormalizedThread[];
   };
   reviews: NormalizedReview[];
@@ -486,7 +502,9 @@ export interface RawPullRequestData {
 
 export interface ReadSnapshotOptions {
   allowDraft?: boolean;
+  fullBodies?: boolean;
   timeoutMs?: number;
+  deadlineMs?: number;
 }
 
 export interface GitHubReader {
@@ -495,6 +513,7 @@ export interface GitHubReader {
 
 export interface WatchClock {
   nowMs(): number;
+  monotonicNowMs?(): number;
   sleep(ms: number): Promise<void>;
 }
 
@@ -597,6 +616,8 @@ export function parseCliArgs(argv: readonly string[]): ParseCliResult {
         timeout: { type: "string" },
         "max-query-errors": { type: "string" },
         "allow-draft": { type: "boolean", default: false },
+        out: { type: "string" },
+        "full-bodies": { type: "boolean", default: false },
         pretty: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -617,6 +638,8 @@ export function parseCliArgs(argv: readonly string[]): ParseCliResult {
     timeout?: string;
     "max-query-errors"?: string;
     "allow-draft": boolean;
+    out?: string;
+    "full-bodies": boolean;
     pretty: boolean;
     help: boolean;
   };
@@ -627,10 +650,11 @@ export function parseCliArgs(argv: readonly string[]): ParseCliResult {
       options: {
         mode: "once",
         interval: 60,
-        settle: 20,
+        settle: 0,
         timeout: 0,
         maxQueryErrors: 5,
         allowDraft: false,
+        fullBodies: false,
         pretty: false,
         help: true,
       },
@@ -681,7 +705,7 @@ export function parseCliArgs(argv: readonly string[]): ParseCliResult {
     interval = result;
   }
 
-  let settle = 20;
+  let settle = 0;
   if (values.settle !== undefined) {
     const result = parseNumberString(values.settle, "--settle", 0, false);
     if (typeof result === "string") {
@@ -708,6 +732,19 @@ export function parseCliArgs(argv: readonly string[]): ParseCliResult {
     maxQueryErrors = result;
   }
 
+  let out: string | undefined;
+  if (values.out !== undefined) {
+    const trimmedOut = values.out.trim();
+    if (trimmedOut === "") {
+      return {
+        ok: false,
+        exitCode: EXIT_CODES.USAGE,
+        error: "--out must be a non-empty file path",
+      };
+    }
+    out = trimmedOut;
+  }
+
   return {
     ok: true,
     options: {
@@ -720,6 +757,8 @@ export function parseCliArgs(argv: readonly string[]): ParseCliResult {
       timeout,
       maxQueryErrors,
       allowDraft: values["allow-draft"],
+      out,
+      fullBodies: values["full-bodies"],
       pretty: values.pretty,
       help: false,
     },
@@ -738,6 +777,7 @@ export function parseGitHubPrUrl(rawUrl: string): PrContext | null {
       return null;
     }
     return {
+      host: parsed.hostname || undefined,
       owner: match[1],
       repo: match[2],
       prNumber,
@@ -747,16 +787,16 @@ export function parseGitHubPrUrl(rawUrl: string): PrContext | null {
   }
 }
 
-export function parseGitRemoteUrl(rawRemote: string): { owner: string; repo: string } | null {
+export function parseGitRemoteUrl(rawRemote: string): { host?: string; owner: string; repo: string } | null {
   const trimmed = rawRemote.trim();
   if (!trimmed) {
     return null;
   }
 
   // SCP-like syntax: git@github.com:owner/repo.git
-  const scpMatch = trimmed.match(/^[^@/\s]+@[^:/\s]+:([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
+  const scpMatch = trimmed.match(/^[^@/\s]+@([^:/\s]+):([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
   if (scpMatch) {
-    return { owner: scpMatch[1], repo: scpMatch[2] };
+    return { host: scpMatch[1], owner: scpMatch[2], repo: scpMatch[3] };
   }
 
   // URL syntax: https://github.com/owner/repo.git or ssh://git@github.com/owner/repo.git
@@ -766,6 +806,7 @@ export function parseGitRemoteUrl(rawRemote: string): { owner: string; repo: str
     const parts = cleanedPath.split("/").filter(Boolean);
     if (parts.length >= 2) {
       return {
+        host: parsed.hostname || undefined,
         owner: parts[parts.length - 2],
         repo: parts[parts.length - 1],
       };
@@ -787,6 +828,9 @@ export function isBotAuthor(authorLogin: string | null, authorType: string | nul
   const lower = authorLogin.toLowerCase();
   if (lower.endsWith("[bot]")) {
     return true;
+  }
+  if (authorType === "User") {
+    return false;
   }
   return KNOWN_REVIEW_BOTS.has(lower);
 }
@@ -955,11 +999,26 @@ function normalizeReviewDecision(raw: string | null | undefined): ReviewDecision
   return null;
 }
 
+export function buildBodyExcerpt(body: string, maxChars = 240, maxLines = 4): string {
+  const lines = body
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "");
+  const joined = lines.slice(0, maxLines).join("\n").trim();
+  if (joined.length <= maxChars && lines.length <= maxLines) {
+    return joined;
+  }
+  const clipped = joined.slice(0, Math.max(0, maxChars - 1)).trimEnd();
+  return clipped ? `${clipped}…` : "";
+}
+
 export function normalizePrSnapshot(
   raw: RawPullRequestData,
-  options: { allowDraft?: boolean } = {},
+  options: { allowDraft?: boolean; fullBodies?: boolean } = {},
 ): PrSnapshot {
   const allowDraft = options.allowDraft ?? false;
+  const fullBodies = options.fullBodies ?? false;
   const pr = raw.pullRequest;
   const mergeable: MergeableState = pr.mergeable ?? "UNKNOWN";
   const mergeStateStatus: MergeStateStatus = pr.mergeStateStatus ?? "UNKNOWN";
@@ -971,29 +1030,41 @@ export function normalizePrSnapshot(
     mergeStateStatus === "CONFLICTING";
   const isBehindBase = mergeStateStatus === "BEHIND";
 
+  const prAuthorLower = pr.author?.login?.toLowerCase() ?? null;
   const totalThreads = raw.reviewThreads.length;
   const resolvedCount = raw.reviewThreads.filter((t) => t.isResolved).length;
   const unresolvedThreads = raw.reviewThreads.filter((t) => !t.isResolved);
   const outdatedUnresolvedCount = unresolvedThreads.filter((t) => t.isOutdated).length;
-  const activeUnresolvedCount = unresolvedThreads.filter((t) => !t.isOutdated).length;
 
   const threadItems: NormalizedThread[] = unresolvedThreads.map((thread) => {
     const totalCount = thread.firstComments?.totalCount ?? 0;
     const rootRaw = thread.firstComments?.nodes?.[0] ?? null;
     const lastRaw = totalCount > 1 ? (thread.lastComments?.nodes?.[0] ?? null) : null;
+    const replyCount = Math.max(0, totalCount - 1);
+    const latestReply = normalizeThreadReply(lastRaw);
+    const awaitingResolution =
+      !thread.isResolved &&
+      replyCount > 0 &&
+      prAuthorLower !== null &&
+      latestReply?.authorLogin?.toLowerCase() === prAuthorLower;
 
     return {
       id: thread.id,
       isResolved: thread.isResolved,
       isOutdated: thread.isOutdated,
+      awaitingResolution,
       path: thread.path ?? null,
       line: thread.line ?? null,
       originalLine: thread.originalLine ?? null,
       rootComment: normalizeCommentNode(rootRaw),
-      replyCount: Math.max(0, totalCount - 1),
-      latestReply: normalizeThreadReply(lastRaw),
+      replyCount,
+      latestReply,
     };
   });
+  const actionableUnresolvedCount = threadItems.filter(
+    (t) => !t.isOutdated && !t.awaitingResolution,
+  ).length;
+  const awaitingResolutionCount = threadItems.filter((t) => t.awaitingResolution).length;
 
   const reviews: NormalizedReview[] = [];
   for (const review of raw.reviews) {
@@ -1006,7 +1077,7 @@ export function normalizePrSnapshot(
     }
     const authorLogin = review.author?.login ?? null;
     const authorType = review.author?.__typename ?? null;
-    reviews.push({
+    const entry: NormalizedReview = {
       id: review.id,
       databaseId: review.databaseId ?? null,
       authorLogin,
@@ -1014,29 +1085,40 @@ export function normalizePrSnapshot(
       authorAssociation: review.authorAssociation ?? null,
       isBot: isBotAuthor(authorLogin, authorType),
       state: review.state,
-      body,
+      bodyLength: body.length,
+      bodyExcerpt: buildBodyExcerpt(body),
       hasDetailsBlock: /<details[\s>]/i.test(body),
       submittedAt: review.submittedAt ?? null,
       commitOid: review.commit?.oid ?? null,
       url: review.url ?? null,
-    });
+    };
+    if (fullBodies) {
+      entry.body = body;
+    }
+    reviews.push(entry);
   }
 
   const issueComments: NormalizedIssueComment[] = raw.issueComments.map((comment) => {
     const authorLogin = comment.author?.login ?? null;
     const authorType = comment.author?.__typename ?? null;
-    return {
+    const body = comment.body ?? "";
+    const entry: NormalizedIssueComment = {
       id: comment.id,
       databaseId: comment.databaseId ?? null,
       authorLogin,
       authorType,
       authorAssociation: comment.authorAssociation ?? null,
       isBot: isBotAuthor(authorLogin, authorType),
-      body: comment.body ?? "",
+      bodyLength: body.length,
+      bodyExcerpt: buildBodyExcerpt(body),
       createdAt: comment.createdAt ?? "",
       updatedAt: comment.updatedAt ?? null,
       url: comment.url ?? null,
     };
+    if (fullBodies) {
+      entry.body = body;
+    }
+    return entry;
   });
 
   const checks = raw.statusCheckContexts.map(normalizeCheckNode);
@@ -1075,11 +1157,16 @@ export function normalizePrSnapshot(
         kind: "merge-conflicts",
         detail: `PR has merge conflicts (mergeable=${mergeable}, mergeStateStatus=${mergeStateStatus})`,
       });
+    } else if (isBehindBase) {
+      reasons.push({
+        kind: "behind-base",
+        detail: "PR branch is behind its base branch and requires an update",
+      });
     }
-    if (activeUnresolvedCount > 0) {
+    if (actionableUnresolvedCount > 0) {
       reasons.push({
         kind: "review-threads",
-        detail: `${activeUnresolvedCount} active unresolved review thread(s)`,
+        detail: `${actionableUnresolvedCount} actionable unresolved review thread(s)`,
       });
     }
     if (ciState === "failing") {
@@ -1094,7 +1181,7 @@ export function normalizePrSnapshot(
         detail: "PR reviewDecision is CHANGES_REQUESTED",
       });
     }
-    if (pr.isDraft && !allowDraft && ciState !== "pending") {
+    if (pr.isDraft && !allowDraft) {
       reasons.push({
         kind: "draft",
         detail: "PR is in draft state without --allow-draft",
@@ -1117,10 +1204,16 @@ export function normalizePrSnapshot(
         });
       }
       verdict = "WAITING";
-    } else if (pr.isDraft && !allowDraft) {
+    } else if (reviewDecision === "REVIEW_REQUIRED") {
       reasons.push({
-        kind: "draft",
-        detail: "PR is in draft state without --allow-draft",
+        kind: "review-required",
+        detail: "PR reviewDecision is REVIEW_REQUIRED",
+      });
+      verdict = "ACTION_NEEDED";
+    } else if (mergeStateStatus === "BLOCKED") {
+      reasons.push({
+        kind: "merge-blocked",
+        detail: "PR mergeStateStatus is BLOCKED by repository merge protections",
       });
       verdict = "ACTION_NEEDED";
     } else {
@@ -1161,6 +1254,8 @@ export function normalizePrSnapshot(
       resolvedCount,
       unresolvedCount: unresolvedThreads.length,
       outdatedUnresolvedCount,
+      actionableUnresolvedCount,
+      awaitingResolutionCount,
       items: threadItems,
     },
     reviews,
@@ -1226,7 +1321,7 @@ export function classifyGitHubError(err: unknown): ClassifiedError {
 
   // Permanent repository / context resolution errors
   if (
-    /could not determine base repository|multiple remotes|gh repo set-default|none of the git remotes|invalid context|not a git repository/i.test(
+    /could not determine base repository|multiple remotes|gh repo set-default|none of the git remotes|invalid context|not a git repository|argument required when using the --repo flag/i.test(
       message,
     )
   ) {
@@ -1593,43 +1688,39 @@ query PrIssueCommentsPage($owner: String!, $repo: String!, $number: Int!, $after
 `;
 
 const STATUS_CHECKS_PAGE_QUERY = `
-query PrStatusChecksPage($owner: String!, $repo: String!, $number: Int!, $after: String!) {
+query PrStatusChecksPage($owner: String!, $repo: String!, $oid: GitObjectID!, $after: String!) {
   repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      commits(last: 1) {
-        nodes {
-          commit {
-            statusCheckRollup {
-              contexts(first: 100, after: $after) {
-                pageInfo {
-                  hasNextPage
-                  endCursor
-                }
-                nodes {
-                  __typename
-                  ... on CheckRun {
+    object(oid: $oid) {
+      ... on Commit {
+        statusCheckRollup {
+          contexts(first: 100, after: $after) {
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
+            nodes {
+              __typename
+              ... on CheckRun {
+                name
+                status
+                conclusion
+                title
+                summary
+                detailsUrl
+                startedAt
+                completedAt
+                checkSuite {
+                  app {
+                    slug
                     name
-                    status
-                    conclusion
-                    title
-                    summary
-                    detailsUrl
-                    startedAt
-                    completedAt
-                    checkSuite {
-                      app {
-                        slug
-                        name
-                      }
-                    }
-                  }
-                  ... on StatusContext {
-                    context
-                    state
-                    description
-                    targetUrl
                   }
                 }
+              }
+              ... on StatusContext {
+                context
+                state
+                description
+                targetUrl
               }
             }
           }
@@ -1710,6 +1801,7 @@ async function runGraphQlQuery<TData>(
   context: PrContext,
   after: string | null,
   timeoutMs: number,
+  extraVars: Record<string, string> = {},
 ): Promise<TData> {
   const args = [
     "api",
@@ -1720,9 +1812,16 @@ async function runGraphQlQuery<TData>(
     `owner=${context.owner}`,
     "-f",
     `repo=${context.repo}`,
-    "-F",
-    `number=${context.prNumber}`,
   ];
+  if (context.host && context.host.toLowerCase() !== "github.com") {
+    args.push("--hostname", context.host);
+  }
+  if (!("oid" in extraVars)) {
+    args.push("-F", `number=${context.prNumber}`);
+  }
+  for (const [key, value] of Object.entries(extraVars)) {
+    args.push("-f", `${key}=${value}`);
+  }
   if (after !== null) {
     args.push("-f", `after=${after}`);
   }
@@ -1752,10 +1851,33 @@ async function runGraphQlQuery<TData>(
   return payload.data;
 }
 
+function formatGhRepoSpecifier(owner: string, repo: string, host?: string): string {
+  return host && host.toLowerCase() !== "github.com"
+    ? `${host}/${owner}/${repo}`
+    : `${owner}/${repo}`;
+}
+
+async function resolveOriginRemote(
+  runner: CommandRunner,
+  timeoutMs: number,
+): Promise<{ host?: string; owner: string; repo: string }> {
+  const gitResult = await runner("git", ["remote", "get-url", "origin"], timeoutMs);
+  assertCommandSuccess("git", gitResult);
+  const parsedRemote = parseGitRemoteUrl(gitResult.stdout);
+  if (!parsedRemote) {
+    throw new PrQueryError(
+      "invalid-context",
+      false,
+      `Could not infer GitHub owner/repo from git remote origin: ${gitResult.stdout.trim()}`,
+    );
+  }
+  return parsedRemote;
+}
+
 async function resolveContextWithSubprocesses(
   options: CliOptions,
   runner: CommandRunner,
-  timeoutMs: number,
+  nextTimeoutMs: () => number,
 ): Promise<PrContext> {
   if (options.pr !== undefined && options.owner !== undefined && options.repo !== undefined) {
     return {
@@ -1768,13 +1890,33 @@ async function resolveContextWithSubprocesses(
   let prNumber = options.pr;
   let owner = options.owner;
   let repo = options.repo;
+  let host: string | undefined;
 
   if (prNumber === undefined) {
-    const viewArgs = ["pr", "view", "--json", "number,url"];
-    if (owner && repo) {
-      viewArgs.push("-R", `${owner}/${repo}`);
+    const viewArgs = ["pr", "view"];
+    if (owner || repo) {
+      if (!owner || !repo) {
+        const origin = await resolveOriginRemote(runner, nextTimeoutMs());
+        host = host ?? origin.host;
+        owner = owner ?? origin.owner;
+        repo = repo ?? origin.repo;
+      }
+      const branchResult = await runner("git", ["branch", "--show-current"], nextTimeoutMs());
+      assertCommandSuccess("git", branchResult);
+      const currentBranch = branchResult.stdout.trim();
+      if (!currentBranch) {
+        throw new PrQueryError(
+          "invalid-context",
+          false,
+          "Cannot resolve PR without --pr on a detached HEAD",
+        );
+      }
+      viewArgs.push(currentBranch, "--json", "number,url", "-R", formatGhRepoSpecifier(owner, repo, host));
+    } else {
+      viewArgs.push("--json", "number,url");
     }
-    const viewResult = await runner("gh", viewArgs, timeoutMs);
+
+    const viewResult = await runner("gh", viewArgs, nextTimeoutMs());
     assertCommandSuccess("gh", viewResult);
 
     let parsedView: { number?: unknown; url?: unknown };
@@ -1796,14 +1938,22 @@ async function resolveContextWithSubprocesses(
     if (typeof parsedView.url === "string") {
       const fromUrl = parseGitHubPrUrl(parsedView.url);
       if (fromUrl) {
+        host = host ?? fromUrl.host;
         owner = owner ?? fromUrl.owner;
         repo = repo ?? fromUrl.repo;
       }
     }
   } else if (!owner || !repo) {
-    // Try gh pr view <pr> --json url first so fork checkouts resolve canonical upstream repo.
     const viewArgs = ["pr", "view", String(prNumber), "--json", "url"];
-    const viewResult = await runner("gh", viewArgs, timeoutMs);
+    if (owner || repo) {
+      const origin = await resolveOriginRemote(runner, nextTimeoutMs());
+      host = host ?? origin.host;
+      owner = owner ?? origin.owner;
+      repo = repo ?? origin.repo;
+      viewArgs.push("-R", formatGhRepoSpecifier(owner, repo, host));
+    }
+
+    const viewResult = await runner("gh", viewArgs, nextTimeoutMs());
     if (viewResult.spawnErrorCode || viewResult.timedOut) {
       assertCommandSuccess("gh", viewResult);
     } else if (viewResult.exitCode === 0) {
@@ -1812,6 +1962,7 @@ async function resolveContextWithSubprocesses(
         if (typeof parsedView.url === "string") {
           const fromUrl = parseGitHubPrUrl(parsedView.url);
           if (fromUrl) {
+            host = host ?? fromUrl.host;
             owner = owner ?? fromUrl.owner;
             repo = repo ?? fromUrl.repo;
           }
@@ -1834,21 +1985,14 @@ async function resolveContextWithSubprocesses(
   }
 
   if (!owner || !repo) {
-    const gitResult = await runner("git", ["remote", "get-url", "origin"], timeoutMs);
-    assertCommandSuccess("git", gitResult);
-    const parsedRemote = parseGitRemoteUrl(gitResult.stdout);
-    if (!parsedRemote) {
-      throw new PrQueryError(
-        "invalid-context",
-        false,
-        `Could not infer GitHub owner/repo from git remote origin: ${gitResult.stdout.trim()}`,
-      );
-    }
+    const parsedRemote = await resolveOriginRemote(runner, nextTimeoutMs());
+    host = host ?? parsedRemote.host;
     owner = owner ?? parsedRemote.owner;
     repo = repo ?? parsedRemote.repo;
   }
 
   return {
+    host,
     owner,
     repo,
     prNumber,
@@ -1901,19 +2045,38 @@ interface InitialGraphQlData {
   } | null;
 }
 
+function getMonotonicMs(clock: Pick<WatchClock, "nowMs" | "monotonicNowMs">): number {
+  return clock.monotonicNowMs ? clock.monotonicNowMs() : clock.nowMs();
+}
+
 export function createSubprocessGitHubReader(
   runner: CommandRunner = runSubprocess,
-  clock: Pick<WatchClock, "nowMs"> = { nowMs: () => Date.now() },
+  clock: Pick<WatchClock, "nowMs" | "monotonicNowMs"> = {
+    nowMs: () => Date.now(),
+    monotonicNowMs: () => performance.now(),
+  },
 ): GitHubReader {
   let cachedContextKey: string | null = null;
   let cachedContext: PrContext | null = null;
 
   return {
     async readSnapshot(options: CliOptions, readOptions: ReadSnapshotOptions = {}): Promise<PrSnapshot> {
-      const timeoutMs = Math.max(1, readOptions.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS);
+      const baseTimeoutMs = Math.max(1, readOptions.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS);
+      const deadlineMs = readOptions.deadlineMs;
+      const nextTimeoutMs = (): number => {
+        if (deadlineMs === undefined || !Number.isFinite(deadlineMs)) {
+          return baseTimeoutMs;
+        }
+        const remaining = deadlineMs - getMonotonicMs(clock);
+        if (remaining <= 0) {
+          throw new PrQueryError("watch-timeout", true, "Watch timeout exceeded during snapshot fetch");
+        }
+        return Math.max(1, Math.min(baseTimeoutMs, remaining));
+      };
+
       const cacheKey = `${options.owner ?? ""}/${options.repo ?? ""}#${options.pr ?? ""}`;
       if (!cachedContext || cachedContextKey !== cacheKey) {
-        cachedContext = await resolveContextWithSubprocesses(options, runner, timeoutMs);
+        cachedContext = await resolveContextWithSubprocesses(options, runner, nextTimeoutMs);
         cachedContextKey = cacheKey;
       }
       const context = cachedContext;
@@ -1923,7 +2086,7 @@ export function createSubprocessGitHubReader(
         PULL_REQUEST_SNAPSHOT_QUERY,
         context,
         null,
-        timeoutMs,
+        nextTimeoutMs(),
       );
 
       const prNode = initialData.repository?.pullRequest;
@@ -1953,7 +2116,7 @@ export function createSubprocessGitHubReader(
               } | null;
             } | null;
           } | null;
-        }>(runner, REVIEW_THREADS_PAGE_QUERY, context, prevCursor, timeoutMs);
+        }>(runner, REVIEW_THREADS_PAGE_QUERY, context, prevCursor, nextTimeoutMs());
         const conn = pageData.repository?.pullRequest?.reviewThreads;
         if (!conn) {
           break;
@@ -1987,7 +2150,7 @@ export function createSubprocessGitHubReader(
               } | null;
             } | null;
           } | null;
-        }>(runner, REVIEWS_PAGE_QUERY, context, prevCursor, timeoutMs);
+        }>(runner, REVIEWS_PAGE_QUERY, context, prevCursor, nextTimeoutMs());
         const conn = pageData.repository?.pullRequest?.reviews;
         if (!conn) {
           break;
@@ -2021,7 +2184,7 @@ export function createSubprocessGitHubReader(
               } | null;
             } | null;
           } | null;
-        }>(runner, ISSUE_COMMENTS_PAGE_QUERY, context, prevCursor, timeoutMs);
+        }>(runner, ISSUE_COMMENTS_PAGE_QUERY, context, prevCursor, nextTimeoutMs());
         const conn = pageData.repository?.pullRequest?.comments;
         if (!conn) {
           break;
@@ -2050,25 +2213,25 @@ export function createSubprocessGitHubReader(
         const prevCursor = checksPage.endCursor;
         const pageData = await runGraphQlQuery<{
           repository?: {
-            pullRequest?: {
-              commits?: {
-                nodes?: Array<{
-                  commit?: {
-                    statusCheckRollup?: {
-                      contexts?: {
-                        pageInfo: GraphQlPageInfo;
-                        nodes: Array<RawCheckNode | null>;
-                      } | null;
-                    } | null;
-                  } | null;
-                } | null>;
+            object?: {
+              statusCheckRollup?: {
+                contexts?: {
+                  pageInfo: GraphQlPageInfo;
+                  nodes: Array<RawCheckNode | null>;
+                } | null;
               } | null;
             } | null;
           } | null;
-        }>(runner, STATUS_CHECKS_PAGE_QUERY, context, prevCursor, timeoutMs);
-        const conn = pageData.repository?.pullRequest?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+        }>(runner, STATUS_CHECKS_PAGE_QUERY, context, prevCursor, nextTimeoutMs(), {
+          oid: prNode.headRefOid,
+        });
+        const conn = pageData.repository?.object?.statusCheckRollup?.contexts;
         if (!conn) {
-          break;
+          throw new PrQueryError(
+            "pagination-error",
+            true,
+            `statusCheckRollup.contexts missing for commit ${prNode.headRefOid}`,
+          );
         }
         for (const item of conn.nodes) {
           if (item) {
@@ -2093,7 +2256,10 @@ export function createSubprocessGitHubReader(
           hasStatusCheckRollup,
           statusCheckContexts,
         },
-        { allowDraft: readOptions.allowDraft ?? options.allowDraft },
+        {
+          allowDraft: readOptions.allowDraft ?? options.allowDraft,
+          fullBodies: readOptions.fullBodies ?? options.fullBodies,
+        },
       );
     },
   };
@@ -2103,6 +2269,7 @@ export const MAX_SETTIMEOUT_DELAY_MS = 2_147_483_647;
 
 export const defaultClock: WatchClock = {
   nowMs: () => Date.now(),
+  monotonicNowMs: () => performance.now(),
   sleep: async (ms: number) => {
     let remaining = Math.max(0, ms);
     while (remaining > 0) {
@@ -2119,7 +2286,9 @@ export async function watchPr(
   clock: WatchClock = defaultClock,
   onEvent: (event: WatchEvent) => void = () => {},
 ): Promise<ExitCode> {
-  const watchStartMs = clock.nowMs();
+  const watchStartMs = getMonotonicMs(clock);
+  const deadlineMs =
+    options.timeout > 0 ? watchStartMs + options.timeout * 1000 : Number.POSITIVE_INFINITY;
   let settleAnchorMs = watchStartMs;
   let lastHeadRefOid: string | null = null;
   let consecutiveFailures = 0;
@@ -2138,17 +2307,17 @@ export async function watchPr(
   };
 
   const remainingTimeoutMs = (): number => {
-    if (options.timeout <= 0) {
+    if (!Number.isFinite(deadlineMs)) {
       return Number.POSITIVE_INFINITY;
     }
-    return Math.max(0, watchStartMs + options.timeout * 1000 - clock.nowMs());
+    return Math.max(0, deadlineMs - getMonotonicMs(clock));
   };
 
   const isTimedOut = (): boolean => {
-    if (options.timeout <= 0) {
+    if (!Number.isFinite(deadlineMs)) {
       return false;
     }
-    return clock.nowMs() - watchStartMs >= options.timeout * 1000;
+    return getMonotonicMs(clock) >= deadlineMs;
   };
 
   while (true) {
@@ -2164,16 +2333,41 @@ export async function watchPr(
       return EXIT_CODES.TIMEOUT;
     }
 
+    const snapshotStartedAtMs = getMonotonicMs(clock);
     const perCallTimeoutMs = Math.min(DEFAULT_COMMAND_TIMEOUT_MS, remainingTimeoutMs());
     let snapshot: PrSnapshot;
     try {
       snapshot = await reader.readSnapshot(options, {
         allowDraft: options.allowDraft,
+        fullBodies: options.fullBodies || Boolean(options.out),
         timeoutMs: perCallTimeoutMs,
+        deadlineMs,
       });
+      if (isTimedOut()) {
+        onEvent({
+          ...nextBase(),
+          kind: "TIMEOUT",
+          terminal: true,
+          exitCode: EXIT_CODES.TIMEOUT,
+          reason: lastWaitReason,
+          snapshot: lastSnapshot ?? snapshot,
+        });
+        return EXIT_CODES.TIMEOUT;
+      }
       consecutiveFailures = 0;
       lastSnapshot = snapshot;
     } catch (err) {
+      if (isTimedOut()) {
+        onEvent({
+          ...nextBase(),
+          kind: "TIMEOUT",
+          terminal: true,
+          exitCode: EXIT_CODES.TIMEOUT,
+          reason: lastWaitReason,
+          snapshot: lastSnapshot,
+        });
+        return EXIT_CODES.TIMEOUT;
+      }
       const classified = classifyGitHubError(err);
       if (!classified.retryable) {
         onEvent({
@@ -2258,7 +2452,7 @@ export async function watchPr(
       lastHeadRefOid = snapshot.pr.headRefOid;
     } else if (snapshot.pr.headRefOid !== lastHeadRefOid) {
       lastHeadRefOid = snapshot.pr.headRefOid;
-      settleAnchorMs = clock.nowMs();
+      settleAnchorMs = getMonotonicMs(clock);
     }
 
     // 1. Terminal PR states
@@ -2289,7 +2483,7 @@ export async function watchPr(
       return EXIT_CODES.MERGE_GATE;
     }
 
-    // 2. Merge conflicts
+    // 2. Merge conflicts or behind base
     if (snapshot.conflicts.hasConflicts) {
       onEvent({
         ...nextBase(),
@@ -2298,6 +2492,7 @@ export async function watchPr(
         exitCode: EXIT_CODES.MERGE_CONFLICTS,
         blocker: {
           kind: "merge-conflicts",
+          reason: "conflicts",
           detail: `mergeable=${snapshot.conflicts.mergeable}, mergeStateStatus=${snapshot.conflicts.mergeStateStatus}`,
         },
         snapshot,
@@ -2305,9 +2500,27 @@ export async function watchPr(
       return EXIT_CODES.MERGE_CONFLICTS;
     }
 
-    // 3. Active unresolved review threads
-    const activeUnresolvedCount = snapshot.threads.items.filter((t) => !t.isOutdated).length;
-    if (activeUnresolvedCount > 0) {
+    if (snapshot.conflicts.isBehindBase) {
+      onEvent({
+        ...nextBase(),
+        kind: "BLOCKER",
+        terminal: true,
+        exitCode: EXIT_CODES.MERGE_CONFLICTS,
+        blocker: {
+          kind: "merge-conflicts",
+          reason: "behind-base",
+          detail: `mergeStateStatus=${snapshot.conflicts.mergeStateStatus}`,
+        },
+        snapshot,
+      });
+      return EXIT_CODES.MERGE_CONFLICTS;
+    }
+
+    // 3. Actionable unresolved review threads
+    const actionableUnresolvedCount = snapshot.threads.items.filter(
+      (t) => !t.isOutdated && !t.awaitingResolution,
+    ).length;
+    if (actionableUnresolvedCount > 0) {
       onEvent({
         ...nextBase(),
         kind: "BLOCKER",
@@ -2315,7 +2528,7 @@ export async function watchPr(
         exitCode: EXIT_CODES.REVIEW_THREADS,
         blocker: {
           kind: "review-threads",
-          detail: `${activeUnresolvedCount} active unresolved review thread(s)`,
+          detail: `${actionableUnresolvedCount} actionable unresolved review thread(s)`,
         },
         snapshot,
       });
@@ -2338,7 +2551,7 @@ export async function watchPr(
       return EXIT_CODES.FAILING_CHECKS;
     }
 
-    // 5. Merge-gate blockers (draft + pending CI waits first)
+    // 5. Immediate merge-gate blockers (CHANGES_REQUESTED or DRAFT without --allow-draft)
     if (snapshot.pr.reviewDecision === "CHANGES_REQUESTED") {
       onEvent({
         ...nextBase(),
@@ -2355,7 +2568,7 @@ export async function watchPr(
       return EXIT_CODES.MERGE_GATE;
     }
 
-    if (snapshot.pr.isDraft && !options.allowDraft && snapshot.ci.state !== "pending") {
+    if (snapshot.pr.isDraft && !options.allowDraft) {
       onEvent({
         ...nextBase(),
         kind: "BLOCKER",
@@ -2457,13 +2670,14 @@ export async function watchPr(
       continue;
     }
 
-    // 8. Settle grace window
+    // 8. Settle grace window (require snapshot read to START after settle window elapses)
     const settleMs = options.settle * 1000;
-    const elapsedSinceAnchorMs = clock.nowMs() - settleAnchorMs;
-    if (settleMs > 0 && elapsedSinceAnchorMs < settleMs) {
-      const settleRemainingMs = settleMs - elapsedSinceAnchorMs;
+    const elapsedAtSnapshotStartMs = snapshotStartedAtMs - settleAnchorMs;
+    if (settleMs > 0 && elapsedAtSnapshotStartMs < settleMs) {
+      const nowElapsedMs = getMonotonicMs(clock) - settleAnchorMs;
+      const settleRemainingMs = Math.max(0, settleMs - nowElapsedMs);
       const sleepMs = Math.min(settleRemainingMs, remainingTimeoutMs());
-      if (sleepMs <= 0) {
+      if (settleRemainingMs > 0 && sleepMs <= 0) {
         onEvent({
           ...nextBase(),
           kind: "TIMEOUT",
@@ -2486,7 +2700,9 @@ export async function watchPr(
       });
 
       lastWaitReason = "settling";
-      await clock.sleep(sleepMs);
+      if (sleepMs > 0) {
+        await clock.sleep(sleepMs);
+      }
       if (isTimedOut()) {
         onEvent({
           ...nextBase(),
@@ -2499,6 +2715,39 @@ export async function watchPr(
         return EXIT_CODES.TIMEOUT;
       }
       continue;
+    }
+
+    // 8.5 Post-CI merge-gate checks (required approvals / branch protections)
+    if (snapshot.pr.reviewDecision === "REVIEW_REQUIRED") {
+      onEvent({
+        ...nextBase(),
+        kind: "BLOCKER",
+        terminal: true,
+        exitCode: EXIT_CODES.MERGE_GATE,
+        blocker: {
+          kind: "merge-gate",
+          reason: "review-required",
+          detail: "Pull request has REVIEW_REQUIRED review decision",
+        },
+        snapshot,
+      });
+      return EXIT_CODES.MERGE_GATE;
+    }
+
+    if (snapshot.conflicts.mergeStateStatus === "BLOCKED") {
+      onEvent({
+        ...nextBase(),
+        kind: "BLOCKER",
+        terminal: true,
+        exitCode: EXIT_CODES.MERGE_GATE,
+        blocker: {
+          kind: "merge-gate",
+          reason: "merge-blocked",
+          detail: "Pull request mergeStateStatus is BLOCKED by repository merge protections",
+        },
+        snapshot,
+      });
+      return EXIT_CODES.MERGE_GATE;
     }
 
     // 9. READY
@@ -2519,7 +2768,7 @@ export function formatPrettySnapshot(snapshot: PrSnapshot): string {
     `  URL: ${snapshot.pr.url}`,
     `  State: ${snapshot.pr.state}${snapshot.pr.isDraft ? " (DRAFT)" : ""} | Branch: ${snapshot.pr.headRefName} -> ${snapshot.pr.baseRefName} | HEAD: ${snapshot.pr.headRefOid}`,
     `  Mergeability: ${snapshot.conflicts.mergeable} (${snapshot.conflicts.mergeStateStatus}) | ReviewDecision: ${snapshot.pr.reviewDecision ?? "none"}`,
-    `  Threads: total=${snapshot.threads.totalCount} unresolved=${snapshot.threads.unresolvedCount} (outdated=${snapshot.threads.outdatedUnresolvedCount})`,
+    `  Threads: total=${snapshot.threads.totalCount} unresolved=${snapshot.threads.unresolvedCount} (actionable=${snapshot.threads.actionableUnresolvedCount}, awaitingResolution=${snapshot.threads.awaitingResolutionCount}, outdated=${snapshot.threads.outdatedUnresolvedCount})`,
     `  Reviews: ${snapshot.reviews.length} | IssueComments: ${snapshot.issueComments.length}`,
     `  CI: ${snapshot.ci.state} (passed=${snapshot.ci.counts.passed}, failed=${snapshot.ci.counts.failed}, actionRequired=${snapshot.ci.counts.actionRequired}, pending=${snapshot.ci.counts.pending}, rateLimited=${snapshot.ci.rateLimited.length})`,
     `  Gate: ${snapshot.gate.verdict}${snapshot.gate.reasons.length > 0 ? ` [${snapshot.gate.reasons.map((r) => r.kind).join(", ")}]` : ""}`,
@@ -2549,6 +2798,38 @@ export function formatPrettyWatchEvent(event: WatchEvent): string {
     case "TIMEOUT":
       return `${prefix} (exit=${event.exitCode}, ${event.reason})\n`;
   }
+}
+
+function buildCompactSnapshotSummary(snapshot: PrSnapshot) {
+  return {
+    observedAt: snapshot.observedAt,
+    pr: snapshot.pr,
+    conflicts: snapshot.conflicts,
+    threads: {
+      totalCount: snapshot.threads.totalCount,
+      resolvedCount: snapshot.threads.resolvedCount,
+      unresolvedCount: snapshot.threads.unresolvedCount,
+      outdatedUnresolvedCount: snapshot.threads.outdatedUnresolvedCount,
+      actionableUnresolvedCount: snapshot.threads.actionableUnresolvedCount,
+      awaitingResolutionCount: snapshot.threads.awaitingResolutionCount,
+    },
+    reviewsCount: snapshot.reviews.length,
+    issueCommentsCount: snapshot.issueComments.length,
+    ci: {
+      state: snapshot.ci.state,
+      reviewAutomationRunning: snapshot.ci.reviewAutomationRunning,
+      counts: snapshot.ci.counts,
+      rateLimited: snapshot.ci.rateLimited,
+    },
+    gate: snapshot.gate,
+  };
+}
+
+function writeSnapshotOutFile(outPath: string, snapshot: PrSnapshot): string {
+  const resolved = path.resolve(outPath);
+  mkdirSync(path.dirname(resolved), { recursive: true });
+  writeFileSync(resolved, `${JSON.stringify(snapshot, null, 2)}\n`, "utf8");
+  return resolved;
 }
 
 export async function runCli(
@@ -2581,14 +2862,24 @@ export async function runCli(
       options.timeout > 0
         ? Math.min(DEFAULT_COMMAND_TIMEOUT_MS, options.timeout * 1000)
         : DEFAULT_COMMAND_TIMEOUT_MS;
+    const deadlineMs =
+      options.timeout > 0 ? getMonotonicMs(clock) + options.timeout * 1000 : undefined;
     try {
       const snapshot = await reader.readSnapshot(options, {
         allowDraft: options.allowDraft,
+        fullBodies: options.fullBodies || Boolean(options.out),
         timeoutMs,
+        deadlineMs,
       });
+      let outPath: string | undefined;
+      if (options.out) {
+        outPath = writeSnapshotOutFile(options.out, snapshot);
+      }
       const out = options.pretty
-        ? formatPrettySnapshot(snapshot)
-        : `${JSON.stringify(snapshot)}\n`;
+        ? `${formatPrettySnapshot(snapshot)}${outPath ? `  Out: ${outPath}\n` : ""}`
+        : outPath
+          ? `${JSON.stringify({ schemaVersion: 1, mode: "once", outPath, ...buildCompactSnapshotSummary(snapshot) })}\n`
+          : `${JSON.stringify(snapshot)}\n`;
       io.stdout.write(out);
       return EXIT_CODES.OK;
     } catch (err) {
@@ -2599,10 +2890,23 @@ export async function runCli(
   }
 
   return watchPr(options, reader, clock, (event) => {
-    const out = options.pretty
-      ? formatPrettyWatchEvent(event)
-      : `${JSON.stringify(event)}\n`;
-    io.stdout.write(out);
+    let outPath: string | undefined;
+    if (options.out && event.terminal && event.snapshot) {
+      outPath = writeSnapshotOutFile(options.out, event.snapshot);
+    }
+    if (options.pretty) {
+      const text = formatPrettyWatchEvent(event);
+      io.stdout.write(outPath ? `${text.trimEnd()} out=${outPath}\n` : text);
+      return;
+    }
+    if (outPath && event.terminal && event.snapshot) {
+      const { snapshot: _omitted, ...rest } = event;
+      io.stdout.write(
+        `${JSON.stringify({ ...rest, outPath, summary: buildCompactSnapshotSummary(event.snapshot) })}\n`,
+      );
+      return;
+    }
+    io.stdout.write(`${JSON.stringify(event)}\n`);
   });
 }
 

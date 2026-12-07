@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  buildBodyExcerpt,
   classifyGitHubError,
   createSubprocessGitHubReader,
   defaultClock,
@@ -33,10 +34,10 @@ import {
   type RawThreadNode,
   type WatchClock,
   type WatchEvent,
-} from "../../skills/1natsu-pr-steward/scripts/watch-pr.ts";
+} from "../../skills/1natsu-pr-steward/scripts/watch-pr.mts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../..");
-const WATCH_PR_SCRIPT = path.join(REPO_ROOT, "skills/1natsu-pr-steward/scripts/watch-pr.ts");
+const WATCH_PR_SCRIPT = path.join(REPO_ROOT, "skills/1natsu-pr-steward/scripts/watch-pr.mts");
 
 const tempDirs: string[] = [];
 
@@ -62,10 +63,12 @@ function makeCliOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     owner: "octo-org",
     repo: "octo-repo",
     interval: 60,
-    settle: 20,
+    settle: 0,
     timeout: 0,
     maxQueryErrors: 5,
     allowDraft: false,
+    out: undefined,
+    fullBodies: false,
     pretty: false,
     help: false,
     ...overrides,
@@ -249,10 +252,12 @@ describe("1. CLI Argument Parsing (parseCliArgs & runCli usage)", () => {
         owner: undefined,
         repo: undefined,
         interval: 60,
-        settle: 20,
+        settle: 0,
         timeout: 0,
         maxQueryErrors: 5,
         allowDraft: false,
+        out: undefined,
+        fullBodies: false,
         pretty: false,
         help: false,
       },
@@ -271,12 +276,15 @@ describe("1. CLI Argument Parsing (parseCliArgs & runCli usage)", () => {
       "--interval",
       "15",
       "--settle",
-      "0",
+      "10",
       "--timeout",
       "120.5",
       "--max-query-errors",
       "3",
       "--allow-draft",
+      "--out",
+      "/tmp/out.json",
+      "--full-bodies",
       "--pretty",
     ]);
     expect(resWatch).toEqual({
@@ -287,10 +295,12 @@ describe("1. CLI Argument Parsing (parseCliArgs & runCli usage)", () => {
         owner: "1natsu",
         repo: "agent-skills",
         interval: 15,
-        settle: 0,
+        settle: 10,
         timeout: 120.5,
         maxQueryErrors: 3,
         allowDraft: true,
+        out: "/tmp/out.json",
+        fullBodies: true,
         pretty: true,
         help: false,
       },
@@ -344,6 +354,7 @@ describe("1. CLI Argument Parsing (parseCliArgs & runCli usage)", () => {
       ["--max-query-errors", "-2"],
       ["--max-query-errors", "1.5"],
       ["--max-query-errors", "abc"],
+      ["--out", "   "],
     ];
 
     for (const argv of invalidCases) {
@@ -364,13 +375,15 @@ describe("1. CLI Argument Parsing (parseCliArgs & runCli usage)", () => {
 });
 
 describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createSubprocessGitHubReader)", () => {
-  it("parses GitHub PR URLs and git remote URLs accurately", () => {
+  it("parses GitHub PR URLs and git remote URLs accurately including host", () => {
     expect(parseGitHubPrUrl("https://github.com/octo/repo/pull/99")).toEqual({
+      host: "github.com",
       owner: "octo",
       repo: "repo",
       prNumber: 99,
     });
     expect(parseGitHubPrUrl("https://github.enterprise.local/org/app/pull/12/files")).toEqual({
+      host: "github.enterprise.local",
       owner: "org",
       repo: "app",
       prNumber: 12,
@@ -379,21 +392,24 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
     expect(parseGitHubPrUrl("not-a-url")).toBeNull();
 
     expect(parseGitRemoteUrl("git@github.com:1natsu/agent-skills.git")).toEqual({
+      host: "github.com",
       owner: "1natsu",
       repo: "agent-skills",
     });
-    expect(parseGitRemoteUrl("https://github.com/1natsu/agent-skills.git")).toEqual({
+    expect(parseGitRemoteUrl("https://github.enterprise.local/1natsu/agent-skills.git")).toEqual({
+      host: "github.enterprise.local",
       owner: "1natsu",
       repo: "agent-skills",
     });
     expect(parseGitRemoteUrl("ssh://git@github.com/1natsu/agent-skills/")).toEqual({
+      host: "github.com",
       owner: "1natsu",
       repo: "agent-skills",
     });
     expect(parseGitRemoteUrl("")).toBeNull();
   });
 
-  it("identifies bots by GraphQL Bot type, [bot] suffix, and known review bot logins", () => {
+  it("identifies bots by GraphQL Bot type, [bot] suffix, and known logins only when authorType is null", () => {
     expect(isBotAuthor("custom-reviewer", "Bot")).toBe(true);
     expect(isBotAuthor("dependabot[bot]", "User")).toBe(true);
     expect(isBotAuthor("GitHub-Actions[BOT]", null)).toBe(true);
@@ -407,7 +423,8 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
       "gemini-code-assist",
       "claude",
     ]) {
-      expect(isBotAuthor(login, "User")).toBe(true);
+      expect(isBotAuthor(login, "User")).toBe(false);
+      expect(isBotAuthor(login, "Bot")).toBe(true);
       expect(isBotAuthor(login.toUpperCase(), null)).toBe(true);
     }
 
@@ -599,6 +616,7 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
   });
 
   it("preserves APPROVED reviews with <details> nitpicks, filters empty bodies except CHANGES_REQUESTED, and maps commitOid", () => {
+    const rawBody = "LGTM!\n<details>\n<summary>Nitpick suggestions</summary>\nUse const.\n</details>";
     const reviews: RawReviewNode[] = [
       {
         id: "R_APPROVED_NITPICK",
@@ -606,7 +624,7 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
         author: { __typename: "Bot", login: "coderabbitai" },
         authorAssociation: "NONE",
         state: "APPROVED",
-        body: "LGTM!\n<details>\n<summary>Nitpick suggestions</summary>\nUse const.\n</details>",
+        body: rawBody,
         submittedAt: "2026-01-01T00:05:00Z",
         commit: { oid: "commit-abc" },
         url: "https://github.com/octo-org/octo-repo/pull/42#pullrequestreview-101",
@@ -667,16 +685,21 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
       authorAssociation: "NONE",
       isBot: true,
       state: "APPROVED",
-      body: "LGTM!\n<details>\n<summary>Nitpick suggestions</summary>\nUse const.\n</details>",
+      bodyLength: rawBody.length,
+      bodyExcerpt: buildBodyExcerpt(rawBody),
       hasDetailsBlock: true,
       submittedAt: "2026-01-01T00:05:00Z",
       commitOid: "commit-abc",
       url: "https://github.com/octo-org/octo-repo/pull/42#pullrequestreview-101",
     });
+    expect(snap.reviews[0].body).toBeUndefined();
     expect(snap.reviews[1].id).toBe("R_CHANGES_EMPTY");
     expect(snap.reviews[1].authorLogin).toBeNull();
     expect(snap.reviews[1].authorType).toBeNull();
     expect(snap.reviews[1].commitOid).toBe("commit-def");
+
+    const fullSnap = normalizePrSnapshot(makeRawData({ reviews }), { fullBodies: true });
+    expect(fullSnap.reviews[0].body).toBe(rawBody);
   });
 
   it("normalizes CheckRun, StatusContext, rate-limited neutral checks, reviewAutomationRunning, and unavailable rollup", () => {
@@ -790,7 +813,157 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
     );
     expect(behind.conflicts.hasConflicts).toBe(false);
     expect(behind.conflicts.isBehindBase).toBe(true);
-    expect(behind.gate.verdict).toBe("READY");
+    expect(behind.gate.verdict).toBe("ACTION_NEEDED");
+    expect(behind.gate.reasons[0].kind).toBe("behind-base");
+
+    const reviewRequired = normalizePrSnapshot(
+      makeRawData({
+        pullRequest: {
+          ...makeRawData().pullRequest,
+          reviewDecision: "REVIEW_REQUIRED",
+          mergeStateStatus: "BLOCKED",
+        },
+      }),
+    );
+    expect(reviewRequired.gate.verdict).toBe("ACTION_NEEDED");
+    expect(reviewRequired.gate.reasons[0].kind).toBe("review-required");
+
+    const mergeBlocked = normalizePrSnapshot(
+      makeRawData({
+        pullRequest: {
+          ...makeRawData().pullRequest,
+          reviewDecision: "APPROVED",
+          mergeStateStatus: "BLOCKED",
+        },
+      }),
+    );
+    expect(mergeBlocked.gate.verdict).toBe("ACTION_NEEDED");
+    expect(mergeBlocked.gate.reasons[0].kind).toBe("merge-blocked");
+  });
+
+  it("classifies PR-author-replied threads as awaitingResolution while keeping follow-ups actionable", () => {
+    const snap = normalizePrSnapshot(
+      makeRawData({
+        reviewThreads: [
+          {
+            id: "TH_REPLIED_BY_AUTHOR",
+            isResolved: false,
+            isOutdated: false,
+            path: "a.ts",
+            line: 10,
+            originalLine: 10,
+            firstComments: {
+              totalCount: 2,
+              nodes: [
+                {
+                  id: "C1",
+                  databaseId: 1,
+                  author: { __typename: "Bot", login: "coderabbitai" },
+                  authorAssociation: "NONE",
+                  body: "Fix this.",
+                  createdAt: "2026-01-01T00:01:00Z",
+                },
+              ],
+            },
+            lastComments: {
+              nodes: [
+                {
+                  id: "C2",
+                  databaseId: 2,
+                  author: { __typename: "User", login: "octocat" },
+                  authorAssociation: "OWNER",
+                  body: "Fixed in abc1234",
+                  createdAt: "2026-01-01T00:02:00Z",
+                },
+              ],
+            },
+          },
+          {
+            id: "TH_BOT_FOLLOWUP",
+            isResolved: false,
+            isOutdated: false,
+            path: "b.ts",
+            line: 20,
+            originalLine: 20,
+            firstComments: {
+              totalCount: 3,
+              nodes: [
+                {
+                  id: "C3",
+                  databaseId: 3,
+                  author: { __typename: "Bot", login: "coderabbitai" },
+                  authorAssociation: "NONE",
+                  body: "Initial",
+                  createdAt: "2026-01-01T00:01:00Z",
+                },
+              ],
+            },
+            lastComments: {
+              nodes: [
+                {
+                  id: "C5",
+                  databaseId: 5,
+                  author: { __typename: "Bot", login: "coderabbitai" },
+                  authorAssociation: "NONE",
+                  body: "Still broken",
+                  createdAt: "2026-01-01T00:03:00Z",
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(snap.threads.unresolvedCount).toBe(2);
+    expect(snap.threads.awaitingResolutionCount).toBe(1);
+    expect(snap.threads.actionableUnresolvedCount).toBe(1);
+    expect(snap.threads.items[0].awaitingResolution).toBe(true);
+    expect(snap.threads.items[1].awaitingResolution).toBe(false);
+    expect(snap.gate.verdict).toBe("ACTION_NEEDED");
+
+    const awaitingOnlySnap = normalizePrSnapshot(
+      makeRawData({
+        reviewThreads: [
+          {
+            id: "TH_REPLIED_ONLY",
+            isResolved: false,
+            isOutdated: false,
+            path: "a.ts",
+            line: 10,
+            originalLine: 10,
+            firstComments: {
+              totalCount: 2,
+              nodes: [
+                {
+                  id: "C1",
+                  databaseId: 1,
+                  author: { __typename: "Bot", login: "coderabbitai" },
+                  authorAssociation: "NONE",
+                  body: "Fix this.",
+                  createdAt: "2026-01-01T00:01:00Z",
+                },
+              ],
+            },
+            lastComments: {
+              nodes: [
+                {
+                  id: "C2",
+                  databaseId: 2,
+                  author: { __typename: "User", login: "octocat" },
+                  authorAssociation: "OWNER",
+                  body: "Fixed in abc1234",
+                  createdAt: "2026-01-01T00:02:00Z",
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    expect(awaitingOnlySnap.threads.awaitingResolutionCount).toBe(1);
+    expect(awaitingOnlySnap.threads.actionableUnresolvedCount).toBe(0);
+    expect(awaitingOnlySnap.gate.verdict).toBe("READY");
   });
 
   it("paginates reviewThreads, reviews, comments, and statusCheckRollup.contexts via GraphQL", async () => {
@@ -847,7 +1020,7 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
                       {
                         id: "IC_1",
                         databaseId: 11,
-                        author: { __typename: "User", login: "qodo-code-review" },
+                        author: { __typename: "Bot", login: "qodo-code-review" },
                         authorAssociation: "NONE",
                         body: "Page 1 issue comment",
                         createdAt: "2026-01-01T00:01:00Z",
@@ -978,7 +1151,11 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
         };
       }
 
-      if (queryArg.includes("query PrStatusChecksPage(") && afterArg === "after=CK_C1") {
+      if (
+        queryArg.includes("query PrStatusChecksPage(") &&
+        afterArg === "after=CK_C1" &&
+        args.includes("oid=sha-head-1")
+      ) {
         return {
           exitCode: 0,
           stderr: "",
@@ -986,26 +1163,18 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
           stdout: JSON.stringify({
             data: {
               repository: {
-                pullRequest: {
-                  commits: {
-                    nodes: [
-                      {
-                        commit: {
-                          statusCheckRollup: {
-                            contexts: {
-                              pageInfo: { hasNextPage: false, endCursor: null },
-                              nodes: [
-                                {
-                                  __typename: "StatusContext",
-                                  context: "check-page-2",
-                                  state: "SUCCESS",
-                                },
-                              ],
-                            },
-                          },
+                object: {
+                  statusCheckRollup: {
+                    contexts: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [
+                        {
+                          __typename: "StatusContext",
+                          context: "check-page-2",
+                          state: "SUCCESS",
                         },
-                      },
-                    ],
+                      ],
+                    },
                   },
                 },
               },
@@ -1239,6 +1408,148 @@ describe("2. Snapshot Layer & Helpers (normalizePrSnapshot, isBotAuthor, createS
     });
     expect(notFoundCalls).toEqual(["gh pr"]);
   });
+
+  it("resolves --owner/--repo without --pr, partial --repo with --pr, Enterprise --hostname, and missing check rollup page", async () => {
+    const graphqlOk = {
+      exitCode: 0,
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              ...makeRawData().pullRequest,
+              number: 55,
+              url: "https://github.enterprise.local/ent-org/ent-repo/pull/55",
+              reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+              reviews: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+              comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+              commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+            },
+          },
+        },
+      }),
+      stderr: "",
+      timedOut: false,
+    };
+
+    // 1. --owner/--repo without --pr resolves current branch + passes -R + preserves Enterprise --hostname
+    const seenArgs: string[][] = [];
+    const reader1 = createSubprocessGitHubReader(async (cmd, args) => {
+      seenArgs.push([cmd, ...args]);
+      if (cmd === "git" && args[0] === "branch") {
+        return { exitCode: 0, stdout: "feat/ent-branch\n", stderr: "", timedOut: false };
+      }
+      if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+        expect(args).toContain("feat/ent-branch");
+        expect(args).toContain("-R");
+        expect(args).toContain("ent-org/ent-repo");
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            number: 55,
+            url: "https://github.enterprise.local/ent-org/ent-repo/pull/55",
+          }),
+          stderr: "",
+          timedOut: false,
+        };
+      }
+      if (cmd === "gh" && args[0] === "api") {
+        expect(args).toContain("--hostname");
+        expect(args).toContain("github.enterprise.local");
+        return graphqlOk;
+      }
+      throw new Error(`Unexpected command: ${cmd} ${args.join(" ")}`);
+    });
+    const entSnap = await reader1.readSnapshot(
+      makeCliOptions({ pr: undefined, owner: "ent-org", repo: "ent-repo" }),
+    );
+    expect(entSnap.pr.number).toBe(55);
+    expect(seenArgs.map((c) => `${c[0]} ${c[1]}`)).toEqual(["git branch", "gh pr", "gh api"]);
+
+    // 2. Partial --repo with --pr fills missing owner + host from git remote get-url origin
+    const reader2 = createSubprocessGitHubReader(async (cmd, args) => {
+      if (cmd === "git" && args[0] === "remote") {
+        return {
+          exitCode: 0,
+          stdout: "https://github.enterprise.local/ent-org/current-repo.git\n",
+          stderr: "",
+          timedOut: false,
+        };
+      }
+      if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+        expect(args).toContain("-R");
+        expect(args).toContain("github.enterprise.local/ent-org/target-repo");
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            url: "https://github.enterprise.local/ent-org/target-repo/pull/55",
+          }),
+          stderr: "",
+          timedOut: false,
+        };
+      }
+      if (cmd === "gh" && args[0] === "api") {
+        expect(args).toContain("repo=target-repo");
+        expect(args).toContain("--hostname");
+        expect(args).toContain("github.enterprise.local");
+        return graphqlOk;
+      }
+      throw new Error(`Unexpected command: ${cmd} ${args.join(" ")}`);
+    });
+    const partialSnap = await reader2.readSnapshot(
+      makeCliOptions({ pr: 55, owner: undefined, repo: "target-repo" }),
+    );
+    expect(partialSnap.pr.owner).toBe("ent-org");
+    expect(partialSnap.pr.repo).toBe("target-repo");
+
+    // 3. Missing statusCheckRollup.contexts on commit-pinned page throws retryable pagination-error
+    const missingRollupReader = createSubprocessGitHubReader(async (_cmd, args) => {
+      const queryArg = args.find((a) => a.startsWith("query=")) ?? "";
+      if (queryArg.includes("query PrSnapshot(")) {
+        return {
+          exitCode: 0,
+          stderr: "",
+          timedOut: false,
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  ...makeRawData().pullRequest,
+                  reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+                  reviews: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+                  comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+                  commits: {
+                    nodes: [
+                      {
+                        commit: {
+                          statusCheckRollup: {
+                            contexts: {
+                              pageInfo: { hasNextPage: true, endCursor: "CK_1" },
+                              nodes: [],
+                            },
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          }),
+        };
+      }
+      return {
+        exitCode: 0,
+        stderr: "",
+        timedOut: false,
+        stdout: JSON.stringify({ data: { repository: { object: null } } }),
+      };
+    });
+    await expect(missingRollupReader.readSnapshot(makeCliOptions())).rejects.toMatchObject({
+      name: "PrQueryError",
+      kind: "pagination-error",
+      retryable: true,
+    });
+  });
 });
 
 describe("3. Wait Layer State Machine (watchPr with fake GitHubReader & WatchClock)", () => {
@@ -1247,6 +1558,7 @@ describe("3. Wait Layer State Machine (watchPr with fake GitHubReader & WatchClo
       id: "TH_ACTIVE",
       isResolved: false,
       isOutdated: false,
+      awaitingResolution: false,
       path: "a.ts",
       line: 1,
       originalLine: 1,
@@ -1399,7 +1711,7 @@ describe("3. Wait Layer State Machine (watchPr with fake GitHubReader & WatchClo
     }
   });
 
-  it("waits on draft PR while CI is pending, then exits 6 without --allow-draft or reaches READY with --allow-draft", async () => {
+  it("exits 6 immediately on draft PR without --allow-draft even when CI is pending, and reaches READY with --allow-draft", async () => {
     const pendingDraft = makeSnapshot({
       pr: { isDraft: true },
       ci: {
@@ -1426,44 +1738,197 @@ describe("3. Wait Layer State Machine (watchPr with fake GitHubReader & WatchClo
     });
     const cleanDraft = makeSnapshot({ pr: { isDraft: true } });
 
-    // Without --allow-draft: waits while pending, then exits 6 once clean
+    // Without --allow-draft: exits 6 immediately even when CI is pending
     const clock1 = createFakeClock();
     const events1: WatchEvent[] = [];
-    let call1 = 0;
-    const reader1: GitHubReader = {
-      readSnapshot: async () => {
-        call1 += 1;
-        return call1 === 1 ? pendingDraft : cleanDraft;
-      },
-    };
     const code1 = await watchPr(
       makeCliOptions({ interval: 10, settle: 0, allowDraft: false }),
-      reader1,
+      { readSnapshot: async () => pendingDraft },
       clock1.clock,
       (e) => events1.push(e),
     );
     expect(code1).toBe(EXIT_CODES.MERGE_GATE);
-    expect(events1.map((e) => e.kind)).toEqual(["WAITING", "BLOCKER"]);
-    if (events1[0].kind === "WAITING") {
-      expect(events1[0].reason).toBe("pending-checks");
-    }
-    if (events1[1].kind === "BLOCKER") {
-      expect(events1[1].blocker.reason).toBe("draft");
-      expect(events1[1].snapshot).toEqual(cleanDraft);
+    expect(clock1.sleepsMs).toEqual([]);
+    expect(events1.map((e) => e.kind)).toEqual(["BLOCKER"]);
+    if (events1[0].kind === "BLOCKER") {
+      expect(events1[0].blocker.reason).toBe("draft");
+      expect(events1[0].snapshot).toEqual(pendingDraft);
     }
 
-    // With --allow-draft: clean draft reaches READY
+    // With --allow-draft: waits while CI is pending, then reaches READY once clean
     const clock2 = createFakeClock();
     const events2: WatchEvent[] = [];
+    let call2 = 0;
     const code2 = await watchPr(
-      makeCliOptions({ settle: 0, allowDraft: true }),
-      { readSnapshot: async () => cleanDraft },
+      makeCliOptions({ interval: 10, settle: 0, allowDraft: true }),
+      {
+        readSnapshot: async () => {
+          call2 += 1;
+          return call2 === 1 ? pendingDraft : cleanDraft;
+        },
+      },
       clock2.clock,
       (e) => events2.push(e),
     );
     expect(code2).toBe(EXIT_CODES.READY);
-    expect(events2).toHaveLength(1);
-    expect(events2[0].kind).toBe("READY");
+    expect(events2.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
+  });
+
+  it("handles BEHIND (exit 2), REVIEW_REQUIRED & BLOCKED (exit 6 after pending CI), and awaitingResolution threads", async () => {
+    // 1. BEHIND -> exit 2 behind-base
+    {
+      const events: WatchEvent[] = [];
+      const behindSnap = makeSnapshot({
+        conflicts: { hasConflicts: false, isBehindBase: true, mergeStateStatus: "BEHIND" },
+      });
+      const code = await watchPr(
+        makeCliOptions(),
+        { readSnapshot: async () => behindSnap },
+        createFakeClock().clock,
+        (e) => events.push(e),
+      );
+      expect(code).toBe(EXIT_CODES.MERGE_CONFLICTS);
+      if (events[0].kind === "BLOCKER") {
+        expect(events[0].blocker.reason).toBe("behind-base");
+      }
+    }
+
+    // 2. REVIEW_REQUIRED -> waits for pending CI first, then exits 6 review-required
+    {
+      const clock = createFakeClock();
+      const events: WatchEvent[] = [];
+      let call = 0;
+      const pendingReviewReq = makeSnapshot({
+        pr: { reviewDecision: "REVIEW_REQUIRED" },
+        conflicts: { mergeStateStatus: "BLOCKED" },
+        ci: {
+          state: "pending",
+          pending: [
+            {
+              name: "ci",
+              source: "CheckRun",
+              kind: "pending",
+              status: "IN_PROGRESS",
+              conclusion: null,
+              state: "IN_PROGRESS",
+              title: null,
+              summary: null,
+              detailsUrl: null,
+              startedAt: null,
+              completedAt: null,
+              appSlug: null,
+              appName: null,
+              isRateLimited: false,
+            },
+          ],
+        },
+      });
+      const cleanReviewReq = makeSnapshot({
+        pr: { reviewDecision: "REVIEW_REQUIRED" },
+        conflicts: { mergeStateStatus: "BLOCKED" },
+      });
+      const code = await watchPr(
+        makeCliOptions({ interval: 5 }),
+        {
+          readSnapshot: async () => {
+            call += 1;
+            return call === 1 ? pendingReviewReq : cleanReviewReq;
+          },
+        },
+        clock.clock,
+        (e) => events.push(e),
+      );
+      expect(code).toBe(EXIT_CODES.MERGE_GATE);
+      expect(events.map((e) => e.kind)).toEqual(["WAITING", "BLOCKER"]);
+      if (events[1].kind === "BLOCKER") {
+        expect(events[1].blocker.reason).toBe("review-required");
+      }
+    }
+
+    // 3. BLOCKED with APPROVED -> exit 6 merge-blocked
+    {
+      const events: WatchEvent[] = [];
+      const blockedSnap = makeSnapshot({
+        pr: { reviewDecision: "APPROVED", mergeStateStatus: "BLOCKED" },
+        conflicts: { mergeStateStatus: "BLOCKED" },
+      });
+      const code = await watchPr(
+        makeCliOptions(),
+        { readSnapshot: async () => blockedSnap },
+        createFakeClock().clock,
+        (e) => events.push(e),
+      );
+      expect(code).toBe(EXIT_CODES.MERGE_GATE);
+      if (events[0].kind === "BLOCKER") {
+        expect(events[0].blocker.reason).toBe("merge-blocked");
+      }
+    }
+
+    // 4. awaitingResolution thread does NOT trigger exit 3 while bot review runs, then exits 0 READY if still awaiting
+    {
+      const clock = createFakeClock();
+      const events: WatchEvent[] = [];
+      let call = 0;
+      const awaitingSnapWhileRunning = makeSnapshot({
+        threads: {
+          unresolvedCount: 1,
+          actionableUnresolvedCount: 0,
+          awaitingResolutionCount: 1,
+          items: [
+            {
+              id: "TH_AWAIT",
+              isResolved: false,
+              isOutdated: false,
+              awaitingResolution: true,
+              path: "a.ts",
+              line: 1,
+              originalLine: 1,
+              rootComment: null,
+              replyCount: 1,
+              latestReply: null,
+            },
+          ],
+        },
+        ci: {
+          state: "pending",
+          reviewAutomationRunning: true,
+          pending: [
+            {
+              name: "CodeRabbit",
+              source: "CheckRun",
+              kind: "pending",
+              status: "IN_PROGRESS",
+              conclusion: null,
+              state: "IN_PROGRESS",
+              title: null,
+              summary: null,
+              detailsUrl: null,
+              startedAt: null,
+              completedAt: null,
+              appSlug: "coderabbitai",
+              appName: "coderabbitai",
+              isRateLimited: false,
+            },
+          ],
+        },
+      });
+      const awaitingSnapDone = makeSnapshot({
+        threads: awaitingSnapWhileRunning.threads,
+      });
+      const code = await watchPr(
+        makeCliOptions({ interval: 5 }),
+        {
+          readSnapshot: async () => {
+            call += 1;
+            return call === 1 ? awaitingSnapWhileRunning : awaitingSnapDone;
+          },
+        },
+        clock.clock,
+        (e) => events.push(e),
+      );
+      expect(code).toBe(EXIT_CODES.READY);
+      expect(events.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
+    }
   });
 
   it("waits on mergeable === UNKNOWN even when --settle 0, then declares READY once MERGEABLE", async () => {
@@ -1744,6 +2209,203 @@ describe("3. Wait Layer State Machine (watchPr with fake GitHubReader & WatchClo
     expect(clock.sleepsMs[0]).toBeGreaterThan(MAX_SETTIMEOUT_DELAY_MS);
     expect(events.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
   });
+
+  it("uses monotonic clock (immune to wall-clock jump), checks settle against snapshot start, and enforces shared deadlineMs", async () => {
+    // 1. Wall-clock jumps forward by +60s during read/sleep while monotonic clock advances 5s: must NOT exit settle early
+    {
+      let wallMs = Date.parse("2026-01-01T00:00:00.000Z");
+      let monoMs = 1_000;
+      const sleeps: number[] = [];
+      const events: WatchEvent[] = [];
+      let polls = 0;
+      const splitClock: WatchClock = {
+        nowMs: () => wallMs,
+        monotonicNowMs: () => monoMs,
+        sleep: async (ms: number) => {
+          sleeps.push(ms);
+          monoMs += ms;
+          wallMs += ms;
+        },
+      };
+      const cleanSnap = makeSnapshot();
+      const code = await watchPr(
+        makeCliOptions({ settle: 20, timeout: 60 }),
+        {
+          readSnapshot: async () => {
+            polls += 1;
+            if (polls === 1) {
+              wallMs += 60_000; // NTP wall-clock jump forward!
+              monoMs += 1_000; // Only 1s real elapsed
+            }
+            return cleanSnap;
+          },
+        },
+        splitClock,
+        (e) => events.push(e),
+      );
+      expect(code).toBe(EXIT_CODES.READY);
+      expect(sleeps).toEqual([19_000]);
+      expect(events.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
+    }
+
+    // 2. Slow first read (> settle 20s) started BEFORE settle elapsed -> MUST re-fetch after settle before READY
+    {
+      let monoMs = 0;
+      const events: WatchEvent[] = [];
+      let polls = 0;
+      const slowClock: WatchClock = {
+        nowMs: () => Date.parse("2026-01-01T00:00:00.000Z") + monoMs,
+        monotonicNowMs: () => monoMs,
+        sleep: async (ms: number) => {
+          monoMs += ms;
+        },
+      };
+      const cleanSnap = makeSnapshot();
+      const code = await watchPr(
+        makeCliOptions({ settle: 20 }),
+        {
+          readSnapshot: async () => {
+            polls += 1;
+            if (polls === 1) {
+              monoMs += 25_000; // Initial fetch took 25s (> 20s settle)
+            }
+            return cleanSnap;
+          },
+        },
+        slowClock,
+        (e) => events.push(e),
+      );
+      expect(code).toBe(EXIT_CODES.READY);
+      expect(polls).toBe(2);
+      expect(events.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
+    }
+
+    // 3. Shared deadlineMs across multi-command readSnapshot causes post-read TIMEOUT (exit 5) rather than READY
+    {
+      let monoMs = 0;
+      const events: WatchEvent[] = [];
+      const clock: WatchClock = {
+        nowMs: () => Date.parse("2026-01-01T00:00:00.000Z") + monoMs,
+        monotonicNowMs: () => monoMs,
+        sleep: async (ms: number) => {
+          monoMs += ms;
+        },
+      };
+      const seenTimeouts: number[] = [];
+      const reader = createSubprocessGitHubReader(async (cmd, args, timeoutMs) => {
+        seenTimeouts.push(timeoutMs);
+        monoMs += 6_000; // First GraphQL call takes 6s, paginated thread page takes 6s -> exceeds --timeout 10
+        if (cmd === "gh" && args[0] === "api") {
+          const queryArg = args.find((a) => a.startsWith("query=")) ?? "";
+          if (queryArg.includes("query PrSnapshot(")) {
+            return {
+              exitCode: 0,
+              stderr: "",
+              timedOut: false,
+              stdout: JSON.stringify({
+                data: {
+                  repository: {
+                    pullRequest: {
+                      ...makeRawData().pullRequest,
+                      reviewThreads: { pageInfo: { hasNextPage: true, endCursor: "TH_1" }, nodes: [] },
+                      reviews: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+                      comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+                      commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+                    },
+                  },
+                },
+              }),
+            };
+          }
+          return {
+            exitCode: 0,
+            stderr: "",
+            timedOut: false,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  pullRequest: {
+                    reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+                  },
+                },
+              },
+            }),
+          };
+        }
+        throw new Error(`Unexpected ${cmd} ${args.join(" ")}`);
+      }, clock);
+
+      const code = await watchPr(
+        makeCliOptions({ timeout: 10, settle: 0, owner: "octo", repo: "app", pr: 42 }),
+        reader,
+        clock,
+        (e) => events.push(e),
+      );
+      expect(code).toBe(EXIT_CODES.TIMEOUT);
+      expect(seenTimeouts).toEqual([10_000, 4_000]);
+      expect(events.map((e) => e.kind)).toEqual(["TIMEOUT"]);
+    }
+  });
+
+  it("writes full snapshot to --out in $TMPDIR and keeps stdout compact for both --once and --watch", async () => {
+    const dir = createTempDir();
+    const onceOut = path.join(dir, "nested", "once.json");
+    const watchOut = path.join(dir, "nested", "watch.json");
+    const bigSnap = normalizePrSnapshot(
+      makeRawData({
+        issueComments: [
+          {
+            id: "IC_BIG",
+            databaseId: 99,
+            author: { __typename: "Bot", login: "qodo-code-review" },
+            authorAssociation: "NONE",
+            body: "Line 1\n" + "A".repeat(1000),
+            createdAt: "2026-01-01T00:02:00Z",
+            updatedAt: "2026-01-01T00:02:00Z",
+            url: null,
+          },
+        ],
+      }),
+      { fullBodies: true },
+    );
+
+    const onceIo = createMemoryIo();
+    const onceCode = await runCli(["--once", "--out", onceOut], {
+      io: onceIo.io,
+      reader: { readSnapshot: async () => bigSnap },
+    });
+    expect(onceCode).toBe(EXIT_CODES.OK);
+    const stdoutOnce = JSON.parse(onceIo.getStdout()) as {
+      outPath: string;
+      issueCommentsCount: number;
+      issueComments?: unknown;
+    };
+    expect(stdoutOnce.outPath).toBe(path.resolve(onceOut));
+    expect(stdoutOnce.issueCommentsCount).toBe(1);
+    expect(stdoutOnce.issueComments).toBeUndefined();
+    const fileOnce = JSON.parse(readFileSync(onceOut, "utf8")) as PrSnapshot;
+    expect(fileOnce.issueComments[0].body?.length).toBeGreaterThan(1000);
+
+    const watchIo = createMemoryIo();
+    const watchCode = await runCli(["--watch", "--out", watchOut], {
+      io: watchIo.io,
+      clock: createFakeClock().clock,
+      reader: { readSnapshot: async () => bigSnap },
+    });
+    expect(watchCode).toBe(EXIT_CODES.READY);
+    const stdoutWatch = JSON.parse(watchIo.getStdout().trim()) as {
+      kind: string;
+      outPath: string;
+      snapshot?: unknown;
+      summary: { issueCommentsCount: number };
+    };
+    expect(stdoutWatch.kind).toBe("READY");
+    expect(stdoutWatch.outPath).toBe(path.resolve(watchOut));
+    expect(stdoutWatch.snapshot).toBeUndefined();
+    expect(stdoutWatch.summary.issueCommentsCount).toBe(1);
+    const fileWatch = JSON.parse(readFileSync(watchOut, "utf8")) as PrSnapshot;
+    expect(fileWatch.issueComments[0].body?.length).toBeGreaterThan(1000);
+  });
 });
 
 describe("4. Subprocess Safety & Dual-Runtime CLI Smoke Tests in $TMPDIR", () => {
@@ -1801,7 +2463,7 @@ describe("4. Subprocess Safety & Dual-Runtime CLI Smoke Tests in $TMPDIR", () =>
                 {
                   id: "IC_STUB",
                   databaseId: 500,
-                  author: { __typename: "User", login: "qodo-code-review" },
+                  author: { __typename: "Bot", login: "qodo-code-review" },
                   authorAssociation: "NONE",
                   body: extraCommentBody,
                   createdAt: "2026-01-01T00:02:00Z",
@@ -1876,7 +2538,7 @@ if (args[0] === "pr" && args[1] === "view") {
     expect(res.exitCode).toBe(0);
     expect(res.stdout.length).toBe(1_500_000);
 
-    // Also test > 1MB GraphQL JSON through stub gh + node CLI
+    // Also test > 1MB GraphQL JSON through stub gh + node CLI (--once default excerpt & --full-bodies)
     const binDir = setupStubBinaries(dir, {
       ghScriptBody: makeStandardStubGh(bigText, 88),
     });
@@ -1889,7 +2551,18 @@ if (args[0] === "pr" && args[1] === "view") {
     expect(nodeRes.exitCode).toBe(0);
     const parsed = JSON.parse(nodeRes.stdout) as PrSnapshot;
     expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.issueComments[0].body.length).toBe(1_500_000);
+    expect(parsed.issueComments[0].bodyLength).toBe(1_500_000);
+    expect(parsed.issueComments[0].body).toBeUndefined();
+
+    const fullRes = await execCliProcess(
+      "node",
+      [WATCH_PR_SCRIPT, "--once", "--full-bodies"],
+      { PATH: `${binDir}:${process.env.PATH ?? ""}` },
+      dir,
+    );
+    expect(fullRes.exitCode).toBe(0);
+    const fullParsed = JSON.parse(fullRes.stdout) as PrSnapshot;
+    expect(fullParsed.issueComments[0].body?.length).toBe(1_500_000);
   });
 
   it("enforces subprocess timeout on a hung gh process", async () => {
@@ -1921,52 +2594,61 @@ if (args[0] === "pr" && args[1] === "view") {
     });
   });
 
-  it("executes watch-pr.ts directly under BOTH node and bun (--help, --once, --watch) against stub gh in $TMPDIR", async () => {
-    const dir = createTempDir();
-    const binDir = setupStubBinaries(dir, {
-      ghScriptBody: makeStandardStubGh("Stub finding", 91),
-    });
-    const env = { PATH: `${binDir}:${process.env.PATH ?? ""}` };
+  for (const runtime of ["node", "bun"] as const) {
+    it(
+      `executes watch-pr.mts directly under ${runtime} (--help, --once, --watch) even under type=commonjs package.json`,
+      async () => {
+        const dir = createTempDir();
+        writeFileSync(
+          path.join(dir, "package.json"),
+          JSON.stringify({ name: "cjs-consumer", private: true, type: "commonjs" }),
+          "utf8",
+        );
+        const binDir = setupStubBinaries(dir, {
+          ghScriptBody: makeStandardStubGh("Stub finding", 91),
+        });
+        const env = { PATH: `${binDir}:${process.env.PATH ?? ""}` };
 
-    for (const runtime of ["node", "bun"]) {
-      // 1. --help
-      const helpRes = await execCliProcess(runtime, [WATCH_PR_SCRIPT, "--help"], env, dir);
-      expect(helpRes.exitCode).toBe(0);
-      expect(helpRes.stdout).toContain("Usage:");
-      expect(helpRes.stderr).toBe("");
+        // 1. --help
+        const helpRes = await execCliProcess(runtime, [WATCH_PR_SCRIPT, "--help"], env, dir);
+        expect(helpRes.exitCode).toBe(0);
+        expect(helpRes.stdout).toContain("Usage:");
+        expect(helpRes.stderr).toBe("");
 
-      // 2. --once
-      const onceRes = await execCliProcess(runtime, [WATCH_PR_SCRIPT, "--once"], env, dir);
-      expect(onceRes.exitCode).toBe(0);
-      expect(onceRes.stderr).toBe("");
-      const snapshot = JSON.parse(onceRes.stdout) as PrSnapshot;
-      expect(snapshot.schemaVersion).toBe(1);
-      expect(snapshot.pr.owner).toBe("stub-org");
-      expect(snapshot.pr.repo).toBe("stub-repo");
-      expect(snapshot.pr.number).toBe(91);
-      expect(snapshot.gate.verdict).toBe("READY");
-      expect(snapshot.issueComments[0].isBot).toBe(true);
+        // 2. --once
+        const onceRes = await execCliProcess(runtime, [WATCH_PR_SCRIPT, "--once"], env, dir);
+        expect(onceRes.exitCode).toBe(0);
+        expect(onceRes.stderr).toBe("");
+        const snapshot = JSON.parse(onceRes.stdout) as PrSnapshot;
+        expect(snapshot.schemaVersion).toBe(1);
+        expect(snapshot.pr.owner).toBe("stub-org");
+        expect(snapshot.pr.repo).toBe("stub-repo");
+        expect(snapshot.pr.number).toBe(91);
+        expect(snapshot.gate.verdict).toBe("READY");
+        expect(snapshot.issueComments[0].isBot).toBe(true);
 
-      // 3. --watch --settle 0 (NDJSON)
-      const watchRes = await execCliProcess(
-        runtime,
-        [WATCH_PR_SCRIPT, "--watch", "--settle", "0"],
-        env,
-        dir,
-      );
-      expect(watchRes.exitCode).toBe(0);
-      expect(watchRes.stderr).toBe("");
-      const lines = watchRes.stdout.trim().split("\n");
-      expect(lines).toHaveLength(1);
-      const event = JSON.parse(lines[0]) as WatchEvent;
-      expect(event.schemaVersion).toBe(1);
-      expect(event.mode).toBe("watch");
-      expect(event.kind).toBe("READY");
-      expect(event.terminal).toBe(true);
-      if (event.kind === "READY") {
-        expect(event.exitCode).toBe(0);
-        expect(event.snapshot.pr.number).toBe(91);
-      }
-    }
-  });
+        // 3. --watch --settle 0 (NDJSON)
+        const watchRes = await execCliProcess(
+          runtime,
+          [WATCH_PR_SCRIPT, "--watch", "--settle", "0"],
+          env,
+          dir,
+        );
+        expect(watchRes.exitCode).toBe(0);
+        expect(watchRes.stderr).toBe("");
+        const lines = watchRes.stdout.trim().split("\n");
+        expect(lines).toHaveLength(1);
+        const event = JSON.parse(lines[0]) as WatchEvent;
+        expect(event.schemaVersion).toBe(1);
+        expect(event.mode).toBe("watch");
+        expect(event.kind).toBe("READY");
+        expect(event.terminal).toBe(true);
+        if (event.kind === "READY") {
+          expect(event.exitCode).toBe(0);
+          expect(event.snapshot.pr.number).toBe(91);
+        }
+      },
+      30_000,
+    );
+  }
 });
