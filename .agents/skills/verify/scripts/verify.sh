@@ -180,78 +180,88 @@ verify_bundled_scripts() {
   local vrc=0
 
   if [[ -n "$source_skill_dir" && -d "$source_skill_dir/scripts" ]]; then
-    local src_file rel
-    while IFS= read -r src_file; do
-      [[ -z "$src_file" ]] && continue
-      rel="${src_file#"$source_skill_dir/"}"
-      if [[ -f "$installed_dir/$rel" ]]; then
-        if cmp -s "$src_file" "$installed_dir/$rel"; then
-          echo "OK: bundled script matches source: $rel"
+    local src_files="" src_file rel
+    if ! src_files="$(find "$source_skill_dir/scripts" -type f | sort)"; then
+      echo "ERROR: failed to enumerate source scripts under $source_skill_dir/scripts"
+      vrc=1
+    elif [[ -n "$src_files" ]]; then
+      while IFS= read -r src_file; do
+        [[ -z "$src_file" ]] && continue
+        rel="${src_file#"$source_skill_dir/"}"
+        if [[ -f "$installed_dir/$rel" ]]; then
+          if cmp -s "$src_file" "$installed_dir/$rel"; then
+            echo "OK: bundled script matches source: $rel"
+          else
+            echo "ERROR: bundled script content mismatch: $rel"
+            vrc=1
+          fi
+          if [[ -x "$src_file" && ! -x "$installed_dir/$rel" ]]; then
+            echo "ERROR: executable bit lost on installed script: $rel"
+            vrc=1
+          fi
         else
-          echo "ERROR: bundled script content mismatch: $rel"
+          echo "ERROR: missing bundled script in installed skill: $rel"
           vrc=1
         fi
-        if [[ -x "$src_file" && ! -x "$installed_dir/$rel" ]]; then
-          echo "ERROR: executable bit lost on installed script: $rel"
-          vrc=1
-        fi
-      else
-        echo "ERROR: missing bundled script in installed skill: $rel"
-        vrc=1
-      fi
-    done < <(find "$source_skill_dir/scripts" -type f | sort)
+      done <<< "$src_files"
+    fi
   fi
 
   if [[ -d "$installed_dir/scripts" ]]; then
-    local inst_file rel_inst smoke_out
+    local inst_files="" inst_file rel_inst smoke_out
     local js_ts_count=0
     local js_ts_exec_count=0
-    while IFS= read -r inst_file; do
-      [[ -z "$inst_file" ]] && continue
-      rel_inst="${inst_file#"$installed_dir/"}"
-      case "$inst_file" in
-        *.d.ts)
-          ;;
-        *.ts|*.mts|*.mjs|*.js)
-          js_ts_count=$((js_ts_count + 1))
-          if [[ ! -x "$inst_file" ]]; then
-            continue
-          fi
-          js_ts_exec_count=$((js_ts_exec_count + 1))
-          if smoke_out="$(cd "$work_dir" && bun "$inst_file" --help 2>&1)"; then
-            echo "OK: bun $rel_inst --help succeeded"
-          else
-            echo "ERROR: bun $rel_inst --help failed"
-            [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
-            vrc=1
-          fi
-          if command -v node >/dev/null 2>&1; then
-            if smoke_out="$(cd "$work_dir" && node "$inst_file" --help 2>&1)"; then
-              echo "OK: node $rel_inst --help succeeded"
+    if ! inst_files="$(find "$installed_dir/scripts" -type f | sort)"; then
+      echo "ERROR: failed to enumerate installed scripts under $installed_dir/scripts"
+      vrc=1
+    elif [[ -n "$inst_files" ]]; then
+      while IFS= read -r inst_file; do
+        [[ -z "$inst_file" ]] && continue
+        rel_inst="${inst_file#"$installed_dir/"}"
+        case "$inst_file" in
+          *.d.ts)
+            ;;
+          *.ts|*.mts|*.mjs|*.js)
+            js_ts_count=$((js_ts_count + 1))
+            if [[ ! -x "$inst_file" ]]; then
+              continue
+            fi
+            js_ts_exec_count=$((js_ts_exec_count + 1))
+            if smoke_out="$(cd "$work_dir" && bun "$inst_file" --help 2>&1)"; then
+              echo "OK: bun $rel_inst --help succeeded"
             else
-              echo "ERROR: node $rel_inst --help failed"
+              echo "ERROR: bun $rel_inst --help failed"
               [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
               vrc=1
             fi
-          else
-            echo "ERROR: node is required to verify bundled JS/TS entrypoint: $rel_inst"
-            vrc=1
-          fi
-          ;;
-        *.sh)
-          if [[ ! -x "$inst_file" ]]; then
-            echo "ERROR: shell script missing +x: $rel_inst"
-            vrc=1
-          elif smoke_out="$(bash -n "$inst_file" 2>&1)"; then
-            echo "OK: bash -n $rel_inst succeeded (+x)"
-          else
-            echo "ERROR: bash -n $rel_inst failed"
-            [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
-            vrc=1
-          fi
-          ;;
-      esac
-    done < <(find "$installed_dir/scripts" -type f | sort)
+            if command -v node >/dev/null 2>&1; then
+              if smoke_out="$(cd "$work_dir" && node "$inst_file" --help 2>&1)"; then
+                echo "OK: node $rel_inst --help succeeded"
+              else
+                echo "ERROR: node $rel_inst --help failed"
+                [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
+                vrc=1
+              fi
+            else
+              echo "ERROR: node is required to verify bundled JS/TS entrypoint: $rel_inst"
+              vrc=1
+            fi
+            ;;
+          *.sh)
+            if [[ ! -x "$inst_file" ]]; then
+              echo "ERROR: shell script missing +x: $rel_inst"
+              vrc=1
+            elif smoke_out="$(bash -n "$inst_file" 2>&1)"; then
+              echo "OK: bash -n $rel_inst succeeded (+x)"
+            else
+              echo "ERROR: bash -n $rel_inst failed"
+              [[ -n "$smoke_out" ]] && printf '%s\n' "$smoke_out"
+              vrc=1
+            fi
+            ;;
+        esac
+      done <<< "$inst_files"
+    fi
     if [[ $js_ts_count -gt 0 && $js_ts_exec_count -eq 0 ]]; then
       echo "ERROR: scripts/ contains JS/TS file(s) but no executable (+x) JS/TS entrypoint was verified"
       vrc=1
