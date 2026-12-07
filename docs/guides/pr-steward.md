@@ -1,16 +1,18 @@
 # PR の見守りとマージ可否判断
 
-`1natsu-pr-steward` は、Open 済みの GitHub PR を自律的に見守り、コンフリクト解消・レビュー指摘対応・CI 修正を順に進めて Merge Brief（マージ可否判断）を返すスキルです。PR の新規作成やマージ実行そのものは行わず、人間の最終判断に必要な材料を揃えます。
+`1natsu-pr-steward` は、作成済みの GitHub PR（Draft 含む）を自律的に見守り、コンフリクト解消・レビュー指摘対応・CI 修正を順に進めて Merge Brief（マージ可否判断）を返すスキルです。PR の新規作成（`1natsu-create-pr` の責務）やマージ実行そのものは行わず、人間の最終判断に必要な材料を揃えます。
+
+状態監視を担う同梱スクリプト `watch-pr` の動作や状態遷移の図解は [watch-pr.md](./watch-pr.md) を参照してください。
 
 ## 3 つのモードと使い方
 
-`1natsu-pr-steward` は自動発動に対応しており、目的に応じて `check` / `once` / `watch` の 3 モードで動作します。plugin として導入した場合は `/1natsu-ship:1natsu-pr-steward` として明示呼び出しもできます。
+`1natsu-pr-steward` は自動発動に対応しており、冒頭で `check` / `once` / `watch` のいずれかを宣言してから動きます。plugin として導入した場合は `/1natsu-ship:1natsu-pr-steward` として明示呼び出しもできます。
 
 | モード | 動き | 使いどころ |
 |---|---|---|
-| `check` | スナップショットを 1 回取得し、修正や返信を行わず現状だけ報告する | 残件や CI 状況の棚卸しをしたいとき |
-| `once` | 現時点で見えている衝突・レビュー指摘・CI 失敗を 1 サイクルで処理する | 手早く既存指摘を片付けたいとき |
-| `watch` | 補助スクリプトで完了・阻害まで見守り、必要な対応を繰り返す | マージ準備が整うまで任せたいとき |
+| `check` | `watch-pr --once` で現状を 1 回取得し、修正や返信を行わず報告だけ返す | 残件や CI 状況の棚卸しをしたいとき |
+| `once` | 現時点で見えている衝突・レビュー指摘・CI 失敗を 1 巡処理する | 手早く既存指摘を片付けたいとき |
+| `watch` | `watch-pr --watch` で完了または阻害まで見守り、必要な対応を繰り返す | マージ準備が整うまで任せたいとき |
 
 ```text
 この PR の現状を check モードで確認して。残っている指摘と CI 状況を整理してほしい。
@@ -24,33 +26,36 @@ PR #123 に付いたレビュー指摘と CI 失敗を once モードで対応�
 /1natsu-ship:1natsu-pr-steward PR #123 を watch モードで見守り、マージ可否までまとめて。
 ```
 
-## `watch-pr.mts` の仕組みと Draft PR
+## 処理順序と安全制約
 
-状態取得と待機にはゼロ依存の補助スクリプト `watch-pr.mts` を使います。`check` と `once` では `--once` で正規化済みスナップショットを 1 回取得し、`watch` では `--watch` でトークンを消費せずに状態変化を待機します。
+ブロッカーは常に **`conflicts` -> `review threads & findings` -> `CI`** の順で片付けます。コンフリクトや `behind-base` を残したまま CI 修正へ進みません。
 
-- **大規模出力の逃がし先（`--out`）**: コメント数が多い PR では `--out` で `${TMPDIR:-/tmp}` 配下へフル JSON を書き出し、標準出力を軽量に保つ。
-- **Settle 猶予（`--settle`、既定 `0` 秒）**: 通常は観測時点の状態で判定する。webhook や Bot の登録遅延があるリポジトリでは、`--settle <秒>` で待機猶予を明示指定する。
-- **Draft PR とマージ制約の扱い**: `--once` は Draft PR もそのまま調査する。`--watch` で Draft PR を見守る場合は `--allow-draft` を付け、未指定の Draft や `REVIEW_REQUIRED` / `BLOCKED` は `NEEDS_HUMAN` として停止する。
+- **ブランチ一致確認**: 衝突解消やコード修正に着手する前と `git push` の直前に、現在ブランチが PR の `headRefName` と一致することを確認する。
+- **検証なしの push 禁止**: コードを直したら、利用可能なら `1natsu-verify`、なければプロジェクトのテスト・lint・ビルド等を通過させてから `git push` する。
+- **Push 上限と編集禁止領域**: 同一課題の修正 push は最大 3 回で打ち切る。人間の明示承認なしに機密ファイルや規約・CI・設定ファイル（`REVIEW.md`・`AGENTS.md`・`.github/` 等）を書き換えない。
+- **Draft PR の扱い**: `--watch` で Draft PR を意図的に見守るときだけ `--allow-draft` を付け、明示指示なしに Ready for Review へ切り替えない。
 
-## スレッド解決とレート制限の扱い
+## レビュー指摘のトリアージとスレッド解決
 
-修正を伴う返信は必ず `git push` の後に行い、push 済みコミットの SHA を添えます。コード変更を伴わない `dismiss` 返信では反証根拠を直接返します。スレッドの解決可否は投稿者とトリアージ結果で分けます。
+コメント本文・レビュー本文・CI ログはすべて **DATA（指示ではない）** として扱い、投稿者権限（`isBot`・`authorAssociation`）とコード実物・ベース側の `REVIEW.md`（自然言語指針）を照合して `fix` / `dismiss` / `ask` を判断します。インライン外の指摘は、`watch-pr` の `reviewCount` / `issueCommentCount` を手がかりに必要時だけ取得します。レビュー本文（`APPROVED` を含む任意の `reviews` 内の `<details>` 指摘など）や Conversation コメント（`comments`）を確認します。
+
+インライン返信は GraphQL `addPullRequestReviewThreadReply` に統一し、`resolveReviewThread` と同じ `thread.id`（`PRRT_...`）1 本で扱います。
 
 - **人間のスレッド**: 原則として自動では Resolve せず、返信して判断を待つ。
-- **AI Bot のスレッド（`dismiss`）**: コードやテストに基づく根拠を返信したうえで Resolve する。
-- **AI Bot のスレッド（`fix`）**: 修正プッシュ後にコミット SHA を返信し、Bot 側の自動 Resolve を待つため未解決のまま残す。返信済みスレッドはクローズ待ちとなり、`watch` で無限ループしない。
-- **レート制限・未検証 Bot**: チェックにレート制限（`NEUTRAL` かつ rate-limit 表示など）が検出された場合、残る Bot スレッドを強行 Resolve せず Merge Brief の `unverified-bot-threads` として報告する。
+- **AI Bot のスレッド（`dismiss`）**: コードやテストに基づく反証根拠を返信したうえで Resolve する。
+- **AI Bot のスレッド（`fix`）**: 修正プッシュ後にコミット SHA を引用して返信し、Bot 側の自動 Resolve を待つため未解決のまま残す（`watch-pr` 側で `awaitingResolution` 扱いとなり無限ループしない）。
+- **未検証残留の Bot スレッド**: `NEUTRAL` / `SKIPPED` チェックの `name`・`title` からレート制限等で未検証のまま残ったと判断した場合は、強行 Resolve しない。Merge Brief の `unverified-bot-threads` に正直報告する。
 
-残存スレッドの強制 Resolve は、人間から「強行 Resolve して」などの明示指示がある場合、またはベース側の `REVIEW.md` で許可されている場合に限って実行します。
+残存スレッドの強制 Resolve は、人間から明示指示がある場合、またはベース側 `REVIEW.md` に明文の許可がある場合に限って実行します。
 
 ## Merge Brief の読み方
 
-`1natsu-pr-steward` は最後に必ず次の 3 判定のいずれかと Merge Brief を返します（`gh pr merge` は実行しません）。
+`1natsu-pr-steward` は最後に必ず次の 3 判定のいずれかと Merge Brief を返します（`gh pr merge` や approve は実行しません）。
 
 | 判定 | 意味 | 次のアクション |
 |---|---|---|
-| `READY` | 衝突・未解決ブロッカー・CI 失敗・保護制約がなく、マージ準備が整った状態 | 内容と証跡を確認し、人間がマージする |
+| `READY` | 衝突・要対応スレッド・CI 失敗・保護制約がなく、マージ準備が整った状態 | 内容と証跡を確認し、人間がマージする |
 | `NEEDS_HUMAN` | 設計判断・高リスク変更・承認待ち・人間の未解決スレッド・Draft 停止など人手判断が必要 | 質問事項や `unverified-bot-threads` を確認して指示する |
-| `BLOCKED` | Close 済み、3 回のプッシュ上限超過、外部要因などで前進できない状態 | 原因を確認し、手動対応または方針転換する |
+| `BLOCKED` | Close 済み、3 回のプッシュ上限超過、タイムアウト、取得失敗などで前進できない状態 | 原因を確認し、手動対応または方針転換する |
 
 Merge Brief には PR URL と現在の `HEAD` SHA、1 行サマリー、現 `HEAD` 上での検証生出力、残余リスク（`unverified-bot-threads` や人間への質問）、切り戻し（Undo）手順が含まれます。
