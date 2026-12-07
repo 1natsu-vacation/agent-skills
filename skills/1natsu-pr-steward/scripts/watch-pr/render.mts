@@ -3,6 +3,11 @@ import { prUrl } from "./types.mts";
 
 export const renderJson = (verdict: T.WatcherVerdict): string => `${JSON.stringify(verdict)}\n`;
 
+const sanitizeTerminal = (value: string): string =>
+  value
+    .replace(/\r?\n/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, (ch) => `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
+
 function ciCell(s: T.PrSnapshot): string {
   if (s.kind !== "open") return "\u2014";
   switch (s.ci.kind) {
@@ -36,8 +41,17 @@ function mergeCell(s: T.PrSnapshot): string {
 
 function threadLine(t: T.ReviewThread): string {
   const c = t.firstComment;
-  const snippet = (c?.body ?? "").replace(/\r?\n/g, " ").trim().slice(0, 140);
-  return [t.id, t.path ?? "None", t.line ?? "None", c?.authorLogin ?? "None", `isBot=${t.isBot}`, `outdated=${t.isOutdated}`, `comments=${t.commentCount}`, snippet].join(" ");
+  const snippet = sanitizeTerminal(c?.body ?? "").trim().slice(0, 140);
+  return [
+    sanitizeTerminal(t.id),
+    sanitizeTerminal(t.path ?? "None"),
+    t.line ?? "None",
+    sanitizeTerminal(c?.authorLogin ?? "None"),
+    `isBot=${t.isBot}`,
+    `outdated=${t.isOutdated}`,
+    `comments=${t.commentCount}`,
+    snippet,
+  ].join(" ");
 }
 
 function renderWaitingReason(reason: T.WaitingReason): string {
@@ -54,12 +68,12 @@ function renderBlocker(blocker: Extract<T.TerminalVerdict, { readonly kind: "BLO
     case "merge-conflicts":
       return ["BLOCKER: merge-conflicts", `pr=#${blocker.pr.number}`, `mergeable=${blocker.facts.mergeable}`, `mergeStateStatus=${blocker.facts.mergeStateStatus}`].join("\n");
     case "behind-base":
-      return ["BLOCKER: behind-base", `pr=#${blocker.pr.number}`, `baseRefName=${blocker.facts.baseRefName}`, `mergeStateStatus=${blocker.facts.mergeStateStatus}`].join("\n");
+      return ["BLOCKER: behind-base", `pr=#${blocker.pr.number}`, `baseRefName=${sanitizeTerminal(blocker.facts.baseRefName)}`, `mergeStateStatus=${blocker.facts.mergeStateStatus}`].join("\n");
     case "review-threads":
       return ["BLOCKER: review-threads", `pr=#${blocker.pr.number}`, `actionable=${blocker.threads.length}`, `awaitingResolution=${blocker.awaitingResolutionCount}`, ...blocker.threads.map(threadLine)].join("\n");
     case "failing-checks": {
       const failed = blocker.ci.kind === "ci-failing" ? blocker.ci.failed : [];
-      const details = failed.map((c) => [c.name, c.reportedState, c.title ?? "", c.link].filter(Boolean).join(" "));
+      const details = failed.map((c) => [sanitizeTerminal(c.name), sanitizeTerminal(c.reportedState), sanitizeTerminal(c.title ?? ""), sanitizeTerminal(c.link)].filter(Boolean).join(" "));
       if (blocker.ci.kind === "ci-github-rejected") {
         details.push(`mergeStateStatus=${blocker.ci.github.mergeStateStatus}`, `headRollupState=${blocker.ci.github.headRollupState}`);
       }
@@ -68,7 +82,7 @@ function renderBlocker(blocker: Extract<T.TerminalVerdict, { readonly kind: "BLO
     case "merge-gate":
       return [`BLOCKER: ${blocker.reason}`, `pr=#${blocker.pr.number}`, `mergeStateStatus=${blocker.facts.mergeStateStatus}`, `reviewDecision=${blocker.facts.reviewDecision ?? "null"}`, `isDraft=${blocker.facts.isDraft}`].join("\n");
     case "status-query":
-      return ["BLOCKER: status-query", `failures=${blocker.failures}`, `retryable=${blocker.failure.retryable}`, `detail=${blocker.failure.detail}`].join("\n");
+      return ["BLOCKER: status-query", `failures=${blocker.failures}`, `retryable=${blocker.failure.retryable}`, `detail=${sanitizeTerminal(blocker.failure.detail)}`].join("\n");
     default: { const exhaustive: never = blocker; return exhaustive; }
   }
 }
@@ -84,7 +98,7 @@ export function renderPretty(verdict: T.WatcherVerdict): string {
       ];
       if (snapshot.kind === "open") {
         lines.push(
-          `headRefName=${snapshot.facts.headRefName} baseRefName=${snapshot.facts.baseRefName} headRefOid=${snapshot.facts.headRefOid ?? "null"}`,
+          `headRefName=${sanitizeTerminal(snapshot.facts.headRefName)} baseRefName=${sanitizeTerminal(snapshot.facts.baseRefName)} headRefOid=${snapshot.facts.headRefOid ?? "null"}`,
           `reviews=${snapshot.reviewCount} issueComments=${snapshot.issueCommentCount}`
         );
       }
@@ -93,7 +107,7 @@ export function renderPretty(verdict: T.WatcherVerdict): string {
     case "WAITING":
       return `WAITING: pr=#${verdict.pr.number}; ${renderWaitingReason(verdict.reason)}\n`;
     case "RETRY":
-      return `RETRY: failure #${verdict.consecutiveFailures}; retrying in ${verdict.retryInSeconds}s\ndetail=${verdict.failure.detail}\n`;
+      return `RETRY: failure #${verdict.consecutiveFailures}; retrying in ${verdict.retryInSeconds}s\ndetail=${sanitizeTerminal(verdict.failure.detail)}\n`;
     case "BLOCKER":
       return `${renderBlocker(verdict.blocker)}\n`;
     case "READY": {
@@ -111,7 +125,7 @@ export function renderPretty(verdict: T.WatcherVerdict): string {
       return `MERGED: pr=#${verdict.pr.context.number} mergedAt=${verdict.pr.mergedAt ?? "null"}\n`;
     case "TIMEOUT":
       return verdict.reason.kind === "status-unavailable"
-        ? `TIMEOUT: GitHub status remained unavailable (${verdict.reason.failure.detail})\n`
+        ? `TIMEOUT: GitHub status remained unavailable (${sanitizeTerminal(verdict.reason.failure.detail)})\n`
         : `TIMEOUT: ${renderWaitingReason(verdict.reason)}\n`;
     default: { const exhaustive: never = verdict; return exhaustive; }
   }

@@ -12,6 +12,7 @@ import {
   resolveCheckRollup,
   resolveReviewThreads,
   runCommand,
+  runJson,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/github.mts";
 import { defaultContext, fakeReader, passingCheck, rawThread } from "./fakes.test-helper.ts";
 
@@ -306,6 +307,26 @@ describe("error classification and subprocess execution", () => {
       if (!(error instanceof WatcherQueryError)) throw error;
       expect(error.failure.kind).toBe("command-spawn");
       expect(error.failure.retryable).toBe(false);
+    }
+  });
+
+  it("extracts structured GraphQL errors from stdout even when process exits non-zero", async () => {
+    for (const [errType, expectedRetryable] of [
+      ["FORBIDDEN", false],
+      ["RATE_LIMITED", true],
+    ] as const) {
+      try {
+        await runJson([
+          process.execPath,
+          "-e",
+          `process.stdout.write(JSON.stringify({errors:[{type:${JSON.stringify(errType)},message:"gql failure"}]}));process.exit(1);`,
+        ]);
+        throw new Error("expected WatcherQueryError");
+      } catch (error) {
+        expect(error).toBeInstanceOf(WatcherQueryError);
+        if (!(error instanceof WatcherQueryError)) throw error;
+        expect(error.failure).toMatchObject({ kind: "graphql-error", retryable: expectedRetryable });
+      }
     }
   });
 });

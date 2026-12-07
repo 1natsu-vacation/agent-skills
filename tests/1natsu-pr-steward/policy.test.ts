@@ -17,6 +17,7 @@ import type {
   RollupState,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import {
+  defaultContext,
   failedCheck,
   fakeClock,
   fakeReader,
@@ -397,5 +398,41 @@ describe("runOnce, runWatch, retries, and deadline", () => {
       expect(emitted.map((e) => e.kind)).toEqual(["WAITING"]);
       expect(verdict).toMatchObject({ kind: expectedKind, exitCode: expectedExit });
     }
+  });
+
+  it("pins PrContext immediately after initial pullRequest succeeds even if thread fetch fails", async () => {
+    const seenTargets: unknown[] = [];
+    const base = fakeReader();
+    let threadCalls = 0;
+    const reader: GitHubReader = {
+      async pullRequest(t, opts) {
+        seenTargets.push(t);
+        return base.pullRequest(t, opts);
+      },
+      async reviewThreadPage(ctx, after, opts) {
+        threadCalls += 1;
+        if (threadCalls === 1) {
+          throw new WatcherQueryError({ kind: "command-exit", retryable: true, code: 1, detail: "HTTP 502" });
+        }
+        return base.reviewThreadPage(ctx, after, opts);
+      },
+      async checkRollupPage(ctx, oid, after, opts) {
+        return base.checkRollupPage(ctx, oid, after, opts);
+      },
+    };
+    const { clock } = fakeClock();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runWatch({
+      reader,
+      clock,
+      emit: (e) => emitted.push(e),
+      target: { kind: "query", pr: null, repo: null },
+      options: { ...defaultPolling, interval: 5 },
+    });
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+    expect(emitted.map((e) => e.kind)).toEqual(["RETRY"]);
+    expect(seenTargets).toHaveLength(2);
+    expect(seenTargets[0]).toEqual({ kind: "query", pr: null, repo: null });
+    expect(seenTargets[1]).toMatchObject({ kind: "context", context: defaultContext(42) });
   });
 });

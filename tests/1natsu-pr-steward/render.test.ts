@@ -199,4 +199,46 @@ describe("renderJson & renderPretty", () => {
       })
     ).toContain("MERGED: pr=#76");
   });
+
+  it("escapes terminal control characters in pretty output while keeping JSON lossless", async () => {
+    const snap = await readSnapshot({
+      reader: fakeReader({
+        rawThreads: [
+          rawThread({
+            firstComment: {
+              authorLogin: "reviewer",
+              authorAssociation: "MEMBER",
+              isBot: false,
+              body: "line1\x1b[31mRED\r\nline2\u0007",
+              createdAt: "2026-12-08T00:00:00Z",
+            },
+          }),
+        ],
+      }),
+      target: { kind: "query", pr: null, repo: null },
+    });
+    const dec = classifyPr(snap);
+    if (dec.kind !== "blocker" || dec.blocker.kind !== "review-threads") throw new Error("expected review-threads");
+    const pretty = renderPretty({
+      ...env,
+      mode: "watch",
+      kind: "BLOCKER",
+      terminal: true,
+      exitCode: 3,
+      blocker: dec.blocker,
+    });
+    expect(pretty).not.toContain("\x1b");
+    expect(pretty).not.toContain("\u0007");
+    expect(pretty).toContain("line1\\x1b[31mRED line2\\x07");
+
+    const jsonOut = renderJson({
+      ...env,
+      mode: "watch",
+      kind: "BLOCKER",
+      terminal: true,
+      exitCode: 3,
+      blocker: dec.blocker,
+    });
+    expect(JSON.parse(jsonOut).blocker.threads[0].firstComment.body).toBe("line1\x1b[31mRED\r\nline2\u0007");
+  });
 });

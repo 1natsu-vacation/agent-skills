@@ -73,9 +73,11 @@ export async function readSnapshot(args: {
   readonly timeoutMs?: number;
   readonly clock?: WatchClock;
   readonly deadlineMs?: number | null;
+  readonly onContext?: (context: T.PrContext) => void;
 }): Promise<T.PrSnapshot> {
   const getOptions = readOptionsProvider(args);
   const facts = await args.reader.pullRequest(args.target, getOptions());
+  args.onContext?.(facts.context);
   if (facts.state === "MERGED" || facts.mergedAt !== null) return { kind: "merged", context: facts.context, facts };
   if (facts.state === "CLOSED") return { kind: "closed", context: facts.context, facts };
   if (facts.headRefOid === null) {
@@ -276,8 +278,13 @@ export async function runWatch(args: {
   while (true) {
     let snapshot: T.PrSnapshot;
     try {
-      snapshot = await readSnapshot({ reader: args.reader, target: currentTarget, clock: args.clock, deadlineMs });
-      currentTarget = { kind: "context", context: snapshot.context };
+      snapshot = await readSnapshot({
+        reader: args.reader,
+        target: currentTarget,
+        clock: args.clock,
+        deadlineMs,
+        onContext: (context) => { currentTarget = { kind: "context", context }; },
+      });
       failures = 0;
     } catch (error) {
       if (!(error instanceof WatcherQueryError)) throw error;

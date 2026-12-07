@@ -118,9 +118,18 @@ function parseJson(text: string, label: string): unknown {
   }
 }
 
-async function runJson(argv: readonly [string, ...string[]], timeoutMs?: number): Promise<unknown> {
+export async function runJson(argv: readonly [string, ...string[]], timeoutMs?: number): Promise<unknown> {
   const result = await runCommand(argv, timeoutMs);
   if (result.code !== 0) {
+    if (result.stdout.trimStart().startsWith("{")) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(result.stdout);
+      } catch {
+        parsed = undefined;
+      }
+      if (parsed !== undefined) checkGraphQlErrors(parsed);
+    }
     throw new WatcherQueryError({
       kind: "command-exit",
       retryable: !isPermanentGhError(result.stderr),

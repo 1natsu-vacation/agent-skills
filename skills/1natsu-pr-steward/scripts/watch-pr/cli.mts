@@ -6,6 +6,7 @@ import type * as T from "./types.mts";
 import { parsePrNumber } from "./types.mts";
 
 export const MAX_TIMEOUT_MS = 2_147_483_647;
+export const MAX_DURATION_SECONDS = Math.floor(Number.MAX_SAFE_INTEGER / 1_000);
 
 export const USAGE_TEXT = `Usage: watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
                     [--interval <seconds>] [--timeout <seconds>]
@@ -43,10 +44,14 @@ export class CliUsageError extends Error {
   }
 }
 
-function parseFiniteNumber(value: string, flag: string, min: number, exclusive: boolean): number {
+function parseFiniteNumber(value: string, flag: string, min: number, exclusive: boolean, max = Number.POSITIVE_INFINITY): number {
   const parsed = value.trim() === "" ? Number.NaN : Number(value);
-  if (!Number.isFinite(parsed) || (exclusive ? parsed <= min : parsed < min)) {
-    throw new CliUsageError(`${flag} must be ${exclusive ? "greater than zero" : "zero or greater"}`);
+  if (!Number.isFinite(parsed) || (exclusive ? parsed <= min : parsed < min) || parsed > max) {
+    throw new CliUsageError(
+      parsed > max
+        ? `${flag} must not exceed ${max} seconds`
+        : `${flag} must be ${exclusive ? "greater than zero" : "zero or greater"}`
+    );
   }
   return parsed;
 }
@@ -110,8 +115,8 @@ export function parseCliArgs(argv: readonly string[]): ParseResult {
       repo,
       pretty: v.pretty === true,
       polling: {
-        interval: typeof v.interval === "string" ? parseFiniteNumber(v.interval, "--interval", 0, true) : 60,
-        timeout: typeof v.timeout === "string" ? parseFiniteNumber(v.timeout, "--timeout", 0, false) : 0,
+        interval: typeof v.interval === "string" ? parseFiniteNumber(v.interval, "--interval", 0, true, MAX_DURATION_SECONDS) : 60,
+        timeout: typeof v.timeout === "string" ? parseFiniteNumber(v.timeout, "--timeout", 0, false, MAX_DURATION_SECONDS) : 0,
         maxQueryErrors: typeof v["max-query-errors"] === "string" ? parsePositiveInt(v["max-query-errors"], "--max-query-errors") : 5,
         allowDraft: v["allow-draft"] === true,
       },
