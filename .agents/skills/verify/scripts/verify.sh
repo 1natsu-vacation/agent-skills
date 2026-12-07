@@ -178,14 +178,16 @@ inspect_skills_placement() {
   local step="$2"
   local work_dir="$3"
   local skill="$4"
+  local source_skill_dir="${5:-}"
+  local installed_dir="$work_dir/.agents/skills/$skill"
   local inspect_log="$EVIDENCE_DIR/${subcmd}__${step}.log"
   local rc=0
 
   {
     echo "work_dir=$work_dir"
     echo "skill=$skill"
-    find "$work_dir" -maxdepth 4 | sort
-    if [[ -f "$work_dir/.agents/skills/$skill/SKILL.md" ]]; then
+    find "$work_dir" -maxdepth 5 | sort
+    if [[ -f "$installed_dir/SKILL.md" ]]; then
       echo "OK: canonical SKILL.md present at .agents/skills/$skill/SKILL.md"
     else
       echo "ERROR: missing .agents/skills/$skill/SKILL.md"
@@ -196,6 +198,76 @@ inspect_skills_placement() {
     else
       echo "ERROR: missing or broken symlink .claude/skills/$skill"
       rc=1
+    fi
+
+    local forbidden_files=""
+    if [[ -d "$installed_dir" ]]; then
+      forbidden_files="$(find "$installed_dir" \( \
+        -name 'node_modules' -o \
+        -name 'tsconfig.json' -o \
+        -name '*.test.*' -o \
+        -name '*.spec.*' \
+      \) 2>/dev/null | sort || true)"
+    fi
+    if [[ -n "$forbidden_files" ]]; then
+      echo "ERROR: forbidden dev/test artifact(s) found in installed skill:"
+      echo "$forbidden_files"
+      rc=1
+    else
+      echo "OK: no forbidden dev/test artifacts in installed skill"
+    fi
+
+    if [[ -n "$source_skill_dir" && -d "$source_skill_dir/scripts" ]]; then
+      local src_file rel
+      while IFS= read -r src_file; do
+        [[ -z "$src_file" ]] && continue
+        rel="${src_file#"$source_skill_dir/"}"
+        if [[ -f "$installed_dir/$rel" ]]; then
+          echo "OK: bundled script present at .agents/skills/$skill/$rel"
+          if [[ -x "$src_file" && ! -x "$installed_dir/$rel" ]]; then
+            echo "ERROR: executable bit lost on installed script: $rel"
+            rc=1
+          fi
+        else
+          echo "ERROR: missing bundled script in installed skill: $rel"
+          rc=1
+        fi
+      done < <(find "$source_skill_dir/scripts" -type f | sort)
+    fi
+
+    if [[ -d "$installed_dir/scripts" ]]; then
+      local inst_file
+      while IFS= read -r inst_file; do
+        [[ -z "$inst_file" ]] && continue
+        case "$inst_file" in
+          *.d.ts)
+            ;;
+          *.ts|*.mjs|*.js)
+            if (cd "$work_dir" && bun "$inst_file" --help >/dev/null 2>&1); then
+              echo "OK: bun ${inst_file#"$installed_dir/"} --help succeeded"
+            else
+              echo "ERROR: bun ${inst_file#"$installed_dir/"} --help failed"
+              rc=1
+            fi
+            if command -v node >/dev/null 2>&1; then
+              if (cd "$work_dir" && node "$inst_file" --help >/dev/null 2>&1); then
+                echo "OK: node ${inst_file#"$installed_dir/"} --help succeeded"
+              else
+                echo "ERROR: node ${inst_file#"$installed_dir/"} --help failed"
+                rc=1
+              fi
+            fi
+            ;;
+          *.sh)
+            if [[ -x "$inst_file" ]] && bash -n "$inst_file"; then
+              echo "OK: bash -n ${inst_file#"$installed_dir/"} succeeded (+x)"
+            else
+              echo "ERROR: shell script invalid or missing +x: ${inst_file#"$installed_dir/"}"
+              rc=1
+            fi
+            ;;
+        esac
+      done < <(find "$installed_dir/scripts" -type f | sort)
     fi
   } > "$inspect_log" 2>&1
 
@@ -354,6 +426,9 @@ cmd_doctor() {
     if command -v bun >/dev/null 2>&1; then
       echo "INFO: bun $(bun --version 2>&1 || true)"
     fi
+    if command -v node >/dev/null 2>&1; then
+      echo "INFO: node $(node --version 2>&1 || true)"
+    fi
     if command -v claude >/dev/null 2>&1; then
       echo "INFO: claude $(claude --version 2>&1 || true)"
     fi
@@ -445,7 +520,7 @@ cmd_local_skills() {
     run_step "local-skills" "install-project" bunx skills add "$REPO_ROOT" -p -y -a claude-code antigravity --skill "$skill"
   )
 
-  inspect_skills_placement "local-skills" "inspect" "$work_dir" "$skill"
+  inspect_skills_placement "local-skills" "inspect" "$work_dir" "$skill" "$REPO_ROOT/skills/$skill"
 }
 
 cmd_local_claude() {
@@ -668,6 +743,20 @@ cmd_remote() {
       else
         echo "ERROR: apm did not install SKILL.md under .claude/skills/$skill"
         apm_rc=1
+      fi
+      if [[ -d "$apm_dir/.claude/skills/$skill" ]]; then
+        local apm_forbidden=""
+        apm_forbidden="$(find "$apm_dir/.claude/skills/$skill" \( \
+          -name 'node_modules' -o \
+          -name 'tsconfig.json' -o \
+          -name '*.test.*' -o \
+          -name '*.spec.*' \
+        \) 2>/dev/null | sort || true)"
+        if [[ -n "$apm_forbidden" ]]; then
+          echo "ERROR: forbidden dev/test artifact(s) found in apm-installed skill:"
+          echo "$apm_forbidden"
+          apm_rc=1
+        fi
       fi
     } > "$apm_inspect_log" 2>&1
 

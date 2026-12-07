@@ -929,3 +929,34 @@ describe("invocation policy", () => {
     expect(validateRepo(createTempRepo(files)).errors).toEqual([]);
   });
 });
+
+describe("Rule 8: distributed skill asset hygiene", () => {
+  it("allows normal helper scripts and dependency manifests inside a distributed skill directory", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/scripts/helper.ts": "#!/usr/bin/env node\nconsole.log('ok');\n",
+        "skills/1natsu-sample/scripts/package.json": '{"name":"helper","private":true}\n',
+        "skills/1natsu-sample/scripts/bun.lock": "{}\n",
+      }),
+    );
+    expect(validateRepo(root).errors).toEqual([]);
+  });
+
+  it("rejects test files, tsconfig.json, and node_modules inside distributed skill directories", () => {
+    const root = createTempRepo(
+      makeMinimalValidRepo({
+        "skills/1natsu-sample/tsconfig.json": "{}\n",
+        "skills/1natsu-sample/scripts/helper.test.ts": "export {};\n",
+        "skills/1natsu-sample/scripts/helper.spec.mjs": "export {};\n",
+        "skills/1natsu-sample/node_modules/pkg/index.js": "module.exports = {};\n",
+      }),
+    );
+    const errors = validateRepo(root).errors.filter((e) => e.rule === "skill-assets/forbidden-entry");
+    expect(errors.map((e) => e.file).sort()).toEqual([
+      "skills/1natsu-sample/node_modules",
+      "skills/1natsu-sample/scripts/helper.spec.mjs",
+      "skills/1natsu-sample/scripts/helper.test.ts",
+      "skills/1natsu-sample/tsconfig.json",
+    ]);
+  });
+});

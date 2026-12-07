@@ -25,9 +25,13 @@ evals/
 eval-fixtures/
 └── <domain>/               # Eval の入力資産
 playground/                 # verify 系スキルの実機ドッグフーディング用ミニアプリ（配布対象外）
+scripts/
+└── validate.ts             # リポジトリ管理・静的検査スクリプト（配布対象外）
 skills/
 └── 1natsu-<skill-name>/
     └── SKILL.md            # 配布対象スキル（YAML frontmatter + Markdown 本文）
+tests/
+└── 1natsu-<skill-name>/    # 配布スキル同梱スクリプトの単体・実機テスト（配布対象外）
 ```
 
 ## スキル作成の規約
@@ -70,6 +74,7 @@ metadata:
 
 - **実行レシピ（正本）**: [.agents/skills/verify/SKILL.md](./.agents/skills/verify/SKILL.md)（静的・単体検査から 3 チャネルの実機配布検証・後片付けまで）
 - **背景・方針・注意点**: [docs/local-verification.md](./docs/local-verification.md)（2 段階検証の方針、サンドボックス制約、非汚染ルール）
+- **スクリプトのテスト配置**: 配布スキル同梱スクリプトのテストは `tests/<skill-name>/`（`skills/` 外、`bun test` が自動検出）へ置き、`scripts/` はリポジトリ管理・静的検査用に保つ。
 
 ## 品質検証と Evals
 
