@@ -7,5 +7,5 @@ CLAUDE.md
 eval-fixtures/**
 skills/*-workspace/**
 # Exclude locally installed external skills and Claude Code symlinks (mirrors .gitignore)
-.agents/skills/!(publish-this-repo)/**
+.agents/skills/!(publish-this-repo|verify)/**
 .claude/skills/**
