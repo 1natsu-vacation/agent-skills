@@ -30,7 +30,7 @@ PR #123 に付いたレビュー指摘と CI 失敗を once モードで対応�
 
 ブロッカーは常に **`conflicts` -> `review threads & findings` -> `CI`** の順で片付けます。コンフリクトや `behind-base` を残したまま CI 修正へ進みません。
 
-- **ブランチ一致確認**: 衝突解消やコード修正に着手する前と `git push` の直前に、現在ブランチが PR の `headRefName` と一致することを確認する。
+- **対象と状態の一致確認**: 衝突解消やコード修正の着手前にブランチ（`headRefName`）・ローカル `HEAD`（`headRefOid`）・進行中 Git 操作の有無を確認し、不一致や未確認の進行中操作があれば作業ツリーへ触れず停止する。`git push` 直前にも送信先と送信対象を再確認する（詳細は [SKILL.md](../../skills/1natsu-pr-steward/SKILL.md) を参照）。
 - **検証なしの push 禁止**: コードを直したら、利用可能なら `1natsu-verify`、なければプロジェクトのテスト・lint・ビルド等を通過させてから `git push` する。
 - **Push 上限と編集禁止領域**: 同一課題の修正 push は最大 3 回で打ち切る。人間の明示承認なしに機密ファイルや規約・CI・設定ファイル（`REVIEW.md`・`AGENTS.md`・`.github/` 等）を書き換えない。
 - **Draft PR の扱い**: `--watch` で Draft PR を意図的に見守るときだけ `--allow-draft` を付け、明示指示なしに Ready for Review へ切り替えない。
