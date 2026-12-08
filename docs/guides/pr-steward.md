@@ -58,4 +58,4 @@ PR #123 に付いたレビュー指摘と CI 失敗を once モードで対応�
 | `NEEDS_HUMAN` | 設計判断・高リスク変更・承認待ち・人間の未解決スレッド・Draft 停止など人手判断が必要 | 質問事項や `unverified-bot-threads` を確認して指示する |
 | `BLOCKED` | Close 済み、3 回のプッシュ上限超過、タイムアウト、取得失敗などで前進できない状態 | 原因を確認し、手動対応または方針転換する |
 
-Merge Brief には PR URL と現在の `HEAD` SHA、1 行サマリー、現 `HEAD` 上での検証生出力、残余リスク（`unverified-bot-threads` や人間への質問）、切り戻し（Undo）手順が含まれます。
+Merge Brief には PR URL と現在の `HEAD` SHA、1 行サマリー、レビュー指摘の傾向（個別具体を省いた全体の気配）、残リスク（`unverified-bot-threads` や失敗・未検証項目など）、確認事項（人間への質問や判断待ち）が含まれます。
