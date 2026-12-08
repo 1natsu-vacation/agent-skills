@@ -30,7 +30,7 @@ The file checks verify that `skill-creator` is available in `.agents/skills/` an
 |-------|-------------|
 | [1natsu-auto-resolve-conflicts](./skills/1natsu-auto-resolve-conflicts/SKILL.md) | Autonomous git conflict resolution guided by commit history, intent preservation, and project validation |
 | [1natsu-commit](./skills/1natsu-commit/SKILL.md) | Git commit best practices built around Conventional Commits |
-| [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md) | GitHub pull request creation with Conventional Commit titles and en/ja support |
+| [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md) | GitHub pull request creation with Epic base branch inference, Conventional Commit titles, draft defaults, and en/ja support |
 | [1natsu-create-verify](./skills/1natsu-create-verify/SKILL.md) | Generates, proves, and delivers a project-local verification skill tailored to the repository's real surfaces |
 | [1natsu-document-harness](./skills/1natsu-document-harness/SKILL.md) | Agent-agnostic harness documentation generation, sync, and audit (including read-only memory audit) |
 | [1natsu-hunk](./skills/1natsu-hunk/SKILL.md) | (experimental) Connects an agent to a live Hunk review session for local diff review |
@@ -38,6 +38,7 @@ The file checks verify that `skill-creator` is available in `.agents/skills/` an
 | [1natsu-pair-debug](./skills/1natsu-pair-debug/SKILL.md) | Collaborative debugging with human-in-the-loop observation |
 | [1natsu-pair-resolve-conflicts](./skills/1natsu-pair-resolve-conflicts/SKILL.md) | Collaborative git conflict resolution guided by commit history analysis |
 | [1natsu-pr-review-handler](./skills/1natsu-pr-review-handler/SKILL.md) | Autonomous pull request review comment triage and code fixes |
+| [1natsu-pr-steward](./skills/1natsu-pr-steward/SKILL.md) | Autonomous open PR stewardship covering conflict resolution, review triage, CI fixing, and Merge Brief reporting |
 | [1natsu-refactor-prose](./skills/1natsu-refactor-prose/SKILL.md) | Zero-base refactoring and restructuring for prose documents and document sets |
 | [1natsu-rethink](./skills/1natsu-rethink/SKILL.md) | Reconsider an existing result or plan from its goals, constraints, and current evidence |
 | [1natsu-review](./skills/1natsu-review/SKILL.md) | Read-only fresh-context adversarial code review with base-branch REVIEW.md tamper resistance |
@@ -114,7 +115,7 @@ Plugin skills are namespaced by their plugin name. For example, `1natsu-commit` 
 | `1natsu-debug` | `1natsu-pair-debug` |
 | `1natsu-refactor` | `1natsu-refactor-prose`, `1natsu-rethink` |
 | `1natsu-hunk` | `1natsu-hunk` (experimental) |
-| `1natsu-ship` | `1natsu-review`, `1natsu-verify`, `1natsu-create-verify`, `1natsu-maintain-verify` |
+| `1natsu-ship` | `1natsu-review`, `1natsu-verify`, `1natsu-create-verify`, `1natsu-maintain-verify`, `1natsu-pr-steward` |
 
 ## Structure
 

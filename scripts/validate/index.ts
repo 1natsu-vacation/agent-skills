@@ -6,6 +6,7 @@ import { checkInternalSymlinks } from "./rules/internal-symlinks.ts";
 import { checkMarkdownLinks } from "./rules/links.ts";
 import { checkMarketplace } from "./rules/marketplace.ts";
 import { checkReadme } from "./rules/readme.ts";
+import { checkSkillAssets } from "./rules/skill-assets.ts";
 import { checkSkillSize, DEFAULT_MAX_SKILL_LINES } from "./rules/skill-size.ts";
 import type { Diagnostic, ValidateOptions, ValidateResult } from "./types.ts";
 
@@ -28,6 +29,7 @@ export function validateRepo(
     ...checkClaudeTerms(rootDir, discovery, allowlist),
     ...checkGitignore(rootDir),
     ...checkInternalSymlinks(rootDir, discovery),
+    ...checkSkillAssets(rootDir, discovery),
     ...checkSkillSize(rootDir, discovery, maxSkillLines),
   ];
 

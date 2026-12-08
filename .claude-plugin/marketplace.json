@@ -89,15 +89,16 @@
     {
       "name": "1natsu-ship",
       "source": "./",
-      "description": "Code review, verification, and shipping skills for adversarial diff review, proving real application behavior, and maintaining project-local verify harnesses.",
+      "description": "Code review, verification, PR stewardship, and shipping skills for adversarial diff review, proving real application behavior, maintaining project-local verify harnesses, and driving open PRs to merge readiness.",
       "category": "engineering",
       "license": "MIT",
-      "keywords": ["review", "code-review", "verify", "verification", "testing", "ship"],
+      "keywords": ["review", "code-review", "verify", "verification", "testing", "pull-request", "pr-steward", "ship"],
       "skills": [
         "./skills/1natsu-review",
         "./skills/1natsu-verify",
         "./skills/1natsu-create-verify",
-        "./skills/1natsu-maintain-verify"
+        "./skills/1natsu-maintain-verify",
+        "./skills/1natsu-pr-steward"
       ]
     }
   ],

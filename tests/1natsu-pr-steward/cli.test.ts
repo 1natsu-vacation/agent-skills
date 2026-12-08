@@ -1,0 +1,171 @@
+import { describe, expect, it } from "bun:test";
+import {
+  type CliRuntime,
+  MAX_TIMEOUT_MS,
+  main,
+  parseCliArgs,
+  sleepMs,
+} from "../../skills/1natsu-pr-steward/scripts/watch-pr/cli.mts";
+import { WatcherQueryError } from "../../skills/1natsu-pr-steward/scripts/watch-pr/github.mts";
+import type { GitHubReader } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
+import {
+  failedCheck,
+  fakeClock,
+  fakeReader,
+  pendingCheck,
+  rawThread,
+} from "./fakes.test-helper.ts";
+
+function testRuntime(reader: GitHubReader): {
+  readonly runtime: CliRuntime;
+  readonly stdout: string[];
+  readonly stderr: string[];
+  readonly sleeps: number[];
+} {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const { clock, sleeps } = fakeClock();
+  return {
+    stdout,
+    stderr,
+    sleeps,
+    runtime: {
+      reader,
+      clock,
+      stdout: (v) => stdout.push(v),
+      stderr: (v) => stderr.push(v),
+    },
+  };
+}
+
+describe("parseCliArgs", () => {
+  it("applies documented defaults", () => {
+    expect(parseCliArgs([])).toEqual({
+      kind: "run",
+      options: {
+        mode: "watch",
+        pr: null,
+        repo: null,
+        pretty: false,
+        polling: { interval: 60, timeout: 0, maxQueryErrors: 5, allowDraft: false },
+      },
+    });
+  });
+
+  it("parses --once, --pr with #, -R/--repo (github.com and GHES), and numeric options", () => {
+    const parsed = parseCliArgs([
+      "--once",
+      "--pr",
+      "#76",
+      "-R",
+      "ghe.example.com/org/repo",
+      "--interval",
+      "2.5",
+      "--timeout",
+      "120",
+      "--max-query-errors",
+      "3",
+      "--allow-draft",
+      "--pretty",
+    ]);
+    expect(parsed).toEqual({
+      kind: "run",
+      options: {
+        mode: "once",
+        pr: 76 as never,
+        repo: "ghe.example.com/org/repo",
+        pretty: true,
+        polling: { interval: 2.5, timeout: 120, maxQueryErrors: 3, allowDraft: true },
+      },
+    });
+  });
+
+  it("rejects invalid, conflicting, and subtracted flags with exit 64 and stderr only", async () => {
+    const invalidCases: readonly (readonly string[])[] = [
+      ["--once", "--watch"],
+      ["--repo", "owner/repo"],
+      ["-R", "owner/repo"],
+      ["-R", "bad", "--pr", "1"],
+      ["-R", "-evil/repo", "--pr", "1"],
+      ["-R", "a/b/c/d", "--pr", "1"],
+      ["--pr", "0"],
+      ["--pr", "-5"],
+      ["--pr", "12abc"],
+      ["--interval", "0"],
+      ["--interval", "1e308"],
+      ["--interval", ""],
+      ["--timeout", "-1"],
+      ["--timeout", "1e308"],
+      ["--max-query-errors", "1.5"],
+      ["--owner", "org"],
+      ["--hostname", "ghe.example.com"],
+      ["--stack"],
+      ["--settle", "10"],
+      ["--out", "/tmp/x.json"],
+      ["--full-bodies"],
+      ["extra-positional"],
+    ];
+    for (const argv of invalidCases) {
+      const harness = testRuntime(fakeReader());
+      expect(await main(argv, harness.runtime)).toBe(64);
+      expect(harness.stdout).toEqual([]);
+      expect(harness.stderr.join("")).toContain("error:");
+    }
+  });
+});
+
+describe("sleepMs 32-bit timer chunking", () => {
+  it("splits delays exceeding MAX_TIMEOUT_MS into <= 2_147_483_647ms chunks", async () => {
+    const scheduled: number[] = [];
+    const hugeMs = MAX_TIMEOUT_MS * 2 + 500;
+    await sleepMs(hugeMs, (cb, delayMs) => {
+      scheduled.push(delayMs);
+      cb();
+    });
+    expect(scheduled).toEqual([MAX_TIMEOUT_MS, MAX_TIMEOUT_MS, 500]);
+  });
+});
+
+describe("main exit codes", () => {
+  it("prints help with exit 0 without calling GitHub", async () => {
+    const reader = fakeReader();
+    const harness = testRuntime(reader);
+    expect(await main(["--help"], harness.runtime)).toBe(0);
+    expect(harness.stdout.join("")).toContain("Usage: watch-pr.mts");
+    expect(reader.calls).toEqual([]);
+  });
+
+  it("returns 0, 2, 3, 4, 5, 6, 7 accurately for each terminal state", async () => {
+    const cases: readonly [string, GitHubReader, readonly string[], number][] = [
+      ["READY", fakeReader(), ["--watch"], 0],
+      ["MERGED", fakeReader({ facts: { state: "MERGED", mergedAt: "2026-12-08T00:00:00Z" } }), ["--watch"], 0],
+      ["CONFLICTS", fakeReader({ facts: { mergeable: "CONFLICTING" } }), ["--watch"], 2],
+      ["BEHIND", fakeReader({ facts: { mergeStateStatus: "BEHIND" } }), ["--watch"], 2],
+      ["THREADS", fakeReader({ rawThreads: [rawThread()] }), ["--watch"], 3],
+      ["CI_FAIL", fakeReader({ checks: [failedCheck()] }), ["--watch"], 4],
+      ["TIMEOUT", fakeReader({ checks: [pendingCheck()], headRollupState: "PENDING" }), ["--watch", "--timeout", "1", "--interval", "5"], 5],
+      ["DRAFT_GATE", fakeReader({ facts: { isDraft: true } }), ["--watch"], 6],
+      ["REVIEW_REQ", fakeReader({ facts: { reviewDecision: "REVIEW_REQUIRED" } }), ["--watch"], 6],
+      [
+        "QUERY_ERR",
+        {
+          ...fakeReader(),
+          async pullRequest() {
+            throw new WatcherQueryError({ kind: "command-exit", retryable: false, code: 1, detail: "HTTP 404" });
+          },
+        },
+        ["--once"],
+        7,
+      ],
+    ];
+    for (const [, reader, argv, expectedCode] of cases) {
+      const harness = testRuntime(reader);
+      const code = await main(argv, harness.runtime);
+      expect(code).toBe(expectedCode);
+      const lines = harness.stdout.join("").trim().split("\n");
+      const last = JSON.parse(lines[lines.length - 1]);
+      expect(last.terminal).toBe(true);
+      expect(last.exitCode).toBe(expectedCode);
+    }
+  });
+});

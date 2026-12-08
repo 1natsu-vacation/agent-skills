@@ -77,7 +77,7 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session
 .agents/skills/verify/scripts/verify.sh local-skills --skill 1natsu-hunk
 ```
 
-`bunx skills add . --list` で Internal skill（`publish-this-repo`・`verify`・`skill-creator`）が一覧に露出しないことを検証する。続けて使い捨てディレクトリへ `-p -a claude-code antigravity` で配置し、`.agents/skills/<skill>/SKILL.md` と `.claude/skills/<skill>` の symlink を確認する。
+`bunx skills add . --list` で Internal skill（`publish-this-repo`・`verify`・`skill-creator`）が一覧に露出しないことを検証する。続けて使い捨てディレクトリへ `-p -a claude-code antigravity` で配置し、`.agents/skills/<skill>/SKILL.md` と `.claude/skills/<skill>` の symlink を確認する。さらに同梱 `scripts/` の配置、実行可否（`bun` / `node` の `--help`）、不要ファイル非混入も検証する。
 
 4. **push 前ローカル配布検証（Claude Code plugin）**
 
@@ -107,7 +107,7 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session
   - `summary.tsv`: 該当試行における全ステップの `timestamp`・`subcommand`・`step`・`exit_code`・`log_file`
   - `<subcommand>__<step>.log`: 各コマンドの生の標準出力と標準エラー出力
 - **証明基準**: 全ステップの終了コードと `tee` 記録が 0 で、かつ次の実測を満たすこと。
-  - `local-skills`: `publish-this-repo` や `verify` が配布一覧に含まれず、`-p` 配置で canonical 本体と Claude 用 symlink が成立する
+  - `local-skills`: `publish-this-repo` や `verify` が配布一覧に含まれず、`-p` 配置で canonical 本体と Claude 用 symlink、同梱 `scripts/` 検証が成立する
   - `local-claude`: `details` 出力に対象 plugin 名・`description`・全スキル名が現れる
   - `remote`: `remote_sha` 検証の後、3 チャネル（`skills` 一覧と配置・Claude `details`・`apm` の `.claude/skills/<skill>/SKILL.md`）すべてが成功する
 
