@@ -87,7 +87,7 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session
 
 隔離した `CLAUDE_CONFIG_DIR` へ `marketplace add`・`install`・`details` を実行する。`details` 出力に plugin 名・`marketplace.json` の `description`・含まれる全スキル名が含まれることを検証する。
 
-ローカルパスからの `install` はリポジトリ全体を `scandir` するため、`.entire/` 等で `EPERM` になる環境ではサンドボックス外で実行する。
+ローカルパスからの `install` はリポジトリ全体を `scandir` するため、`EPERM` になる環境ではサンドボックス外で実行する。
 
 5. **push 後リモート `#<ref>` 検証（3 チャネル）**
 
