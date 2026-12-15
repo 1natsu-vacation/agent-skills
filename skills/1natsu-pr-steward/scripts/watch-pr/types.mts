@@ -310,6 +310,7 @@ export interface GitHubReader {
   pullRequest(target: PrTarget, options?: ReadOptions): Promise<PullRequestFacts>;
   reviewThreadPage(context: PrContext, after: string | null, options?: ReadOptions): Promise<ReviewThreadPage>;
   checkRollupPage(context: PrContext, headRefOid: string, after: string | null, options?: ReadOptions): Promise<CheckRollupPage>;
+  viewerLogin?(host: string, options?: ReadOptions): Promise<string | null>;
 }
 
 export interface PollingOptions {

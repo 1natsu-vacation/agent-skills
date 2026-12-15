@@ -5,10 +5,13 @@ import {
   isBotAuthor,
   isPermanentGhError,
   mapRollupNode,
+  needsActorLookup,
   parseCheckRollupPage,
   parsePrUrl,
   parsePullRequest,
   parseReviewThreadPage,
+  parseViewerLogin,
+  readViewerLogin,
   resolveCheckRollup,
   resolveReviewThreads,
   runCommand,
@@ -138,6 +141,101 @@ describe("isBotAuthor and awaitingResolution", () => {
       lastComment: { authorLogin: "dependabot", authorAssociation: "NONE", isBot: true, body: "update", createdAt: "t2" },
     });
     expect(buildReviewThreads([selfThread], "dependabot")[0]?.awaitingResolution).toBe(false);
+  });
+
+  it("treats actorLogin last replies as awaitingResolution while excluding third-party and bot replies", () => {
+    const actorReplied = rawThread({
+      id: "PRRT_actor",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "Bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
+    });
+    const thirdPartyReplied = rawThread({
+      id: "PRRT_third_party",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "also check this", createdAt: "t2" },
+    });
+    const botAsActorReplied = rawThread({
+      id: "PRRT_bot_actor",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: true, body: "bot reply", createdAt: "t2" },
+    });
+    const selfActor = rawThread({
+      id: "PRRT_self_actor",
+      commentCount: 2,
+      firstComment: { authorLogin: "bob", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "bob", authorAssociation: "NONE", isBot: false, body: "note", createdAt: "t2" },
+    });
+
+    const built = buildReviewThreads([actorReplied, thirdPartyReplied, botAsActorReplied, selfActor], "alice", "bob");
+    expect(built.map((t) => [t.id, t.awaitingResolution])).toEqual([
+      ["PRRT_actor", true],
+      ["PRRT_third_party", false],
+      ["PRRT_bot_actor", false],
+      ["PRRT_self_actor", false],
+    ]);
+    expect(buildReviewThreads([actorReplied], null, "bob")[0]?.awaitingResolution).toBe(true);
+  });
+
+  it("parses viewer login fail-closed and degrades permanent viewer errors to null", async () => {
+    expect(parseViewerLogin({ login: "bob" })).toBe("bob");
+    expect(parseViewerLogin({ login: "" })).toBeNull();
+    expect(parseViewerLogin({ login: null })).toBeNull();
+    expect(parseViewerLogin({})).toBeNull();
+    expect(() => parseViewerLogin(null)).toThrow(WatcherQueryError);
+    expect(() => parseViewerLogin({ login: 123 })).toThrow(WatcherQueryError);
+
+    expect(await readViewerLogin({ ...fakeReader(), viewerLogin: undefined }, "github.com")).toBeNull();
+    const permanentReader = fakeReader({
+      viewerLogin: async () => {
+        throw new WatcherQueryError({ kind: "command-exit", retryable: false, code: 1, detail: "HTTP 403" });
+      },
+    });
+    expect(await readViewerLogin(permanentReader, "github.com")).toBeNull();
+
+    const transientReader = fakeReader({
+      viewerLogin: async () => {
+        throw new WatcherQueryError({ kind: "command-exit", retryable: true, code: 1, detail: "HTTP 502" });
+      },
+    });
+    await expect(readViewerLogin(transientReader, "github.com")).rejects.toBeInstanceOf(WatcherQueryError);
+  });
+
+  it("resolves viewerLogin lazily only when a non-author human replied to an unresolved bot thread", async () => {
+    const ctx = defaultContext(10);
+    const authorReplied = rawThread({
+      id: "PRRT_author",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "pr-author", authorAssociation: "OWNER", isBot: false, body: "done", createdAt: "t2" },
+    });
+    const humanThread = rawThread({ id: "PRRT_human", commentCount: 2 });
+    const botLast = rawThread({
+      id: "PRRT_bot_last",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "still", createdAt: "t2" },
+    });
+    expect(needsActorLookup([authorReplied, humanThread, botLast], "pr-author")).toBe(false);
+
+    const noLookupReader = fakeReader({ rawThreads: [authorReplied, humanThread, botLast], viewerLogin: "bob" });
+    await resolveReviewThreads(noLookupReader, ctx, "pr-author");
+    expect(noLookupReader.calls.filter((c) => c.startsWith("viewerLogin:"))).toHaveLength(0);
+
+    const collabReplied = rawThread({
+      id: "PRRT_collab",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
+    });
+    expect(needsActorLookup([collabReplied], "alice")).toBe(true);
+
+    const lookupReader = fakeReader({ rawThreads: [collabReplied], viewerLogin: "bob" });
+    const res = await resolveReviewThreads(lookupReader, ctx, "alice");
+    expect(lookupReader.calls.filter((c) => c === "viewerLogin:github.com")).toHaveLength(1);
+    expect(res.threads[0]?.awaitingResolution).toBe(true);
   });
 });
 

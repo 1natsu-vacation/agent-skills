@@ -22,6 +22,7 @@ export interface FakeReaderOptions {
   readonly rollupPages?: readonly CheckRollupPage[];
   readonly checks?: readonly Check[];
   readonly headRollupState?: RollupState;
+  readonly viewerLogin?: string | null | ((host: string) => Promise<string | null>);
 }
 
 export const defaultContext = (number = 42, host = "github.com"): PrContext => ({
@@ -160,6 +161,13 @@ export function fakeReader(
             ? null
             : "SUCCESS";
       return { headRollupState, checks, endCursor: null };
+    },
+    async viewerLogin(host) {
+      calls.push(`viewerLogin:${host}`);
+      if (typeof options.viewerLogin === "function") {
+        return options.viewerLogin(host);
+      }
+      return options.viewerLogin ?? null;
     },
   };
 }

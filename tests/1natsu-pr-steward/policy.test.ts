@@ -435,4 +435,99 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     expect(seenTargets[0]).toEqual({ kind: "query", pr: null, repo: null });
     expect(seenTargets[1]).toMatchObject({ kind: "context", context: defaultContext(42) });
   });
+
+  it("caches viewerLogin per host across watch polls for collaborator replies while blocking third-party replies", async () => {
+    const collabThread = rawThread({
+      id: "PRRT_collab",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
+    });
+    let poll = 0;
+    const base = fakeReader({ facts: { authorLogin: "alice" }, rawThreads: [collabThread], viewerLogin: "bob" });
+    const reader: GitHubReader = {
+      ...base,
+      async checkRollupPage(_ctx, _oid, _after) {
+        poll += 1;
+        return poll === 1
+          ? { headRollupState: "PENDING", checks: [pendingCheck()], endCursor: null }
+          : { headRollupState: "SUCCESS", checks: [passingCheck()], endCursor: null };
+      },
+    };
+    const { clock } = fakeClock();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runWatch({
+      reader,
+      clock,
+      emit: (e) => emitted.push(e),
+      target: { kind: "query", pr: null, repo: null },
+      options: { ...defaultPolling, interval: 5 },
+    });
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+    expect(emitted.map((e) => e.kind)).toEqual(["WAITING"]);
+    expect(base.calls.filter((c) => c === "viewerLogin:github.com")).toHaveLength(1);
+
+    const thirdPartyThread = rawThread({
+      id: "PRRT_carol",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "still need change", createdAt: "t2" },
+    });
+    const thirdPartyVerdict = await runWatch({
+      reader: fakeReader({ facts: { authorLogin: "alice" }, rawThreads: [thirdPartyThread], viewerLogin: "bob" }),
+      clock: fakeClock().clock,
+      emit: () => {},
+      target: { kind: "query", pr: null, repo: null },
+      options: defaultPolling,
+    });
+    expect(thirdPartyVerdict).toMatchObject({ kind: "BLOCKER", exitCode: 3, blocker: { kind: "review-threads" } });
+  });
+
+  it("retries transient viewerLogin errors without caching failure and degrades permanent viewerLogin errors to null", async () => {
+    const collabThread = rawThread({
+      id: "PRRT_collab",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
+    });
+    let viewerCalls = 0;
+    const transientReader = fakeReader({
+      facts: { authorLogin: "alice" },
+      rawThreads: [collabThread],
+      viewerLogin: async () => {
+        viewerCalls += 1;
+        if (viewerCalls === 1) {
+          throw new WatcherQueryError({ kind: "command-exit", retryable: true, code: 1, detail: "HTTP 502" });
+        }
+        return "bob";
+      },
+    });
+    const emitted: ProgressVerdict[] = [];
+    const transientVerdict = await runWatch({
+      reader: transientReader,
+      clock: fakeClock().clock,
+      emit: (e) => emitted.push(e),
+      target: { kind: "query", pr: null, repo: null },
+      options: defaultPolling,
+    });
+    expect(emitted.map((e) => e.kind)).toEqual(["RETRY"]);
+    expect(transientVerdict).toMatchObject({ kind: "READY", exitCode: 0 });
+    expect(viewerCalls).toBe(2);
+
+    const permanentReader = fakeReader({
+      facts: { authorLogin: "alice" },
+      rawThreads: [collabThread],
+      viewerLogin: async () => {
+        throw new WatcherQueryError({ kind: "command-exit", retryable: false, code: 1, detail: "HTTP 403" });
+      },
+    });
+    const permanentVerdict = await runWatch({
+      reader: permanentReader,
+      clock: fakeClock().clock,
+      emit: () => {},
+      target: { kind: "query", pr: null, repo: null },
+      options: defaultPolling,
+    });
+    expect(permanentVerdict).toMatchObject({ kind: "BLOCKER", exitCode: 3, blocker: { kind: "review-threads" } });
+  });
 });
