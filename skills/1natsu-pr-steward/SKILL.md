@@ -4,7 +4,7 @@ description: 作成済みの GitHub PR（Draft 含む）を自律的に見守り
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # PR Steward
@@ -86,7 +86,8 @@ metadata:
 
 - 人間のスレッドは、既定では `resolveReviewThread` しない
 - AI Bot のスレッドを `dismiss` したときは、根拠を返信したうえで `resolveReviewThread` で解決する
-- AI Bot のスレッドを `fix` したときは、コミット SHA を返信し、Bot の自動解決を待つため未解決のまま残す（`awaitingResolution` 扱いとなり無限ループしない）
+- AI Bot のスレッドを `fix` したときは、コミット SHA を返信し、Bot の自動解決を待つため未解決のまま残す（PR 作成者または現在の `gh` 実行ユーザーの最終返信は `awaitingResolution` 扱いとなり無限ループしない）
+- `awaitingResolution: false` の未解決 Bot スレッドで、最後の返信が第三者の人間（PR 作成者・自分のいずれでもない共同作業者）の場合は、他者の議論が進行中のため勝手に対応・解決せず `NEEDS_HUMAN` で停止する
 - `NEUTRAL` / `SKIPPED` チェックの `name`・`title` から、レート制限等で Bot が未検証のまま残ったと判断した場合は強行解決せず、Merge Brief の `unverified-bot-threads` に正直に報告する。強制解決は人間の明示指示またはベース側 `REVIEW.md` の明文許可があるときだけ行う
 
 ## CI 失敗の扱い

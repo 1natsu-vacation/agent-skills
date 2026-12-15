@@ -27,7 +27,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 ## データの取得経路（最小 3 呼び出し）
 
-`watch-pr` は 1 回のポーリングを 3 種類の `gh` 呼び出しに絞っています（スレッドやチェックが 100 件を超える場合のみページネーションで追加取得）。すでに `MERGED` または `CLOSED` になっている PR では 1 回目の取得だけで短絡終了します。
+`watch-pr` は 1 回のポーリングを原則 3 種類の `gh` 呼び出しに絞っています（スレッドやチェックが 100 件を超える場合のみページネーションで追加取得）。他人の PR で非 author の人間が未解決 Bot スレッドへ返信している場合のみ、実行中の `gh` ユーザーを確認するため `gh api user` をプロセス内で最大 1 回だけ遅延取得します。すでに `MERGED` または `CLOSED` になっている PR では 1 回目の取得だけで短絡終了します。
 
 ```mermaid
 flowchart LR
@@ -72,7 +72,7 @@ flowchart TD
 
 - **Draft PR は CI を待たずに即停止**: `--allow-draft` を付けずに Draft PR を `--watch` すると、CI が実行中でも待たずに終了コード `6`（`draft-pr`）で止まる。意図的に Draft を見守るときだけ `--allow-draft` を付ける。
 - **計算中（`UNKNOWN`）で `READY` を誤報しない**: push 直後などで GitHub 側の `mergeable` や `mergeStateStatus` が `UNKNOWN` の間は、チェックが 0 件でも `READY` にせず `WAITING` として再取得する。
-- **Bot スレッドの無限ループ防止**: AI レビュー Bot が開始した未解決スレッドに PR 作成者が最終返信済みで再反論がない場合、`awaitingResolution: true` として終了コード `3` の対象から外す。一方、人間レビュワーの未解決スレッドは PR 作成者が返信しただけでは `READY` に進まない。
+- **Bot スレッドの無限ループ防止**: AI レビュー Bot が開始した未解決スレッドに PR 作成者または実行中の `gh` ユーザーが最終返信済みで再反論がない場合、`awaitingResolution: true` として終了コード `3` の対象から外す。一方、第三者の共同作業者が最後に返信したスレッドや人間レビュワーの未解決スレッドは `READY` に進まない。
 - **CI 0 件やレート制限への配慮**: ワークフローが存在しないリポジトリ（`statusCheckRollup === null`）はエラーではなく正常（`ci-clean`）として扱う。`NEUTRAL` や `SKIPPED` のチェックは `name` と `title` をそのまま返し、レート制限かどうかの解釈は呼び出し元のモデルへ委ねる。
 
 ## `--once` と `--watch` の出力・エラー時の動き
