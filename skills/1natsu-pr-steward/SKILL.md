@@ -95,7 +95,7 @@ PR の変更に起因する失敗だけを修正する。明確な外部要因�
 
 ## 完了時の報告（Merge Brief）
 
-最後に必ず `READY`・`NEEDS_HUMAN`・`BLOCKED` のいずれかの判定と次の 5 項目を返す。検証結果の羅列や Undo 手順は定型に含めない。
+最後に必ず `READY`・`NEEDS_HUMAN`・`BLOCKED` のいずれかの判定と次の項目を返す。検証結果の羅列や Undo 手順は定型に含めない。
 
 1. PR URL と `HEAD` SHA（Draft・保護状態・停止理由があれば併記）
 2. 1 行サマリー
