@@ -33,7 +33,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 | `--timeout <seconds>` | `0` | 0 以上の有限数（`>= 0`）。`0` は無制限。 |
 | `--max-query-errors <count>` | `5` | 正の整数（`>= 1`）。`--watch` での連続一時エラー上限。 |
 | `--allow-draft` | `false` | `--watch` で Draft PR を `draft-pr` マージゲート停止にしない。 |
-| `--pretty` | `false` | JSON/NDJSON ではなく人間向けテキストを出力する。 |
+| `--pretty` | `false` | JSON/NDJSON ではなく人間表示用の省略テキストを出力する（詳細項目を省くため、エージェント実行では指定しない）。 |
 | `-h, --help` | `false` | ヘルプを標準出力へ出して GitHub へ接続せず終了コード `0` で終了する。 |
 
 不正な引数・未知オプション・余剰位置引数・`--once` と `--watch` の併用・`--repo` の `--pr` なし指定は、標準出力へ何も書かず標準エラーへ `error: ...` を出力し、終了コード `64`（`EX_USAGE`）で終了する。

@@ -6,7 +6,7 @@
 
 ## 3 つのモードと使い方
 
-`1natsu-pr-steward` は自動発動に対応しており、冒頭で `check` / `once` / `watch` のいずれかを宣言してから動きます。plugin として導入した場合は `/1natsu-ship:1natsu-pr-steward` として明示呼び出しもできます。
+`1natsu-pr-steward` は自動発動に対応しており、冒頭で `check` / `once` / `watch` のいずれかを宣言してから動きます。既定は読み取り専用の `check` で、修正や継続監視の明示的な指示があるときだけ `once` / `watch` に進みます。plugin として導入した場合は `/1natsu-ship:1natsu-pr-steward` として明示呼び出しもできます。
 
 | モード | 動き | 使いどころ |
 |---|---|---|
@@ -47,6 +47,10 @@ PR #123 に付いたレビュー指摘と CI 失敗を once モードで対応�
 - **未検証残留の Bot スレッド**: `NEUTRAL` / `SKIPPED` チェックの `name`・`title` からレート制限等で未検証のまま残ったと判断した場合は、強行 Resolve しない。Merge Brief の `unverified-bot-threads` に正直報告する。
 
 残存スレッドの強制 Resolve は、人間から明示指示がある場合、またはベース側 `REVIEW.md` に明文の許可がある場合に限って実行します。
+
+### Bot 固有のノイズやリポジトリ固有基準の置き場所
+
+特定のレビュー Bot が繰り返す誤検知パターンや、リポジトリ固有の除外条件・運用ルールはスキル側ではなくリポジトリの `REVIEW.md` に書きます。`REVIEW.md` が肥大化した場合は別ファイルへ切り出し、`REVIEW.md` から参照させる形で管理します（書き方の基本は [review.md](./review.md#reviewmd-の書き方と育て方) を参照）。
 
 ## Merge Brief の読み方
 
