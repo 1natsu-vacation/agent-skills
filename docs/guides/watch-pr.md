@@ -63,7 +63,7 @@ flowchart TD
   ImmGate -->|No| Wait{"CI pending または<br/>mergeable/status が UNKNOWN?"}
   Wait -->|Yes| Poll["WAITING 出力 → 待機して再取得<br/>(期限超過なら exit 5: TIMEOUT)"]
   Poll --> Snap
-  Wait -->|No| PostGate{"REVIEW_REQUIRED<br/>またはその他 BLOCKED?"}
+  Wait -->|No| PostGate{"REVIEW_REQUIRED /<br/>BLOCKED / handoff?"}
   PostGate -->|Yes| Exit6B["exit 6: BLOCKER<br/>merge-gate (チェック完了後)"]
   PostGate -->|No| Exit0R["exit 0: READY<br/>(ReadyPr 証明付き)"]
 ```
@@ -72,7 +72,7 @@ flowchart TD
 
 - **Draft PR は CI を待たずに即停止**: `--allow-draft` を付けずに Draft PR を `--watch` すると、CI が実行中でも待たずに終了コード `6`（`draft-pr`）で止まる。意図的に Draft を見守るときだけ `--allow-draft` を付ける。
 - **計算中（`UNKNOWN`）で `READY` を誤報しない**: push 直後などで GitHub 側の `mergeable` や `mergeStateStatus` が `UNKNOWN` の間は、チェックが 0 件でも `READY` にせず `WAITING` として再取得する。
-- **Bot スレッドの無限ループ防止**: AI レビュー Bot が開始した未解決スレッドに PR 作成者または実行中の `gh` ユーザーが最終返信済みで再反論がない場合、`awaitingResolution: true` として終了コード `3` の対象から外す。一方、第三者の共同作業者が最後に返信したスレッドや人間レビュワーの未解決スレッドは `READY` に進まない。
+- **Bot スレッドの無限ループ防止**: AI レビュー Bot が開始した未解決スレッドに PR 作成者または取得可能な実行ユーザーが最終返信済みで再反論がない場合、`awaitingResolution: true` として終了コード `3` の対象から外す。一方、第三者が最後に返信した場合や実行ユーザーを特定できない場合は `humanHoldReason` を付与し、チェック完了後の `merge-gate`（`bot-thread-handoff`、終了コード `6`）で停止する。
 - **CI 0 件やレート制限への配慮**: ワークフローが存在しないリポジトリ（`statusCheckRollup === null`）はエラーではなく正常（`ci-clean`）として扱う。`NEUTRAL` や `SKIPPED` のチェックは `name` と `title` をそのまま返し、レート制限かどうかの解釈は呼び出し元のモデルへ委ねる。
 
 ## `--once` と `--watch` の出力・エラー時の動き
@@ -93,6 +93,6 @@ flowchart TD
 | `3` | `BLOCKER` | 要対応の未解決インラインスレッドあり（`review-threads`） |
 | `4` | `BLOCKER` | CI 失敗（`ci-failing` または GitHub 側の `ci-github-rejected`） |
 | `5` | `TIMEOUT` | `--timeout` 超過（待機中または一時エラー継続中） |
-| `6` | `BLOCKER` | マージゲート停止（`closed-without-merge` / `draft-pr` / `changes-requested` / `review-required` / `merge-blocked`） |
+| `6` | `BLOCKER` | マージゲート停止（`closed-without-merge` / `draft-pr` / `changes-requested` / `review-required` / `merge-blocked` / `bot-thread-handoff`） |
 | `7` | `BLOCKER` | GitHub 取得・コンテキスト解決失敗（`status-query`） |
 | `64` | なし（stderr のみ） | CLI 引数不正（`--repo` の `--pr` なし指定、`--once --watch` 併用など） |

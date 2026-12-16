@@ -27,7 +27,7 @@ metadata:
 
 - `check` と `once` では `--once`、`watch` では `--watch`（既定の `--timeout 0` 無制限を維持）を使う
 - `--watch` で Draft PR を意図的に見守るときだけ `--allow-draft` を付け、明示指示なしに Ready へ変更しない
-- 対象がカレントと異なるリポジトリの場合、`watch-pr` と `gh` の各呼び出しに `-R <repo>`（または PR URL）を明示する
+- 別リポジトリの PR を対象にする場合、`watch-pr` には `-R <repo> --pr <number>` を渡す
 
 `check` は `--once` で取得した状態を修正せず報告して終了する。`once`（`--once`）と `watch`（`--watch`）では、返った判定を次のとおり扱う。
 
@@ -38,7 +38,7 @@ metadata:
 | `review-threads` | トリアージへ進む |
 | `failing-checks`（`ci-failing` / `ci-github-rejected`） | CI 修正へ進む |
 | `waiting` | `--once` では待機中を報告して終了し、`--watch` では `watch-pr` 内で待機を継続する |
-| `draft-pr` / `changes-requested` / `review-required` / `merge-blocked` | `NEEDS_HUMAN` |
+| `draft-pr` / `changes-requested` / `review-required` / `merge-blocked` / `bot-thread-handoff` | `NEEDS_HUMAN` |
 | `closed-without-merge` / `TIMEOUT` / `status-query`（取得失敗） | `BLOCKED` |
 
 ## 処理順序と競合解消
@@ -86,8 +86,7 @@ metadata:
 
 - 人間のスレッドは、既定では `resolveReviewThread` しない
 - AI Bot のスレッドを `dismiss` したときは、根拠を返信したうえで `resolveReviewThread` で解決する
-- AI Bot のスレッドを `fix` したときは、コミット SHA を返信し、Bot の自動解決を待つため未解決のまま残す（PR 作成者または現在の `gh` 実行ユーザーの最終返信は `awaitingResolution` 扱いとなり無限ループしない）
-- `awaitingResolution: false` の未解決 Bot スレッドで、最後の返信が第三者の人間（PR 作成者・自分のいずれでもない共同作業者）の場合は、他者の議論が進行中のため勝手に対応・解決せず `NEEDS_HUMAN` で停止する
+- AI Bot のスレッドを `fix` したときは、コミット SHA を返信し、Bot の自動解決を待つため未解決のまま残す
 - `NEUTRAL` / `SKIPPED` チェックの `name`・`title` から、レート制限等で Bot が未検証のまま残ったと判断した場合は強行解決せず、Merge Brief の `unverified-bot-threads` に正直に報告する。強制解決は人間の明示指示またはベース側 `REVIEW.md` の明文許可があるときだけ行う
 
 ## CI 失敗の扱い
