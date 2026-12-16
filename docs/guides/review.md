@@ -77,11 +77,11 @@ plugin として導入した場合は名前空間付きで `/1natsu-ship:1natsu-
 
 `1natsu-pr-steward` はトークン節約と無限ループ防止のため、既定では非インラインのレビュー本文や PR 会話欄を読みません。プレビュー URL の抽出や `<details>` 内の指摘などを例外的に拾わせたい場合は、`REVIEW.md` に目的と絞り込み方を明記します。
 
-GitHub の Issue コメント取得 API には投稿者で絞り込むサーバー側パラメータがないため、`gh` コマンドの `--jq` で標準出力の段階から対象投稿者や最新件だけに絞るのが有効です。
+GitHub の Issue コメント取得 API には投稿者や降順ソートのパラメータがないため、`gh api` の `--paginate --slurp --jq` で全ページを結合してから絞るのが確実です。直近 100 件から探すなら GraphQL の `comments(last: 100)` も使えます（GraphQL の `author.login` に `[bot]` は付かない）。
 
 ```markdown
 ## PR 見守り時の例外設定（`1natsu-pr-steward` 向け）
-- `READY` を返す前に `vercel[bot]` の最新コメントからプレビュー URL を抜き出して添える（取得時は `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --jq '[.[] | select(.user.login == "vercel[bot]")] | last | .body'` で対象コメントのみ出力する）
+- `READY` を返す前に `vercel[bot]` の最新コメントからプレビュー URL を抜き出して添える（取得時は `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --slurp --jq 'flatten(1) | map(select(.user.login == "vercel[bot]")) | last | .body'` で対象コメントのみ出力する）
 ```
 
 ### 未検証 Bot スレッドの強行解決を許可する
