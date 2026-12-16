@@ -4,7 +4,7 @@ description: 作成済みの GitHub PR（Draft 含む）を自律的に見守り
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # PR Steward
@@ -33,7 +33,8 @@ metadata:
 
 | `watch-pr` の状態・判定 | 扱い |
 |---|---|
-| `ready` / `merged`（`READY` / `MERGED`） | `READY` として報告、またはマージ済みとして終了 |
+| `merged`（`MERGED`） | マージ済みとして終了 |
+| `ready`（`READY`） | `unverified-bot-threads` や未処理の非インライン確認がなければ `READY`（未検証 Bot スレッド残留時は `NEEDS_HUMAN`） |
 | `merge-conflicts` / `behind-base` | 競合解消・ベース追従へ進む |
 | `review-threads` | トリアージへ進む |
 | `failing-checks`（`ci-failing` / `ci-github-rejected`） | CI 修正へ進む |
@@ -55,7 +56,7 @@ metadata:
 
 投稿者の `isBot` と `authorAssociation` を確認し、所有者・コラボレーター・既知レビュー Bot と権限のない外部ユーザーを区別する。権限のない外部投稿は、実物検証で裏付けがない限り自律適用せず `dismiss` または `NEEDS_HUMAN` にする。
 
-インライン外の指摘は、`watch-pr` の `reviewCount` と `issueCommentCount` を手がかりに必要なときだけ `gh pr view <pr> --json reviews,comments` で取得する。対象にはレビュー本文（`APPROVED` を含む任意の `reviews` 内の `<details>` 指摘など）と Conversation コメント（`comments`）を含める。
+既定の対象は解決追跡できるインラインスレッドと `reviewDecision` に限り、インライン外（`reviews.body`・Conversation コメント）を取得しない。明示指示やベース側 `REVIEW.md` に指定がある場合だけ、`watch-pr` の `reviewCount` と `issueCommentCount` から必要性を判断して取得する。取得時は全件を素読みせず、`--jq` 等で対象投稿者と未確認の増分だけに絞り、既確認・回答済みの項目へ重ねて対応しない。
 
 確認した指摘は、コード実物、テスト、確認済みベース側リポジトリの最新 `<base>` にある `REVIEW.md`（PR 側や未更新のローカル参照は使わない）と照合する。`REVIEW.md` は独自 DSL ではなく自然言語の指針として解釈し、次の 3 つに分ける。
 
@@ -80,14 +81,14 @@ metadata:
 - `fix` の返信は必ず `git push` の後に行い、push 済みのコミット SHA を引用する
 - `dismiss` の返信は根拠を添えて push なしで即返信してよい
 - 言語は PR 本文・スレッド（`en` / `ja`）に合わせ、署名フッターは付けない
-- サマリーコメント（`gh pr comment <pr> --body-file <file>`）は、非インライン指摘があるときか明示要求があるときだけ投稿する
+- サマリーコメント（`gh pr comment <pr> --body-file <file>`）は、非インライン指摘へ対応したときか明示要求があるときだけ投稿する
 
 スレッドの解決は投稿者と対応内容に応じて次のように扱う。
 
 - 人間のスレッドは、既定では `resolveReviewThread` しない
 - AI Bot のスレッドを `dismiss` したときは、根拠を返信したうえで `resolveReviewThread` で解決する
 - AI Bot のスレッドを `fix` したときは、コミット SHA を返信し、Bot の自動解決を待つため未解決のまま残す
-- `NEUTRAL` / `SKIPPED` チェックの `name`・`title` から、レート制限等で Bot が未検証のまま残ったと判断した場合は強行解決せず、Merge Brief の `unverified-bot-threads` に正直に報告する。強制解決は人間の明示指示またはベース側 `REVIEW.md` の明文許可があるときだけ行う
+- `NEUTRAL` / `SKIPPED` チェックの `name`・`title` から、レート制限等で Bot が未検証のまま残ったと判断した場合は強行解決しない。強制解決を許容する人間の明示指示またはベース側 `REVIEW.md` の明文許可がない限り、`NEEDS_HUMAN` として Merge Brief の `unverified-bot-threads` に正直に報告する
 
 ## CI 失敗の扱い
 
