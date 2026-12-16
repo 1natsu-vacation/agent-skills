@@ -76,6 +76,10 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
   3. `lastComment !== null` かつ `!lastComment.isBot`（Bot 自身の再反論等を除外）
   4. `lastComment.authorLogin` が `prAuthorLogin` または（遅延取得した）`actorLogin` と一致（大文字・小文字を区別しない）
   5. `lastComment.authorLogin` が `firstComment.authorLogin` と一致しない（Bot 自身の自己スレッド除外）
+- **人間引継ぎ判定（`humanHoldReason`）**: Bot 開始の未解決スレッド（`commentCount >= 2`）で、開始者・PR 作成者・取得済み実行者のいずれでもない人間が最後に返信したとき設定する。
+  - `actorLogin !== null` のとき（実行ユーザー特定済みで本人でも PR 作成者でもない返信）→ `"third-party-reply"`
+  - `actorLogin === null` のとき（実行ユーザー未特定）→ `"actor-unavailable"`
+  - 上記以外 → `null`
 - **Check 分類（fail-closed）**:
   - `CheckRun`: `status !== "COMPLETED"` は `pending`、`conclusion === "SUCCESS"` は `passed` とする。`NEUTRAL` / `SKIPPED` は `skipped`（`name`・`title` 保持）、未知値や `null` を含むその他すべては `failed` とする。
   - `StatusContext`: `state === "PENDING" | "EXPECTED"` → `pending`、`state === "SUCCESS"` → `passed`、その他すべて → `failed`。
@@ -106,7 +110,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
    - `mergeable === "CONFLICTING"` または `mergeStateStatus === "DIRTY" | "CONFLICTING"` → `merge-conflicts`
    - `mergeStateStatus === "BEHIND"` → `behind-base`
 4. **要対応の未解決スレッド（終了コード `3`）**:
-   - `threads.filter((t) => !t.awaitingResolution)` が 1 件以上 → `review-threads`
+   - `threads.filter((t) => !t.awaitingResolution && t.humanHoldReason === null)` が 1 件以上 → `review-threads`
 5. **CI 失敗（終了コード `4`）**:
    - `ci.kind === "ci-failing"` または `ci.kind === "ci-github-rejected"` → `failing-checks`
 6. **即時マージゲート（終了コード `6`、CI `pending` を待たず即停止）**:
@@ -118,6 +122,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 8. **チェック完了後マージゲート（終了コード `6`）**:
    - `reviewDecision === "REVIEW_REQUIRED"` → `review-required`
    - `mergeStateStatus === "BLOCKED"` → `merge-blocked`
+   - `threads.filter((t) => t.humanHoldReason !== null)` が 1 件以上 → `bot-thread-handoff`（`threads` に該当スレッドを付与）
 9. **マージ準備完了（終了コード `0`）**:
    - `ReadyPr`（`proof` 付き）を生成して `READY` を返す。
 
@@ -130,7 +135,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 | `3` | `BLOCKER`: 要対応の未解決 `review-threads` あり |
 | `4` | `BLOCKER`: `failing-checks`（`ci-failing` または `ci-github-rejected`） |
 | `5` | `TIMEOUT`: `--watch` で共有デッドライン到達（待機中または一時エラー継続中） |
-| `6` | `BLOCKER`: `merge-gate`（`closed-without-merge` / `draft-pr` / `changes-requested` / `review-required` / `merge-blocked`） |
+| `6` | `BLOCKER`: `merge-gate`（`closed-without-merge` / `draft-pr` / `changes-requested` / `review-required` / `merge-blocked` / `bot-thread-handoff`） |
 | `7` | `BLOCKER`: `status-query`（恒久エラー即終了、一時エラー連続上限超過、`--once` の取得失敗） |
 | `64` | CLI 引数不正（`EX_USAGE`） |
 

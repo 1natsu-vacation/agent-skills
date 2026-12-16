@@ -339,9 +339,15 @@ export function buildReviewThreads(
       lastLogin !== null &&
       ((normalizedAuthor !== null && lastLogin === normalizedAuthor) ||
         (normalizedActor !== null && lastLogin === normalizedActor));
+    const humanHoldReason: T.HumanHoldReason | null =
+      lastLogin === null || awaitingResolution
+        ? null
+        : normalizedActor !== null
+          ? "third-party-reply"
+          : "actor-unavailable";
     return {
       id: t.id, isOutdated: t.isOutdated, path: t.path, line: t.line, commentCount: t.commentCount,
-      firstComment: t.firstComment, lastComment: t.lastComment, isBot, awaitingResolution,
+      firstComment: t.firstComment, lastComment: t.lastComment, isBot, awaitingResolution, humanHoldReason,
     };
   });
 }

@@ -147,6 +147,23 @@ describe("main exit codes", () => {
       ["DRAFT_GATE", fakeReader({ facts: { isDraft: true } }), ["--watch"], 6],
       ["REVIEW_REQ", fakeReader({ facts: { reviewDecision: "REVIEW_REQUIRED" } }), ["--watch"], 6],
       [
+        "BOT_HANDOFF",
+        fakeReader({
+          facts: { authorLogin: "alice" },
+          viewerLogin: "bob",
+          rawThreads: [
+            rawThread({
+              id: "PRRT_carol",
+              commentCount: 2,
+              firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "bug", createdAt: "t1" },
+              lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "fix", createdAt: "t2" },
+            }),
+          ],
+        }),
+        ["--watch"],
+        6,
+      ],
+      [
         "QUERY_ERR",
         {
           ...fakeReader(),

@@ -132,8 +132,9 @@ export function classifyPr(snapshot: T.PrSnapshot, allowDraft = false): T.PrDeci
   if (facts.mergeStateStatus === "BEHIND") {
     return { kind: "blocker", blocker: { kind: "behind-base", pr: snapshot.context, facts } };
   }
-  const actionable = nonEmpty(snapshot.threads.filter((t) => !t.awaitingResolution));
+  const actionable = nonEmpty(snapshot.threads.filter((t) => !t.awaitingResolution && t.humanHoldReason === null));
   const awaiting = snapshot.threads.filter((t) => t.awaitingResolution);
+  const handoffThreads = nonEmpty(snapshot.threads.filter((t) => t.humanHoldReason !== null));
   if (actionable !== null) {
     return {
       kind: "blocker",
@@ -170,6 +171,9 @@ export function classifyPr(snapshot: T.PrSnapshot, allowDraft = false): T.PrDeci
   }
   if (!isReadyMergeState(facts.mergeStateStatus)) {
     return { kind: "blocker", blocker: { kind: "merge-gate", pr: snapshot.context, reason: "merge-blocked", facts } };
+  }
+  if (handoffThreads !== null) {
+    return { kind: "blocker", blocker: { kind: "merge-gate", pr: snapshot.context, reason: "bot-thread-handoff", facts, threads: handoffThreads } };
   }
   if (facts.headRefOid === null) {
     throw new WatcherQueryError({ kind: "missing-key", retryable: true, detail: "open pull request missing headRefOid" });

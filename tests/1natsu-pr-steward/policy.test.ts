@@ -480,10 +480,28 @@ describe("runOnce, runWatch, retries, and deadline", () => {
       target: { kind: "query", pr: null, repo: null },
       options: defaultPolling,
     });
-    expect(thirdPartyVerdict).toMatchObject({ kind: "BLOCKER", exitCode: 3, blocker: { kind: "review-threads" } });
+    expect(thirdPartyVerdict).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 6,
+      blocker: { kind: "merge-gate", reason: "bot-thread-handoff" },
+    });
+    if (thirdPartyVerdict.kind === "BLOCKER" && thirdPartyVerdict.blocker.kind === "merge-gate" && thirdPartyVerdict.blocker.reason === "bot-thread-handoff") {
+      expect(thirdPartyVerdict.blocker.threads[0].humanHoldReason).toBe("third-party-reply");
+    }
+
+    const humanThread = rawThread({ id: "PRRT_human" });
+    const mixedSnap = await readSnapshot({
+      reader: fakeReader({ facts: { authorLogin: "alice" }, rawThreads: [humanThread, thirdPartyThread], viewerLogin: "bob" }),
+      target: { kind: "query", pr: null, repo: null },
+    });
+    const mixedDecision = classifyPr(mixedSnap);
+    expect(mixedDecision).toMatchObject({ kind: "blocker", blocker: { kind: "review-threads" } });
+    if (mixedDecision.kind === "blocker" && mixedDecision.blocker.kind === "review-threads") {
+      expect(mixedDecision.blocker.threads.map((t) => t.id)).toEqual(["PRRT_human"]);
+    }
   });
 
-  it("retries transient viewerLogin errors without caching failure and degrades permanent viewerLogin errors to null", async () => {
+  it("retries transient viewerLogin errors without caching failure and degrades permanent viewerLogin errors to bot-thread-handoff after CI", async () => {
     const collabThread = rawThread({
       id: "PRRT_collab",
       commentCount: 2,
@@ -514,20 +532,40 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     expect(transientVerdict).toMatchObject({ kind: "READY", exitCode: 0 });
     expect(viewerCalls).toBe(2);
 
-    const permanentReader = fakeReader({
+    let permPoll = 0;
+    const permBase = fakeReader({
       facts: { authorLogin: "alice" },
       rawThreads: [collabThread],
       viewerLogin: async () => {
         throw new WatcherQueryError({ kind: "command-exit", retryable: false, code: 1, detail: "HTTP 403" });
       },
     });
+    const permanentReader: GitHubReader = {
+      ...permBase,
+      async checkRollupPage(_ctx, _oid, _after) {
+        permPoll += 1;
+        return permPoll === 1
+          ? { headRollupState: "PENDING", checks: [pendingCheck()], endCursor: null }
+          : { headRollupState: "SUCCESS", checks: [passingCheck()], endCursor: null };
+      },
+    };
+    const permEmitted: ProgressVerdict[] = [];
     const permanentVerdict = await runWatch({
       reader: permanentReader,
       clock: fakeClock().clock,
-      emit: () => {},
+      emit: (e) => permEmitted.push(e),
       target: { kind: "query", pr: null, repo: null },
-      options: defaultPolling,
+      options: { ...defaultPolling, interval: 5 },
     });
-    expect(permanentVerdict).toMatchObject({ kind: "BLOCKER", exitCode: 3, blocker: { kind: "review-threads" } });
+    expect(permEmitted.map((e) => e.kind)).toEqual(["WAITING"]);
+    expect(permanentVerdict).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 6,
+      blocker: { kind: "merge-gate", reason: "bot-thread-handoff" },
+    });
+    expect(permBase.calls.filter((c) => c === "viewerLogin:github.com")).toHaveLength(1);
+    if (permanentVerdict.kind === "BLOCKER" && permanentVerdict.blocker.kind === "merge-gate" && permanentVerdict.blocker.reason === "bot-thread-handoff") {
+      expect(permanentVerdict.blocker.threads[0].humanHoldReason).toBe("actor-unavailable");
+    }
   });
 });

@@ -170,13 +170,17 @@ describe("isBotAuthor and awaitingResolution", () => {
     });
 
     const built = buildReviewThreads([actorReplied, thirdPartyReplied, botAsActorReplied, selfActor], "alice", "bob");
-    expect(built.map((t) => [t.id, t.awaitingResolution])).toEqual([
-      ["PRRT_actor", true],
-      ["PRRT_third_party", false],
-      ["PRRT_bot_actor", false],
-      ["PRRT_self_actor", false],
+    expect(built.map((t) => [t.id, t.awaitingResolution, t.humanHoldReason])).toEqual([
+      ["PRRT_actor", true, null],
+      ["PRRT_third_party", false, "third-party-reply"],
+      ["PRRT_bot_actor", false, null],
+      ["PRRT_self_actor", false, null],
     ]);
     expect(buildReviewThreads([actorReplied], null, "bob")[0]?.awaitingResolution).toBe(true);
+
+    const unavailableActor = buildReviewThreads([actorReplied], "alice", null);
+    expect(unavailableActor[0]?.awaitingResolution).toBe(false);
+    expect(unavailableActor[0]?.humanHoldReason).toBe("actor-unavailable");
   });
 
   it("parses viewer login fail-closed and degrades permanent viewer errors to null", async () => {

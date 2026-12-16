@@ -71,6 +71,8 @@ export interface RawReviewThread {
   readonly lastComment: ReviewComment | null;
 }
 
+export type HumanHoldReason = "third-party-reply" | "actor-unavailable";
+
 export interface ReviewThread {
   readonly id: string;
   readonly isOutdated: boolean;
@@ -81,6 +83,7 @@ export interface ReviewThread {
   readonly lastComment: ReviewComment | null;
   readonly isBot: boolean;
   readonly awaitingResolution: boolean;
+  readonly humanHoldReason: HumanHoldReason | null;
 }
 
 export interface ReviewThreadPage {
@@ -224,7 +227,8 @@ export interface MergedPr {
 }
 
 export type MergeGateReason =
-  | "closed-without-merge" | "draft-pr" | "changes-requested" | "review-required" | "merge-blocked";
+  | "closed-without-merge" | "draft-pr" | "changes-requested" | "review-required" | "merge-blocked"
+  | "bot-thread-handoff";
 
 export type MergeBlocker =
   | { readonly kind: "merge-conflicts"; readonly pr: PrContext; readonly facts: PullRequestFacts }
@@ -238,7 +242,19 @@ export type MergeBlocker =
       readonly issueCommentCount: number;
     }
   | { readonly kind: "failing-checks"; readonly pr: PrContext; readonly ci: CiFailing | CiGithubRejected }
-  | { readonly kind: "merge-gate"; readonly pr: PrContext; readonly reason: MergeGateReason; readonly facts: PullRequestFacts };
+  | {
+      readonly kind: "merge-gate";
+      readonly pr: PrContext;
+      readonly reason: Exclude<MergeGateReason, "bot-thread-handoff">;
+      readonly facts: PullRequestFacts;
+    }
+  | {
+      readonly kind: "merge-gate";
+      readonly pr: PrContext;
+      readonly reason: "bot-thread-handoff";
+      readonly facts: PullRequestFacts;
+      readonly threads: NonEmpty<ReviewThread>;
+    };
 
 export type WaitingReason =
   | { readonly kind: "pending-checks"; readonly pending: NonEmpty<PendingCheck> }

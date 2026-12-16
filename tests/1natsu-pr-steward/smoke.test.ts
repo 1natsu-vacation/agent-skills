@@ -257,8 +257,29 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         expect(ghesUserCalls[0]).toContain("--hostname");
         expect(ghesUserCalls[0]).toContain("ghe.example.com");
 
-        expect(run(["--watch", "--pr", "76"], "collab-third-party-thread").status).toBe(3);
-        expect(run(["--watch", "--pr", "76"], "collab-user-403").status).toBe(3);
+        const thirdPartyRes = run(["--watch", "--pr", "76"], "collab-third-party-thread");
+        expect(thirdPartyRes.status).toBe(6);
+        expect(JSON.parse(thirdPartyRes.stdout)).toMatchObject({
+          kind: "BLOCKER",
+          exitCode: 6,
+          blocker: {
+            kind: "merge-gate",
+            reason: "bot-thread-handoff",
+            threads: [{ humanHoldReason: "third-party-reply" }],
+          },
+        });
+
+        const user403Res = run(["--watch", "--pr", "76"], "collab-user-403");
+        expect(user403Res.status).toBe(6);
+        expect(JSON.parse(user403Res.stdout)).toMatchObject({
+          kind: "BLOCKER",
+          exitCode: 6,
+          blocker: {
+            kind: "merge-gate",
+            reason: "bot-thread-handoff",
+            threads: [{ humanHoldReason: "actor-unavailable" }],
+          },
+        });
         expect(run(["--watch", "--pr", "76"], "draft").status).toBe(6);
         expect(run(["--once", "--pr", "76"], "auth-fail").status).toBe(7);
       } finally {
