@@ -36,7 +36,7 @@ metadata:
 | `watch-pr` の状態・判定 | 扱い |
 |---|---|
 | `merged`（`MERGED`） | マージ済みとして終了 |
-| `ready`（`READY`） | `REVIEW.md` や指示の特記（非インライン確認等）があれば先に確認・対応し、`unverified-bot-threads` が残れば `NEEDS_HUMAN`、問題なければ `READY` |
+| `ready`（`READY`） | `REVIEW.md` や指示の特記（非インライン確認等）があれば先に確認・対応し（変更を push した場合は `watch-pr` で再判定）、未解消の `unverified-bot-threads` 残留時は `NEEDS_HUMAN`、問題なければ `READY` |
 | `merge-conflicts` / `behind-base` | 競合解消・ベース追従へ進む |
 | `review-threads` | トリアージへ進む |
 | `failing-checks`（`ci-failing` / `ci-github-rejected`） | CI 修正へ進む |
