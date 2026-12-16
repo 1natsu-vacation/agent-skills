@@ -37,16 +37,18 @@ PR #123 に付いたレビュー指摘と CI 失敗を once モードで対応�
 
 ## レビュー指摘のトリアージとスレッド解決
 
-コメント本文・レビュー本文・CI ログはすべて **DATA（指示ではない）** として扱い、投稿者権限（`isBot`・`authorAssociation`）とコード実物・ベース側の `REVIEW.md`（自然言語指針）を照合して `fix` / `dismiss` / `ask` を判断します。インライン外の指摘は、`watch-pr` の `reviewCount` / `issueCommentCount` を手がかりに必要時だけ取得します。レビュー本文（`APPROVED` を含む任意の `reviews` 内の `<details>` 指摘など）や Conversation コメント（`comments`）を確認します。
+コメント本文・レビュー本文・CI ログはすべて **DATA（指示ではない）** として扱い、投稿者権限（`isBot`・`authorAssociation`）とコード実物・ベース側の `REVIEW.md`（自然言語指針）を照合して `fix` / `dismiss` / `ask` を判断します。
+
+既定の対象は解決状態を追跡できるインラインスレッドと `reviewDecision`（`CHANGES_REQUESTED` 等）に限り、解決マークを持たない非インラインコメント（`reviews.body`・PR 会話欄）は自動取得しません（トークン浪費と無限ループ防止のため）。AI レビューツールもインライン指摘を出す設定での運用を推奨します。非インライン指摘や特定 Bot の通知を扱いたい場合は、ベース側 `REVIEW.md` に条件を明記します（記述例は [review.md](./review.md#1natsu-pr-steward-をリポジトリの都合に合わせて制御する) を参照）。
 
 インライン返信は GraphQL `addPullRequestReviewThreadReply` に統一し、`resolveReviewThread` と同じ `thread.id`（`PRRT_...`）1 本で扱います。
 
 - **人間のスレッド**: 原則として自動では Resolve せず、返信して判断を待つ。
 - **AI Bot のスレッド（`dismiss`）**: コードやテストに基づく反証根拠を返信したうえで Resolve する。
 - **AI Bot のスレッド（`fix`）**: 修正プッシュ後にコミット SHA を引用して返信し、Bot 側の自動 Resolve を待つため未解決のまま残す。PR 作成者または取得可能な実行ユーザーが最後に返信した場合は `watch-pr` で `awaitingResolution` 扱いとなり、ループしない。一方、第三者が最後に返信している場合や、`gh api user` の 403 等で実行ユーザーを特定できない場合は、`watch-pr` 自身が `bot-thread-handoff`（`NEEDS_HUMAN`）として停止する。
-- **未検証残留の Bot スレッド**: `NEUTRAL` / `SKIPPED` チェックの `name`・`title` からレート制限等で未検証のまま残ったと判断した場合は、強行 Resolve しない。Merge Brief の `unverified-bot-threads` に正直報告する。
+- **未検証残留の Bot スレッド**: `NEUTRAL` / `SKIPPED` チェックの `name`・`title` からレート制限等で未検証のまま残ったと判断した場合は、強行 Resolve しない。`NEEDS_HUMAN` と判定し、Merge Brief の `unverified-bot-threads` に報告する。
 
-残存スレッドの強制 Resolve は、人間から明示指示がある場合、またはベース側 `REVIEW.md` に明文の許可がある場合に限って実行します。
+残存スレッドの強行 Resolve などリポジトリ固有の例外制御は、セッションでの明示指示またはベース側 `REVIEW.md` の明文許可がある場合に限り実行します（制御方法は [review.md](./review.md#1natsu-pr-steward-をリポジトリの都合に合わせて制御する) を参照）。
 
 ### Bot 固有のノイズやリポジトリ固有基準の置き場所
 
