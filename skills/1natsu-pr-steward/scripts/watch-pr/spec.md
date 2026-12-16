@@ -10,7 +10,7 @@
 - **ファイル構成**:
   - `watch-pr.mts`: `+x` 実行可能エントリポイント（`#!/usr/bin/env node`）。`cli.mts` の `main` を呼び出し `process.exitCode` を設定する。
   - `types.mts`: ドメイン型、ブランド型（`PrNumber`）、証明型（`NonEmpty<T>`、`ReadyPr`、`GitHubMergeAssessment`）、イベント型、`ExitCode`。
-  - `github.mts`: `gh` CLI 経由の 3 呼び出し、fail-closed 境界パーサー、カーソルページネーション、一時/恒久エラー分類。
+  - `github.mts`: `gh` CLI 経由の原則 3 呼び出し（必要時のみ遅延実行ユーザー取得）、fail-closed 境界パーサー、カーソルページネーション、一時/恒久エラー分類。
   - `policy.mts`: 純粋状態機械（`assessGitHubMerge`、`readSnapshot`、`classifyPr`）および単調時計によるポーリングループ（`runOnce`、`runWatch`）。
   - `render.mts`: コンパクト JSON/NDJSON 出力（`renderJson`）と人間向け整形出力（`renderPretty`）。
   - `cli.mts`: 引数パーサー（`parseArgs`）、32-bit `setTimeout` 分割スリープ、実行制御（`main`）。
@@ -33,7 +33,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 | `--timeout <seconds>` | `0` | 0 以上の有限数（`>= 0`）。`0` は無制限。 |
 | `--max-query-errors <count>` | `5` | 正の整数（`>= 1`）。`--watch` での連続一時エラー上限。 |
 | `--allow-draft` | `false` | `--watch` で Draft PR を `draft-pr` マージゲート停止にしない。 |
-| `--pretty` | `false` | JSON/NDJSON ではなく人間向けテキストを出力する。 |
+| `--pretty` | `false` | JSON/NDJSON ではなく人間表示用の省略テキストを出力する（詳細項目を省くため、エージェント実行では指定しない）。 |
 | `-h, --help` | `false` | ヘルプを標準出力へ出して GitHub へ接続せず終了コード `0` で終了する。 |
 
 不正な引数・未知オプション・余剰位置引数・`--once` と `--watch` の併用・`--repo` の `--pr` なし指定は、標準出力へ何も書かず標準エラーへ `error: ...` を出力し、終了コード `64`（`EX_USAGE`）で終了する。
@@ -47,9 +47,9 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 - `gh pr checks` 二重経路・`commits(last: 50)` クエリ
 - 既知 Bot 名ハードコード・レート制限正規表現・特定レビューツール決め打ち
 
-## 3. 最小外界疎通（3 呼び出し）と fail-closed パーサー
+## 3. 最小外界疎通（原則 3 呼び出し）と fail-closed パーサー
 
-外界疎通は `gh` CLI 経由の次の 3 呼び出しに限定する。全サブプロセスは `spawn` ストリーミング（1MB 超出力対応）＋タイムアウト強制終了（`SIGTERM` 後猶予を経て `SIGKILL`）で実行する。
+外界疎通は原則として `gh` CLI 経由の次の 3 呼び出しに限定する（他者返信の Bot スレッド判定が必要なときのみ、遅延で 4 呼び出し目を最大 1 回追加する）。全サブプロセスは `spawn` ストリーミング（1MB 超出力対応）＋タイムアウト強制終了（`SIGTERM` 後猶予を経て `SIGKILL`）で実行する。
 
 1. **PR 基本事実取得（コンテキスト解決兼用）**:
    `gh pr view [pr] [-R repo] --json number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,author,mergedAt`
@@ -63,6 +63,9 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 3. **GraphQL `CHECK_ROLLUP_QUERY`**:
    - `repository.object(oid: $oid)` に `headRefOid` をピン留めし、`statusCheckRollup.state` と `contexts(first: 100, after: $after)` をカーソル終端まで取得する。対象ノードは `CheckRun`（`name` / `status` / `conclusion` / `detailsUrl` / `title`）と `StatusContext`（`context` / `state` / `description` / `targetUrl`）とする。
    - `statusCheckRollup === null` は 1 ページ目（`after === null`）のみ CI 0 件として正常扱い（`headRollupState: null`, `checks: []`）とする。継続ページ（`after !== null`）の `null` や `repository.object === null` は一時エラーで fail-closed とする。
+4. **遅延実行ユーザー取得（`gh api user`、必要時のみ最大 1 回）**:
+   - 未解決の Bot スレッドのうち、最終コメントが非 Bot の人間かつ `prAuthorLogin` 以外で、スレッド開始者自身でもないものが 1 件以上存在するときだけ `gh api user`（GHES 時は `--hostname <host>` 付与）を実行する。
+   - `--watch` 中の解決結果はホスト単位でプロセス内にキャッシュし、2 巡目以降は再取得しない。`401` / `403`（App トークンや `GITHUB_TOKEN` 等）の恒久エラー時は `actorLogin: null` へ安全にフォールバックし、一時エラーは上位へ伝播させて再試行する。
 
 ### 境界正規化ルール
 
@@ -70,8 +73,13 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 - **クローズ待ち判定（`awaitingResolution`）**: 未解決スレッドのうち、次のすべてを満たす場合のみ `true` とする。
   1. `isBot === true`（人間レビュワーのスレッドは絶対に除外しない）
   2. `commentCount >= 2`
-  3. `prAuthorLogin !== null` かつ `lastComment.authorLogin` が `prAuthorLogin` と一致（大文字・小文字を区別しない）
-  4. `firstComment.authorLogin` が `prAuthorLogin` と一致しない（Bot 自身の自己スレッド除外）
+  3. `lastComment !== null` かつ `!lastComment.isBot`（Bot 自身の再反論等を除外）
+  4. `lastComment.authorLogin` が `prAuthorLogin` または（遅延取得した）`actorLogin` と一致（大文字・小文字を区別しない）
+  5. `lastComment.authorLogin` が `firstComment.authorLogin` と一致しない（Bot 自身の自己スレッド除外）
+- **人間引継ぎ判定（`humanHoldReason`）**: Bot 開始の未解決スレッド（`commentCount >= 2`）で、開始者・PR 作成者・取得済み実行者のいずれでもない人間が最後に返信したとき設定する。
+  - `actorLogin !== null` のとき（実行ユーザー特定済みで本人でも PR 作成者でもない返信）→ `"third-party-reply"`
+  - `actorLogin === null` のとき（実行ユーザー未特定）→ `"actor-unavailable"`
+  - 上記以外 → `null`
 - **Check 分類（fail-closed）**:
   - `CheckRun`: `status !== "COMPLETED"` は `pending`、`conclusion === "SUCCESS"` は `passed` とする。`NEUTRAL` / `SKIPPED` は `skipped`（`name`・`title` 保持）、未知値や `null` を含むその他すべては `failed` とする。
   - `StatusContext`: `state === "PENDING" | "EXPECTED"` → `pending`、`state === "SUCCESS"` → `passed`、その他すべて → `failed`。
@@ -102,7 +110,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
    - `mergeable === "CONFLICTING"` または `mergeStateStatus === "DIRTY" | "CONFLICTING"` → `merge-conflicts`
    - `mergeStateStatus === "BEHIND"` → `behind-base`
 4. **要対応の未解決スレッド（終了コード `3`）**:
-   - `threads.filter((t) => !t.awaitingResolution)` が 1 件以上 → `review-threads`
+   - `threads.filter((t) => !t.awaitingResolution && t.humanHoldReason === null)` が 1 件以上 → `review-threads`
 5. **CI 失敗（終了コード `4`）**:
    - `ci.kind === "ci-failing"` または `ci.kind === "ci-github-rejected"` → `failing-checks`
 6. **即時マージゲート（終了コード `6`、CI `pending` を待たず即停止）**:
@@ -114,6 +122,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 8. **チェック完了後マージゲート（終了コード `6`）**:
    - `reviewDecision === "REVIEW_REQUIRED"` → `review-required`
    - `mergeStateStatus === "BLOCKED"` → `merge-blocked`
+   - `threads.filter((t) => t.humanHoldReason !== null)` が 1 件以上 → `bot-thread-handoff`（`threads` に該当スレッドを付与）
 9. **マージ準備完了（終了コード `0`）**:
    - `ReadyPr`（`proof` 付き）を生成して `READY` を返す。
 
@@ -126,7 +135,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 | `3` | `BLOCKER`: 要対応の未解決 `review-threads` あり |
 | `4` | `BLOCKER`: `failing-checks`（`ci-failing` または `ci-github-rejected`） |
 | `5` | `TIMEOUT`: `--watch` で共有デッドライン到達（待機中または一時エラー継続中） |
-| `6` | `BLOCKER`: `merge-gate`（`closed-without-merge` / `draft-pr` / `changes-requested` / `review-required` / `merge-blocked`） |
+| `6` | `BLOCKER`: `merge-gate`（`closed-without-merge` / `draft-pr` / `changes-requested` / `review-required` / `merge-blocked` / `bot-thread-handoff`） |
 | `7` | `BLOCKER`: `status-query`（恒久エラー即終了、一時エラー連続上限超過、`--once` の取得失敗） |
 | `64` | CLI 引数不正（`EX_USAGE`） |
 

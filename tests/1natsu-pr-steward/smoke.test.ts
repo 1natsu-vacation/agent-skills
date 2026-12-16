@@ -21,7 +21,7 @@ if (args[0] === "pr" && args[1] === "view") {
     process.stderr.write("HTTP 401: Bad credentials\\n");
     process.exit(1);
   }
-  const host = scenario === "ghes-wait-then-ready" ? "ghe.example.com" : "github.com";
+  const host = scenario === "ghes-wait-then-ready" || scenario === "ghes-collab-wait-then-ready" ? "ghe.example.com" : "github.com";
   const facts = {
     number: 76,
     url: "https://" + host + "/owner/repo/pull/76",
@@ -40,25 +40,56 @@ if (args[0] === "pr" && args[1] === "view") {
   process.exit(0);
 }
 
+if (args[0] === "api" && args[1] === "user") {
+  if (scenario === "collab-user-403") {
+    process.stderr.write("gh: Resource not accessible by integration\\n");
+    process.exit(1);
+  }
+  process.stdout.write(JSON.stringify({ login: "bob" }) + "\\n");
+  process.exit(0);
+}
+
 if (args[0] === "api" && args[1] === "graphql") {
   const joined = args.join(" ");
   if (joined.includes("ReviewThreads")) {
-    const nodes = scenario === "thread"
-      ? [{
-          id: "PRRT_1",
-          isResolved: false,
-          isOutdated: false,
-          path: "src/app.ts",
-          line: 12,
-          comments: {
-            totalCount: 1,
-            nodes: [{ body: "fix bug", createdAt: "2026-12-08T00:00:00Z", authorAssociation: "MEMBER", author: { __typename: "User", login: "bob" } }],
-          },
-          lastComments: {
-            nodes: [{ body: "fix bug", createdAt: "2026-12-08T00:00:00Z", authorAssociation: "MEMBER", author: { __typename: "User", login: "bob" } }],
-          },
-        }]
-      : [];
+    let nodes = [];
+    if (scenario === "thread") {
+      nodes = [{
+        id: "PRRT_1",
+        isResolved: false,
+        isOutdated: false,
+        path: "src/app.ts",
+        line: 12,
+        comments: {
+          totalCount: 1,
+          nodes: [{ body: "fix bug", createdAt: "2026-12-08T00:00:00Z", authorAssociation: "MEMBER", author: { __typename: "User", login: "bob" } }],
+        },
+        lastComments: {
+          nodes: [{ body: "fix bug", createdAt: "2026-12-08T00:00:00Z", authorAssociation: "MEMBER", author: { __typename: "User", login: "bob" } }],
+        },
+      }];
+    } else if (
+      scenario === "collab-wait-then-ready" ||
+      scenario === "ghes-collab-wait-then-ready" ||
+      scenario === "collab-third-party-thread" ||
+      scenario === "collab-user-403"
+    ) {
+      const replier = scenario === "collab-third-party-thread" ? "carol" : "bob";
+      nodes = [{
+        id: "PRRT_bot_collab",
+        isResolved: false,
+        isOutdated: false,
+        path: "src/app.ts",
+        line: 12,
+        comments: {
+          totalCount: 2,
+          nodes: [{ body: "fix bug", createdAt: "2026-12-08T00:00:00Z", authorAssociation: "NONE", author: { __typename: "Bot", login: "coderabbitai" } }],
+        },
+        lastComments: {
+          nodes: [{ body: "fixed in abc", createdAt: "2026-12-08T00:05:00Z", authorAssociation: "COLLABORATOR", author: { __typename: "User", login: replier } }],
+        },
+      }];
+    }
     process.stdout.write(JSON.stringify({
       data: { repository: { pullRequest: { reviews: { totalCount: 1 }, comments: { totalCount: 0 }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } }
     }) + "\\n");
@@ -68,7 +99,12 @@ if (args[0] === "api" && args[1] === "graphql") {
     let checkStatus = "COMPLETED";
     let conclusion = "SUCCESS";
     let rollupState = "SUCCESS";
-    if (scenario === "wait-then-ready" || scenario === "ghes-wait-then-ready") {
+    if (
+      scenario === "wait-then-ready" ||
+      scenario === "ghes-wait-then-ready" ||
+      scenario === "collab-wait-then-ready" ||
+      scenario === "ghes-collab-wait-then-ready"
+    ) {
       const count = fs.existsSync(${JSON.stringify(stateFile)})
         ? Number(fs.readFileSync(${JSON.stringify(stateFile)}, "utf8"))
         : 0;
@@ -159,6 +195,7 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
           .split("\n")
           .map((l: string) => JSON.parse(l) as string[]);
         expect(ghCalls.filter((a: string[]) => a[0] === "api").every((a: string[]) => !a.includes("--hostname"))).toBe(true);
+        expect(ghCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user")).toHaveLength(0);
 
         const oncePretty = run(["--once", "--pr", "76", "--pretty"]);
         expect(oncePretty.status).toBe(0);
@@ -190,6 +227,59 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
 
         expect(run(["--watch", "--pr", "76"], "conflict").status).toBe(2);
         expect(run(["--watch", "--pr", "76"], "thread").status).toBe(3);
+        const threadCalls = require("node:fs")
+          .readFileSync(logFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((l: string) => JSON.parse(l) as string[]);
+        expect(threadCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user")).toHaveLength(0);
+
+        const collabWatch = run(["--watch", "--pr", "76", "--interval", "0.05"], "collab-wait-then-ready");
+        expect(collabWatch.status).toBe(0);
+        const collabEvents = collabWatch.stdout.trim().split("\n").map((line) => JSON.parse(line));
+        expect(collabEvents.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
+        const collabCalls = require("node:fs")
+          .readFileSync(logFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((l: string) => JSON.parse(l) as string[]);
+        expect(collabCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user")).toHaveLength(1);
+
+        const ghesCollabWatch = run(["--watch", "--pr", "76", "-R", "ghe.example.com/owner/repo", "--interval", "0.05"], "ghes-collab-wait-then-ready");
+        expect(ghesCollabWatch.status).toBe(0);
+        const ghesCollabCalls = require("node:fs")
+          .readFileSync(logFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((l: string) => JSON.parse(l) as string[]);
+        const ghesUserCalls = ghesCollabCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user");
+        expect(ghesUserCalls).toHaveLength(1);
+        expect(ghesUserCalls[0]).toContain("--hostname");
+        expect(ghesUserCalls[0]).toContain("ghe.example.com");
+
+        const thirdPartyRes = run(["--watch", "--pr", "76"], "collab-third-party-thread");
+        expect(thirdPartyRes.status).toBe(6);
+        expect(JSON.parse(thirdPartyRes.stdout)).toMatchObject({
+          kind: "BLOCKER",
+          exitCode: 6,
+          blocker: {
+            kind: "merge-gate",
+            reason: "bot-thread-handoff",
+            threads: [{ humanHoldReason: "third-party-reply" }],
+          },
+        });
+
+        const user403Res = run(["--watch", "--pr", "76"], "collab-user-403");
+        expect(user403Res.status).toBe(6);
+        expect(JSON.parse(user403Res.stdout)).toMatchObject({
+          kind: "BLOCKER",
+          exitCode: 6,
+          blocker: {
+            kind: "merge-gate",
+            reason: "bot-thread-handoff",
+            threads: [{ humanHoldReason: "actor-unavailable" }],
+          },
+        });
         expect(run(["--watch", "--pr", "76"], "draft").status).toBe(6);
         expect(run(["--once", "--pr", "76"], "auth-fail").status).toBe(7);
       } finally {

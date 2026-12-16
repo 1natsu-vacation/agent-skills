@@ -21,10 +21,15 @@ function ciCell(s: T.PrSnapshot): string {
 
 function reviewCell(s: T.PrSnapshot): string {
   if (s.kind !== "open") return "\u2014";
-  const actionable = s.threads.filter((t) => !t.awaitingResolution).length;
-  const awaiting = s.threads.length - actionable;
-  if (actionable === 0 && awaiting === 0) return "clear";
-  return awaiting === 0 ? `${actionable} actionable` : `${actionable} actionable, ${awaiting} awaiting-bot`;
+  const actionable = s.threads.filter((t) => !t.awaitingResolution && t.humanHoldReason === null).length;
+  const handoff = s.threads.filter((t) => t.humanHoldReason !== null).length;
+  const awaiting = s.threads.filter((t) => t.awaitingResolution).length;
+  if (actionable === 0 && handoff === 0 && awaiting === 0) return "clear";
+  const parts: string[] = [];
+  if (actionable > 0) parts.push(`${actionable} actionable`);
+  if (handoff > 0) parts.push(`${handoff} handoff`);
+  if (awaiting > 0) parts.push(`${awaiting} awaiting-bot`);
+  return parts.join(", ");
 }
 
 function mergeCell(s: T.PrSnapshot): string {
@@ -80,7 +85,14 @@ function renderBlocker(blocker: Extract<T.TerminalVerdict, { readonly kind: "BLO
       return ["BLOCKER: failing-checks", `pr=#${blocker.pr.number}`, `failed=${failed.length}`, ...details].join("\n");
     }
     case "merge-gate":
-      return [`BLOCKER: ${blocker.reason}`, `pr=#${blocker.pr.number}`, `mergeStateStatus=${blocker.facts.mergeStateStatus}`, `reviewDecision=${blocker.facts.reviewDecision ?? "null"}`, `isDraft=${blocker.facts.isDraft}`].join("\n");
+      return [
+        `BLOCKER: ${blocker.reason}`,
+        `pr=#${blocker.pr.number}`,
+        `mergeStateStatus=${blocker.facts.mergeStateStatus}`,
+        `reviewDecision=${blocker.facts.reviewDecision ?? "null"}`,
+        `isDraft=${blocker.facts.isDraft}`,
+        ...(blocker.reason === "bot-thread-handoff" ? blocker.threads.map(threadLine) : []),
+      ].join("\n");
     case "status-query":
       return ["BLOCKER: status-query", `failures=${blocker.failures}`, `retryable=${blocker.failure.retryable}`, `detail=${sanitizeTerminal(blocker.failure.detail)}`].join("\n");
     default: { const exhaustive: never = blocker; return exhaustive; }

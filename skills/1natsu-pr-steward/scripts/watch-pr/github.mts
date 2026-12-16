@@ -246,6 +246,12 @@ export function parsePullRequest(value: unknown): T.PullRequestFacts {
   };
 }
 
+export function parseViewerLogin(value: unknown): string | null {
+  const object = record(value, "viewer");
+  if (!("login" in object) || object.login === null) return null;
+  return optionalLogin(object.login, "viewer.login");
+}
+
 export function isBotAuthor(author: { readonly typename: string | null; readonly login: string | null } | null): boolean {
   if (author === null) return false;
   if (author.typename === "Bot") return true;
@@ -303,17 +309,45 @@ export function parseReviewThreadPage(value: unknown): T.ReviewThreadPage {
   return { threads, reviewCount, issueCommentCount, endCursor: parseEndCursor(reviewThreads.pageInfo, "reviewThreads.pageInfo") };
 }
 
-export function buildReviewThreads(rawThreads: readonly T.RawReviewThread[], prAuthorLogin: string | null): readonly T.ReviewThread[] {
+function candidateBotReplyLogin(t: T.RawReviewThread): string | null {
+  if (t.isResolved || !(t.firstComment?.isBot ?? false) || t.commentCount < 2) return null;
+  if (t.lastComment === null || t.lastComment.isBot) return null;
+  const lastLogin = t.lastComment.authorLogin?.toLowerCase() ?? null;
+  const firstLogin = t.firstComment?.authorLogin?.toLowerCase() ?? null;
+  return lastLogin !== null && lastLogin !== firstLogin ? lastLogin : null;
+}
+
+export function needsActorLookup(rawThreads: readonly T.RawReviewThread[], prAuthorLogin: string | null): boolean {
   const normalizedAuthor = prAuthorLogin?.toLowerCase() ?? null;
+  return rawThreads.some((t) => {
+    const lastLogin = candidateBotReplyLogin(t);
+    return lastLogin !== null && lastLogin !== normalizedAuthor;
+  });
+}
+
+export function buildReviewThreads(
+  rawThreads: readonly T.RawReviewThread[],
+  prAuthorLogin: string | null,
+  actorLogin: string | null = null
+): readonly T.ReviewThread[] {
+  const normalizedAuthor = prAuthorLogin?.toLowerCase() ?? null;
+  const normalizedActor = actorLogin?.toLowerCase() ?? null;
   return rawThreads.filter((t) => !t.isResolved).map((t) => {
     const isBot = t.firstComment?.isBot ?? false;
-    const firstLogin = t.firstComment?.authorLogin?.toLowerCase() ?? null;
-    const lastLogin = t.lastComment?.authorLogin?.toLowerCase() ?? null;
+    const lastLogin = candidateBotReplyLogin(t);
     const awaitingResolution =
-      isBot && t.commentCount >= 2 && normalizedAuthor !== null && lastLogin === normalizedAuthor && firstLogin !== normalizedAuthor;
+      lastLogin !== null &&
+      ((normalizedAuthor !== null && lastLogin === normalizedAuthor) ||
+        (normalizedActor !== null && lastLogin === normalizedActor));
+    const humanHoldReason: T.HumanHoldReason | null =
+      lastLogin === null || awaitingResolution
+        ? null
+        : normalizedActor !== null
+          ? "third-party-reply"
+          : "actor-unavailable";
     return {
       id: t.id, isOutdated: t.isOutdated, path: t.path, line: t.line, commentCount: t.commentCount,
-      firstComment: t.firstComment, lastComment: t.lastComment, isBot, awaitingResolution,
+      firstComment: t.firstComment, lastComment: t.lastComment, isBot, awaitingResolution, humanHoldReason,
     };
   });
 }
@@ -387,6 +421,11 @@ export class GhGitHubReader implements T.GitHubReader {
     if (after !== null) extra.push("-f", `after=${after}`);
     return parseCheckRollupPage(await runJson(graphqlArgs(context, CHECK_ROLLUP_QUERY, extra), options?.timeoutMs), after === null);
   }
+  async viewerLogin(host: string, options?: T.ReadOptions): Promise<string | null> {
+    const argv: [string, ...string[]] = ["gh", "api", "user"];
+    if (host !== "github.com") argv.push("--hostname", host);
+    return parseViewerLogin(await runJson(argv, options?.timeoutMs));
+  }
 }
 
 async function paginate<P extends { readonly endCursor: string | null }>(
@@ -413,16 +452,35 @@ export type ReadOptionsProvider = T.ReadOptions | (() => T.ReadOptions | undefin
 const resolveReadOptions = (options?: ReadOptionsProvider): T.ReadOptions | undefined =>
   typeof options === "function" ? options() : options;
 
+export async function readViewerLogin(
+  reader: T.GitHubReader,
+  host: string,
+  options?: T.ReadOptions
+): Promise<string | null> {
+  if (reader.viewerLogin === undefined) return null;
+  try {
+    return await reader.viewerLogin(host, options);
+  } catch (error) {
+    if (error instanceof WatcherQueryError && !error.failure.retryable) return null;
+    throw error;
+  }
+}
+
 export async function resolveReviewThreads(
   reader: T.GitHubReader,
   context: T.PrContext,
   prAuthorLogin: string | null,
-  options?: ReadOptionsProvider
+  options?: ReadOptionsProvider,
+  resolveActorLogin?: () => Promise<string | null>
 ): Promise<{ readonly threads: readonly T.ReviewThread[]; readonly reviewCount: number; readonly issueCommentCount: number }> {
   const pages = await paginate((after) => reader.reviewThreadPage(context, after, resolveReadOptions(options)), "reviewThreads.pageInfo.endCursor");
   const last = pages[pages.length - 1];
+  const rawThreads = pages.flatMap((p) => p.threads);
+  const actorLogin = needsActorLookup(rawThreads, prAuthorLogin)
+    ? await (resolveActorLogin ?? (() => readViewerLogin(reader, context.host, resolveReadOptions(options))))()
+    : null;
   return {
-    threads: buildReviewThreads(pages.flatMap((p) => p.threads), prAuthorLogin),
+    threads: buildReviewThreads(rawThreads, prAuthorLogin, actorLogin),
     reviewCount: last.reviewCount,
     issueCommentCount: last.issueCommentCount,
   };

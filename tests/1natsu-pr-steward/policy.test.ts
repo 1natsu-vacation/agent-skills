@@ -435,4 +435,137 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     expect(seenTargets[0]).toEqual({ kind: "query", pr: null, repo: null });
     expect(seenTargets[1]).toMatchObject({ kind: "context", context: defaultContext(42) });
   });
+
+  it("caches viewerLogin per host across watch polls for collaborator replies while blocking third-party replies", async () => {
+    const collabThread = rawThread({
+      id: "PRRT_collab",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
+    });
+    let poll = 0;
+    const base = fakeReader({ facts: { authorLogin: "alice" }, rawThreads: [collabThread], viewerLogin: "bob" });
+    const reader: GitHubReader = {
+      ...base,
+      async checkRollupPage(_ctx, _oid, _after) {
+        poll += 1;
+        return poll === 1
+          ? { headRollupState: "PENDING", checks: [pendingCheck()], endCursor: null }
+          : { headRollupState: "SUCCESS", checks: [passingCheck()], endCursor: null };
+      },
+    };
+    const { clock } = fakeClock();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runWatch({
+      reader,
+      clock,
+      emit: (e) => emitted.push(e),
+      target: { kind: "query", pr: null, repo: null },
+      options: { ...defaultPolling, interval: 5 },
+    });
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+    expect(emitted.map((e) => e.kind)).toEqual(["WAITING"]);
+    expect(base.calls.filter((c) => c === "viewerLogin:github.com")).toHaveLength(1);
+
+    const thirdPartyThread = rawThread({
+      id: "PRRT_carol",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "still need change", createdAt: "t2" },
+    });
+    const thirdPartyVerdict = await runWatch({
+      reader: fakeReader({ facts: { authorLogin: "alice" }, rawThreads: [thirdPartyThread], viewerLogin: "bob" }),
+      clock: fakeClock().clock,
+      emit: () => {},
+      target: { kind: "query", pr: null, repo: null },
+      options: defaultPolling,
+    });
+    expect(thirdPartyVerdict).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 6,
+      blocker: { kind: "merge-gate", reason: "bot-thread-handoff" },
+    });
+    if (thirdPartyVerdict.kind === "BLOCKER" && thirdPartyVerdict.blocker.kind === "merge-gate" && thirdPartyVerdict.blocker.reason === "bot-thread-handoff") {
+      expect(thirdPartyVerdict.blocker.threads[0].humanHoldReason).toBe("third-party-reply");
+    }
+
+    const humanThread = rawThread({ id: "PRRT_human" });
+    const mixedSnap = await readSnapshot({
+      reader: fakeReader({ facts: { authorLogin: "alice" }, rawThreads: [humanThread, thirdPartyThread], viewerLogin: "bob" }),
+      target: { kind: "query", pr: null, repo: null },
+    });
+    const mixedDecision = classifyPr(mixedSnap);
+    expect(mixedDecision).toMatchObject({ kind: "blocker", blocker: { kind: "review-threads" } });
+    if (mixedDecision.kind === "blocker" && mixedDecision.blocker.kind === "review-threads") {
+      expect(mixedDecision.blocker.threads.map((t) => t.id)).toEqual(["PRRT_human"]);
+    }
+  });
+
+  it("retries transient viewerLogin errors without caching failure and degrades permanent viewerLogin errors to bot-thread-handoff after CI", async () => {
+    const collabThread = rawThread({
+      id: "PRRT_collab",
+      commentCount: 2,
+      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
+      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
+    });
+    let viewerCalls = 0;
+    const transientReader = fakeReader({
+      facts: { authorLogin: "alice" },
+      rawThreads: [collabThread],
+      viewerLogin: async () => {
+        viewerCalls += 1;
+        if (viewerCalls === 1) {
+          throw new WatcherQueryError({ kind: "command-exit", retryable: true, code: 1, detail: "HTTP 502" });
+        }
+        return "bob";
+      },
+    });
+    const emitted: ProgressVerdict[] = [];
+    const transientVerdict = await runWatch({
+      reader: transientReader,
+      clock: fakeClock().clock,
+      emit: (e) => emitted.push(e),
+      target: { kind: "query", pr: null, repo: null },
+      options: defaultPolling,
+    });
+    expect(emitted.map((e) => e.kind)).toEqual(["RETRY"]);
+    expect(transientVerdict).toMatchObject({ kind: "READY", exitCode: 0 });
+    expect(viewerCalls).toBe(2);
+
+    let permPoll = 0;
+    const permBase = fakeReader({
+      facts: { authorLogin: "alice" },
+      rawThreads: [collabThread],
+      viewerLogin: async () => {
+        throw new WatcherQueryError({ kind: "command-exit", retryable: false, code: 1, detail: "HTTP 403" });
+      },
+    });
+    const permanentReader: GitHubReader = {
+      ...permBase,
+      async checkRollupPage(_ctx, _oid, _after) {
+        permPoll += 1;
+        return permPoll === 1
+          ? { headRollupState: "PENDING", checks: [pendingCheck()], endCursor: null }
+          : { headRollupState: "SUCCESS", checks: [passingCheck()], endCursor: null };
+      },
+    };
+    const permEmitted: ProgressVerdict[] = [];
+    const permanentVerdict = await runWatch({
+      reader: permanentReader,
+      clock: fakeClock().clock,
+      emit: (e) => permEmitted.push(e),
+      target: { kind: "query", pr: null, repo: null },
+      options: { ...defaultPolling, interval: 5 },
+    });
+    expect(permEmitted.map((e) => e.kind)).toEqual(["WAITING"]);
+    expect(permanentVerdict).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 6,
+      blocker: { kind: "merge-gate", reason: "bot-thread-handoff" },
+    });
+    expect(permBase.calls.filter((c) => c === "viewerLogin:github.com")).toHaveLength(1);
+    if (permanentVerdict.kind === "BLOCKER" && permanentVerdict.blocker.kind === "merge-gate" && permanentVerdict.blocker.reason === "bot-thread-handoff") {
+      expect(permanentVerdict.blocker.threads[0].humanHoldReason).toBe("actor-unavailable");
+    }
+  });
 });

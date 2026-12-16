@@ -240,5 +240,29 @@ describe("renderJson & renderPretty", () => {
       blocker: dec.blocker,
     });
     expect(JSON.parse(jsonOut).blocker.threads[0].firstComment.body).toBe("line1\x1b[31mRED\r\nline2\u0007");
+
+    const handoffSnap = await readSnapshot({
+      reader: fakeReader({
+        facts: { authorLogin: "alice" },
+        viewerLogin: "bob",
+        rawThreads: [
+          rawThread({
+            id: "PRRT_handoff",
+            commentCount: 2,
+            firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "bug", createdAt: "t1" },
+            lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "check", createdAt: "t2" },
+          }),
+        ],
+      }),
+      target: { kind: "query", pr: null, repo: null },
+    });
+    const handoffDec = classifyPr(handoffSnap);
+    if (handoffDec.kind !== "blocker" || handoffDec.blocker.kind !== "merge-gate") throw new Error("expected merge-gate");
+    expect(
+      renderPretty({ ...env, mode: "once", kind: "SNAPSHOT", terminal: true, exitCode: 0, snapshot: handoffSnap, decision: handoffDec })
+    ).toContain("1 handoff");
+    const handoffPretty = renderPretty({ ...env, mode: "watch", kind: "BLOCKER", terminal: true, exitCode: 6, blocker: handoffDec.blocker });
+    expect(handoffPretty).toContain("BLOCKER: bot-thread-handoff");
+    expect(handoffPretty).toContain("PRRT_handoff");
   });
 });

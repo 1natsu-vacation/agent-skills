@@ -1,6 +1,7 @@
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
   WatcherQueryError,
+  readViewerLogin,
   resolveCheckRollup,
   resolveReviewThreads,
 } from "./github.mts";
@@ -74,6 +75,7 @@ export async function readSnapshot(args: {
   readonly clock?: WatchClock;
   readonly deadlineMs?: number | null;
   readonly onContext?: (context: T.PrContext) => void;
+  readonly resolveActorLogin?: (host: string, options?: T.ReadOptions) => Promise<string | null>;
 }): Promise<T.PrSnapshot> {
   const getOptions = readOptionsProvider(args);
   const facts = await args.reader.pullRequest(args.target, getOptions());
@@ -83,8 +85,11 @@ export async function readSnapshot(args: {
   if (facts.headRefOid === null) {
     throw new WatcherQueryError({ kind: "missing-key", retryable: true, detail: "open pull request missing headRefOid" });
   }
+  const actorResolver = args.resolveActorLogin
+    ? () => args.resolveActorLogin!(facts.context.host, getOptions())
+    : undefined;
   const [threadsRes, rollupRes] = await Promise.allSettled([
-    resolveReviewThreads(args.reader, facts.context, facts.authorLogin, getOptions),
+    resolveReviewThreads(args.reader, facts.context, facts.authorLogin, getOptions, actorResolver),
     resolveCheckRollup(args.reader, facts.context, facts.headRefOid, getOptions),
   ]);
   const rejected = [threadsRes, rollupRes]
@@ -127,8 +132,9 @@ export function classifyPr(snapshot: T.PrSnapshot, allowDraft = false): T.PrDeci
   if (facts.mergeStateStatus === "BEHIND") {
     return { kind: "blocker", blocker: { kind: "behind-base", pr: snapshot.context, facts } };
   }
-  const actionable = nonEmpty(snapshot.threads.filter((t) => !t.awaitingResolution));
+  const actionable = nonEmpty(snapshot.threads.filter((t) => !t.awaitingResolution && t.humanHoldReason === null));
   const awaiting = snapshot.threads.filter((t) => t.awaitingResolution);
+  const handoffThreads = nonEmpty(snapshot.threads.filter((t) => t.humanHoldReason !== null));
   if (actionable !== null) {
     return {
       kind: "blocker",
@@ -165,6 +171,9 @@ export function classifyPr(snapshot: T.PrSnapshot, allowDraft = false): T.PrDeci
   }
   if (!isReadyMergeState(facts.mergeStateStatus)) {
     return { kind: "blocker", blocker: { kind: "merge-gate", pr: snapshot.context, reason: "merge-blocked", facts } };
+  }
+  if (handoffThreads !== null) {
+    return { kind: "blocker", blocker: { kind: "merge-gate", pr: snapshot.context, reason: "bot-thread-handoff", facts, threads: handoffThreads } };
   }
   if (facts.headRefOid === null) {
     throw new WatcherQueryError({ kind: "missing-key", retryable: true, detail: "open pull request missing headRefOid" });
@@ -275,6 +284,13 @@ export async function runWatch(args: {
   const deadlineMs = args.options.timeout > 0 ? args.clock.nowMs() + args.options.timeout * 1_000 : null;
   let currentTarget = args.target;
   let failures = 0;
+  const cachedActorByHost = new Map<string, string | null>();
+  const resolveActorLogin = async (host: string, opts?: T.ReadOptions): Promise<string | null> => {
+    if (cachedActorByHost.has(host)) return cachedActorByHost.get(host) ?? null;
+    const login = await readViewerLogin(args.reader, host, opts);
+    cachedActorByHost.set(host, login);
+    return login;
+  };
 
   const remainingMs = (): number | null => (deadlineMs === null ? null : Math.max(0, deadlineMs - args.clock.nowMs()));
   const deadlineExpired = (): boolean => deadlineMs !== null && args.clock.nowMs() >= deadlineMs;
@@ -293,6 +309,7 @@ export async function runWatch(args: {
         clock: args.clock,
         deadlineMs,
         onContext: (context) => { currentTarget = { kind: "context", context }; },
+        resolveActorLogin,
       });
       failures = 0;
     } catch (error) {

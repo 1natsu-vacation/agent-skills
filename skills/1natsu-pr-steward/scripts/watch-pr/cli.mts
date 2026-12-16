@@ -23,7 +23,7 @@ Options:
   --timeout <seconds>            Deadline in seconds; 0 disables it (default: 0)
   --max-query-errors <count>     Consecutive transient query-error limit (default: 5)
   --allow-draft                  Do not stop on draft-pr merge gate in --watch
-  --pretty                       Render human-readable text instead of JSON
+  --pretty                       Render lossy human-readable summary instead of JSON (human display only; omit for agents)
   -h, --help                     Show this help message
 `;
 
