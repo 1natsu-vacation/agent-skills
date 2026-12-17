@@ -1,25 +1,50 @@
 import { describe, expect, it } from "bun:test";
 import {
-  WatcherQueryError,
+  GhPrProvider,
+  type RawReviewThread,
   buildReviewThreads,
   isBotAuthor,
   isPermanentGhError,
   mapRollupNode,
-  needsActorLookup,
+  normalizeChecksSnapshot,
   parseCheckRollupPage,
   parsePrUrl,
   parsePullRequest,
   parseReviewThreadPage,
   parseViewerLogin,
-  readViewerLogin,
-  resolveCheckRollup,
-  resolveReviewThreads,
   runCommand,
   runJson,
-} from "../../skills/1natsu-pr-steward/scripts/watch-pr/github.mts";
-import { defaultContext, fakeReader, passingCheck, rawThread } from "./fakes.test-helper.ts";
+} from "../../skills/1natsu-pr-steward/scripts/watch-pr/adapters/github.mts";
+import { WatcherQueryError } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
+import { defaultContext, passingCheck } from "./fakes.test-helper.ts";
 
-describe("PR URL & PullRequestFacts parsing", () => {
+function rawThread(overrides: Partial<RawReviewThread> = {}): RawReviewThread {
+  const firstComment =
+    overrides.firstComment !== undefined
+      ? overrides.firstComment
+      : {
+          authorLogin: "reviewer",
+          authorAssociation: "MEMBER",
+          isBot: false,
+          body: "Please fix this",
+          createdAt: "2026-12-08T00:00:00Z",
+        };
+  return {
+    id: overrides.id ?? "PRRT_1",
+    isResolved: overrides.isResolved ?? false,
+    isOutdated: overrides.isOutdated ?? false,
+    path: overrides.path !== undefined ? overrides.path : "src/index.ts",
+    line: overrides.line !== undefined ? overrides.line : 10,
+    commentCount: overrides.commentCount ?? 1,
+    firstComment,
+    lastComment:
+      overrides.lastComment !== undefined
+        ? overrides.lastComment
+        : firstComment,
+  };
+}
+
+describe("PR URL & PullRequestFacts normalization", () => {
   const baseRaw = {
     number: 76,
     url: "https://github.com/1natsu-vacation/agent-skills/pull/76",
@@ -33,6 +58,8 @@ describe("PR URL & PullRequestFacts parsing", () => {
     baseRefName: "main",
     author: { login: "1natsu172", is_bot: false },
     mergedAt: null,
+    headRepository: { name: "agent-skills" },
+    headRepositoryOwner: { login: "1natsu-vacation" },
   };
 
   it("extracts host/owner/repo/number from github.com and GHES URLs", () => {
@@ -71,12 +98,81 @@ describe("PR URL & PullRequestFacts parsing", () => {
     }
   });
 
-  it("normalizes empty reviewDecision and empty author.login to null and accepts null author", () => {
-    const parsed = parsePullRequest({ ...baseRaw, reviewDecision: "", author: null });
-    expect(parsed.reviewDecision).toBeNull();
-    expect(parsed.authorLogin).toBeNull();
-    expect(parsed.context.owner).toBe("1natsu-vacation");
-    expect(parsePullRequest({ ...baseRaw, author: { login: "" } }).authorLogin).toBeNull();
+  it("normalizes lifecycle, mergeability, approvalState, and nullable author", () => {
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "", author: null }),
+    ).toMatchObject({
+      lifecycle: "open",
+      mergeability: "clean",
+      approvalState: "none",
+      authorLogin: null,
+    });
+    expect(
+      parsePullRequest({ ...baseRaw, author: { login: "" } }).authorLogin,
+    ).toBeNull();
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        state: "MERGED",
+        mergedAt: "2026-12-08T00:00:00Z",
+      }).lifecycle,
+    ).toBe("merged");
+    expect(parsePullRequest({ ...baseRaw, state: "CLOSED" }).lifecycle).toBe(
+      "closed",
+    );
+
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        mergeable: "CONFLICTING",
+        mergeStateStatus: "CLEAN",
+      }).mergeability,
+    ).toBe("conflicts");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "DIRTY" }).mergeability,
+    ).toBe("conflicts");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "CONFLICTING" })
+        .mergeability,
+    ).toBe("conflicts");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "BEHIND" }).mergeability,
+    ).toBe("behind");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "UNKNOWN" })
+        .mergeability,
+    ).toBe("computing");
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        mergeable: "UNKNOWN",
+        mergeStateStatus: "CLEAN",
+      }).mergeability,
+    ).toBe("computing");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "BLOCKED" })
+        .mergeability,
+    ).toBe("blocked");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "UNSTABLE" })
+        .mergeability,
+    ).toBe("clean");
+
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "APPROVED" })
+        .approvalState,
+    ).toBe("approved");
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "REVIEW_REQUIRED" })
+        .approvalState,
+    ).toBe("review-required");
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "CHANGES_REQUESTED" })
+        .approvalState,
+    ).toBe("changes-requested");
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: null }).approvalState,
+    ).toBe("none");
   });
 
   it("fails closed on unknown enums or mismatched PR number as WatcherQueryError", () => {
@@ -87,159 +183,511 @@ describe("PR URL & PullRequestFacts parsing", () => {
       { ...baseRaw, state: "UNKNOWN" },
       { ...baseRaw, number: 999 },
       { ...baseRaw, number: "76" },
+      { ...baseRaw, headRepository: 123 },
+      { ...baseRaw, headRepositoryOwner: "1natsu-vacation" },
     ]) {
       expect(() => parsePullRequest(mutated)).toThrow(WatcherQueryError);
     }
   });
+
+  it("parses headRepo for same-repo, fork PRs, and deleted forks without altering upstream context", () => {
+    expect(parsePullRequest(baseRaw).headRepo).toEqual({
+      host: "github.com",
+      owner: "1natsu-vacation",
+      repo: "agent-skills",
+    });
+
+    const forkParsed = parsePullRequest({
+      ...baseRaw,
+      headRepository: { name: "my-fork-skills" },
+      headRepositoryOwner: { login: "contributor" },
+    });
+    expect(forkParsed.context).toMatchObject({
+      host: "github.com",
+      owner: "1natsu-vacation",
+      repo: "agent-skills",
+    });
+    expect(forkParsed.headRepo).toEqual({
+      host: "github.com",
+      owner: "contributor",
+      repo: "my-fork-skills",
+    });
+
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        headRepository: null,
+        headRepositoryOwner: null,
+      }).headRepo,
+    ).toBeNull();
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        headRepository: null,
+        headRepositoryOwner: { login: "contributor" },
+      }).headRepo,
+    ).toBeNull();
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        headRepository: { name: "" },
+        headRepositoryOwner: { login: "contributor" },
+      }).headRepo,
+    ).toBeNull();
+  });
 });
 
-describe("isBotAuthor and awaitingResolution", () => {
+describe("mergeStateStatus x headRollupState normalization", () => {
+  it("maps BLOCKED x ERROR/FAILURE to rejected while keeping BLOCKED x non-error non-rejected", () => {
+    expect(
+      normalizeChecksSnapshot({
+        checks: [passingCheck()],
+        mergeStateStatus: "BLOCKED",
+        headRollupState: "FAILURE",
+      }).rollupState,
+    ).toBe("rejected");
+    expect(
+      normalizeChecksSnapshot({
+        checks: [passingCheck()],
+        mergeStateStatus: "BLOCKED",
+        headRollupState: "ERROR",
+      }).rollupState,
+    ).toBe("rejected");
+    expect(
+      normalizeChecksSnapshot({
+        checks: [],
+        mergeStateStatus: "BLOCKED",
+        headRollupState: "PENDING",
+      }).rollupState,
+    ).toBe("pending");
+    expect(
+      normalizeChecksSnapshot({
+        checks: [],
+        mergeStateStatus: "BLOCKED",
+        headRollupState: "EXPECTED",
+      }).rollupState,
+    ).toBe("pending");
+    expect(
+      normalizeChecksSnapshot({
+        checks: [passingCheck()],
+        mergeStateStatus: "BLOCKED",
+        headRollupState: "SUCCESS",
+      }).rollupState,
+    ).toBe("clean");
+    expect(
+      normalizeChecksSnapshot({
+        checks: [],
+        mergeStateStatus: "BLOCKED",
+        headRollupState: null,
+      }).rollupState,
+    ).toBeNull();
+    expect(
+      normalizeChecksSnapshot({
+        checks: [],
+        mergeStateStatus: "UNSTABLE",
+        headRollupState: "FAILURE",
+      }).rollupState,
+    ).toBe("failed");
+    expect(
+      normalizeChecksSnapshot({
+        checks: [passingCheck()],
+        mergeStateStatus: "CLEAN",
+        headRollupState: "SUCCESS",
+      }).rollupState,
+    ).toBe("clean");
+  });
+});
+
+describe("isBotAuthor and 10-case awaitingResolution truth table", () => {
   it("detects Bot via __typename=Bot or non-User [bot] suffix only", () => {
     expect(isBotAuthor({ typename: "Bot", login: "coderabbitai" })).toBe(true);
-    expect(isBotAuthor({ typename: "Bot", login: "qodo-code-review" })).toBe(true);
-    expect(isBotAuthor({ typename: null, login: "dependabot[bot]" })).toBe(true);
-    expect(isBotAuthor({ typename: "Mannequin", login: "ci-app[BOT]" })).toBe(true);
+    expect(isBotAuthor({ typename: "Bot", login: "qodo-code-review" })).toBe(
+      true,
+    );
+    expect(isBotAuthor({ typename: null, login: "dependabot[bot]" })).toBe(
+      true,
+    );
+    expect(isBotAuthor({ typename: "Mannequin", login: "ci-app[BOT]" })).toBe(
+      true,
+    );
     expect(isBotAuthor({ typename: "User", login: "human[bot]" })).toBe(false);
     expect(isBotAuthor({ typename: "User", login: "bugbot" })).toBe(false);
     expect(isBotAuthor(null)).toBe(false);
   });
 
-  it("marks only bot threads with PR author last reply as awaitingResolution", () => {
-    const botAwaiting = rawThread({
-      id: "PRRT_bot_replied",
-      commentCount: 2,
-      firstComment: { authorLogin: "qodo-code-review", authorAssociation: "NONE", isBot: true, body: "bug", createdAt: "t1" },
-      lastComment: { authorLogin: "Pr-Author", authorAssociation: "OWNER", isBot: false, body: "fixed", createdAt: "t2" },
+  it("evaluates all 10 awaitingResolution cases, keeps outdated unresolved threads, and excludes resolved", () => {
+    const c = (login: string | null, isBot: boolean) => ({
+      authorLogin: login,
+      authorAssociation: isBot ? "NONE" : "MEMBER",
+      isBot,
+      body: "msg",
+      createdAt: "2026-12-08T00:00:00Z",
     });
+
+    // 1. Bot thread, no reply -> false (actionable)
+    const botOnly = rawThread({
+      id: "1_bot_only",
+      firstComment: c("coderabbitai", true),
+      lastComment: c("coderabbitai", true),
+    });
+    // 2. Bot thread, PR author replied last (case-insensitive) -> true
+    const botAuthorReply = rawThread({
+      id: "2_bot_author",
+      commentCount: 2,
+      firstComment: c("coderabbitai", true),
+      lastComment: c("Pr-Author", false),
+    });
+    // 3. Bot thread, author replied then bot rebutted -> false
     const botRebutted = rawThread({
-      id: "PRRT_bot_rebutted",
+      id: "3_bot_rebutted",
       commentCount: 3,
-      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "bug", createdAt: "t1" },
-      lastComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "still broken", createdAt: "t3" },
+      firstComment: c("coderabbitai", true),
+      lastComment: c("coderabbitai", true),
     });
-    const humanReplied = rawThread({
-      id: "PRRT_human_replied",
+    // 4. Human thread, no reply -> false
+    const humanOnly = rawThread({
+      id: "4_human_only",
+      firstComment: c("reviewer", false),
+      lastComment: c("reviewer", false),
+    });
+    // 5. Human thread, PR author replied last -> true
+    const humanAuthorReply = rawThread({
+      id: "5_human_author",
       commentCount: 2,
-      firstComment: { authorLogin: "teammate", authorAssociation: "MEMBER", isBot: false, body: "please change", createdAt: "t1" },
-      lastComment: { authorLogin: "pr-author", authorAssociation: "OWNER", isBot: false, body: "done", createdAt: "t2" },
+      firstComment: c("reviewer", false),
+      lastComment: c("pr-author", false),
     });
-    const resolved = rawThread({ id: "PRRT_resolved", isResolved: true });
+    // 6. Human thread, author replied then reviewer replied again -> false
+    const humanRebutted = rawThread({
+      id: "6_human_rebutted",
+      commentCount: 3,
+      firstComment: c("reviewer", false),
+      lastComment: c("reviewer", false),
+    });
+    // 7. Third-party human replied last -> false
+    const thirdPartyReply = rawThread({
+      id: "7_third_party",
+      commentCount: 2,
+      firstComment: c("coderabbitai", true),
+      lastComment: c("carol", false),
+    });
+    // 8. Bot reply matching authorLogin (bot author) -> false because !lastComment.isBot
+    const botSelfReply = rawThread({
+      id: "8_bot_self",
+      commentCount: 2,
+      firstComment: c("coderabbitai", true),
+      lastComment: c("pr-author", true),
+    });
+    // 9. Missing lastComment or null lastComment.authorLogin -> false
+    const nullComment = rawThread({
+      id: "9_null_last",
+      commentCount: 0,
+      firstComment: null,
+      lastComment: null,
+    });
+    // 10. Outdated unresolved thread with PR author reply -> kept and true; resolved -> excluded
+    const outdatedAuthor = rawThread({
+      id: "10_outdated",
+      isOutdated: true,
+      commentCount: 2,
+      firstComment: c("reviewer", false),
+      lastComment: c("pr-author", false),
+    });
+    const resolved = rawThread({ id: "11_resolved", isResolved: true });
 
-    const built = buildReviewThreads([botAwaiting, botRebutted, humanReplied, resolved], "pr-author");
-    expect(built.map((t) => [t.id, t.isBot, t.awaitingResolution])).toEqual([
-      ["PRRT_bot_replied", true, true],
-      ["PRRT_bot_rebutted", true, false],
-      ["PRRT_human_replied", false, false],
+    const built = buildReviewThreads(
+      [
+        botOnly,
+        botAuthorReply,
+        botRebutted,
+        humanOnly,
+        humanAuthorReply,
+        humanRebutted,
+        thirdPartyReply,
+        botSelfReply,
+        nullComment,
+        outdatedAuthor,
+        resolved,
+      ],
+      "pr-author",
+    );
+
+    expect(
+      built.map((t) => [t.id, t.isBot, t.isOutdated, t.awaitingResolution]),
+    ).toEqual([
+      ["1_bot_only", true, false, false],
+      ["2_bot_author", true, false, true],
+      ["3_bot_rebutted", true, false, false],
+      ["4_human_only", false, false, false],
+      ["5_human_author", false, false, true],
+      ["6_human_rebutted", false, false, false],
+      ["7_third_party", true, false, false],
+      ["8_bot_self", true, false, false],
+      ["9_null_last", false, false, false],
+      ["10_outdated", false, true, true],
     ]);
+
+    expect(
+      buildReviewThreads([humanAuthorReply], null)[0]?.awaitingResolution,
+    ).toBe(false);
   });
+});
 
-  it("does not mark a bot-authored PR self-thread as awaitingResolution", () => {
-    const selfThread = rawThread({
-      id: "PRRT_self",
-      commentCount: 2,
-      firstComment: { authorLogin: "dependabot", authorAssociation: "NONE", isBot: true, body: "note", createdAt: "t1" },
-      lastComment: { authorLogin: "dependabot", authorAssociation: "NONE", isBot: true, body: "update", createdAt: "t2" },
-    });
-    expect(buildReviewThreads([selfThread], "dependabot")[0]?.awaitingResolution).toBe(false);
-  });
-
-  it("treats actorLogin last replies as awaitingResolution while excluding third-party and bot replies", () => {
-    const actorReplied = rawThread({
-      id: "PRRT_actor",
-      commentCount: 2,
-      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
-      lastComment: { authorLogin: "Bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
-    });
-    const thirdPartyReplied = rawThread({
-      id: "PRRT_third_party",
-      commentCount: 2,
-      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
-      lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "also check this", createdAt: "t2" },
-    });
-    const botAsActorReplied = rawThread({
-      id: "PRRT_bot_actor",
-      commentCount: 2,
-      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
-      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: true, body: "bot reply", createdAt: "t2" },
-    });
-    const selfActor = rawThread({
-      id: "PRRT_self_actor",
-      commentCount: 2,
-      firstComment: { authorLogin: "bob", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
-      lastComment: { authorLogin: "bob", authorAssociation: "NONE", isBot: false, body: "note", createdAt: "t2" },
-    });
-
-    const built = buildReviewThreads([actorReplied, thirdPartyReplied, botAsActorReplied, selfActor], "alice", "bob");
-    expect(built.map((t) => [t.id, t.awaitingResolution, t.humanHoldReason])).toEqual([
-      ["PRRT_actor", true, null],
-      ["PRRT_third_party", false, "third-party-reply"],
-      ["PRRT_bot_actor", false, null],
-      ["PRRT_self_actor", false, null],
-    ]);
-    expect(buildReviewThreads([actorReplied], null, "bob")[0]?.awaitingResolution).toBe(true);
-
-    const unavailableActor = buildReviewThreads([actorReplied], "alice", null);
-    expect(unavailableActor[0]?.awaitingResolution).toBe(false);
-    expect(unavailableActor[0]?.humanHoldReason).toBe("actor-unavailable");
-  });
-
-  it("parses viewer login fail-closed and degrades permanent viewer errors to null", async () => {
+describe("GhPrProvider viewerLogin caching & error handling", () => {
+  it("parses viewer login fail-closed", () => {
     expect(parseViewerLogin({ login: "bob" })).toBe("bob");
     expect(parseViewerLogin({ login: "" })).toBeNull();
     expect(parseViewerLogin({ login: null })).toBeNull();
     expect(parseViewerLogin({})).toBeNull();
     expect(() => parseViewerLogin(null)).toThrow(WatcherQueryError);
     expect(() => parseViewerLogin({ login: 123 })).toThrow(WatcherQueryError);
-
-    expect(await readViewerLogin({ ...fakeReader(), viewerLogin: undefined }, "github.com")).toBeNull();
-    const permanentReader = fakeReader({
-      viewerLogin: async () => {
-        throw new WatcherQueryError({ kind: "command-exit", retryable: false, code: 1, detail: "HTTP 403" });
-      },
-    });
-    expect(await readViewerLogin(permanentReader, "github.com")).toBeNull();
-
-    const transientReader = fakeReader({
-      viewerLogin: async () => {
-        throw new WatcherQueryError({ kind: "command-exit", retryable: true, code: 1, detail: "HTTP 502" });
-      },
-    });
-    await expect(readViewerLogin(transientReader, "github.com")).rejects.toBeInstanceOf(WatcherQueryError);
   });
 
-  it("resolves viewerLogin lazily only when a non-author human replied to an unresolved bot thread", async () => {
-    const ctx = defaultContext(10);
-    const authorReplied = rawThread({
-      id: "PRRT_author",
-      commentCount: 2,
-      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
-      lastComment: { authorLogin: "pr-author", authorAssociation: "OWNER", isBot: false, body: "done", createdAt: "t2" },
+  it("caches viewerLogin once per host, degrades permanent 401/403 to null, and propagates transient errors", async () => {
+    let calls = 0;
+    const cachedProvider = new GhPrProvider({
+      runJson: async (argv) => {
+        calls += 1;
+        expect(argv).toEqual(["gh", "api", "user", "--hostname", "github.com"]);
+        return { login: "alice" };
+      },
     });
-    const humanThread = rawThread({ id: "PRRT_human", commentCount: 2 });
-    const botLast = rawThread({
-      id: "PRRT_bot_last",
-      commentCount: 2,
-      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
-      lastComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "still", createdAt: "t2" },
+    expect(await cachedProvider.viewerLogin("github.com")).toBe("alice");
+    expect(await cachedProvider.viewerLogin("github.com")).toBe("alice");
+    expect(calls).toBe(1);
+
+    let ghesCalls = 0;
+    const permProvider = new GhPrProvider({
+      runJson: async (argv) => {
+        ghesCalls += 1;
+        expect(argv).toEqual([
+          "gh",
+          "api",
+          "user",
+          "--hostname",
+          "ghe.example.com",
+        ]);
+        throw new WatcherQueryError({
+          kind: "command-exit",
+          retryable: false,
+          code: 1,
+          detail: "HTTP 403",
+        });
+      },
     });
-    expect(needsActorLookup([authorReplied, humanThread, botLast], "pr-author")).toBe(false);
+    expect(await permProvider.viewerLogin("ghe.example.com")).toBeNull();
+    expect(await permProvider.viewerLogin("ghe.example.com")).toBeNull();
+    expect(ghesCalls).toBe(1);
 
-    const noLookupReader = fakeReader({ rawThreads: [authorReplied, humanThread, botLast], viewerLogin: "bob" });
-    await resolveReviewThreads(noLookupReader, ctx, "pr-author");
-    expect(noLookupReader.calls.filter((c) => c.startsWith("viewerLogin:"))).toHaveLength(0);
-
-    const collabReplied = rawThread({
-      id: "PRRT_collab",
-      commentCount: 2,
-      firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "nit", createdAt: "t1" },
-      lastComment: { authorLogin: "bob", authorAssociation: "COLLABORATOR", isBot: false, body: "fixed", createdAt: "t2" },
+    let transientCalls = 0;
+    const transientProvider = new GhPrProvider({
+      runJson: async () => {
+        transientCalls += 1;
+        if (transientCalls === 1) {
+          throw new WatcherQueryError({
+            kind: "command-exit",
+            retryable: true,
+            code: 1,
+            detail: "HTTP 502",
+          });
+        }
+        return { login: "alice" };
+      },
     });
-    expect(needsActorLookup([collabReplied], "alice")).toBe(true);
+    await expect(
+      transientProvider.viewerLogin("github.com"),
+    ).rejects.toBeInstanceOf(WatcherQueryError);
+    expect(await transientProvider.viewerLogin("github.com")).toBe("alice");
+    expect(transientCalls).toBe(2);
+  });
 
-    const lookupReader = fakeReader({ rawThreads: [collabReplied], viewerLogin: "bob" });
-    const res = await resolveReviewThreads(lookupReader, ctx, "alice");
-    expect(lookupReader.calls.filter((c) => c === "viewerLogin:github.com")).toHaveLength(1);
-    expect(res.threads[0]?.awaitingResolution).toBe(true);
+  it("links pullRequest mergeStateStatus=BLOCKED to checks rollupState=rejected", async () => {
+    const ctx = defaultContext(76);
+    const provider = new GhPrProvider({
+      runJson: async (argv) => {
+        if (argv[0] === "gh" && argv[1] === "pr") {
+          return {
+            number: 76,
+            url: "https://github.com/owner/repo/pull/76",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            mergeStateStatus: "BLOCKED",
+            reviewDecision: "APPROVED",
+            headRefOid: "deadbeef",
+            headRefName: "feat/x",
+            baseRefName: "main",
+            author: { login: "alice" },
+            mergedAt: null,
+          };
+        }
+        return {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  state: "FAILURE",
+                  contexts: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [],
+                  },
+                },
+              },
+            },
+          },
+        };
+      },
+    });
+    const facts = await provider.pullRequest({
+      kind: "query",
+      pr: ctx.number,
+      repo: "owner/repo",
+    });
+    expect(facts.mergeability).toBe("blocked");
+    const checks = await provider.checks(ctx, "deadbeef");
+    expect(checks.rollupState).toBe("rejected");
+  });
+
+  it("passes --hostname to all gh api calls including github.com", async () => {
+    const seenArgvs: (readonly string[])[] = [];
+    const ctx = defaultContext(76, "github.com");
+    const provider = new GhPrProvider({
+      runJson: async (argv) => {
+        seenArgvs.push(argv);
+        if (argv[0] === "gh" && argv[1] === "pr") {
+          return {
+            number: 76,
+            url: "https://github.com/owner/repo/pull/76",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            mergeStateStatus: "CLEAN",
+            reviewDecision: null,
+            headRefOid: "deadbeef",
+            headRefName: "feat/x",
+            baseRefName: "main",
+            author: { login: "alice" },
+            mergedAt: null,
+            headRepository: { name: "repo" },
+            headRepositoryOwner: { login: "owner" },
+          };
+        }
+        if (argv[2] === "user") return { login: "alice" };
+        if (argv.join(" ").includes("ReviewThreads")) {
+          return {
+            data: {
+              repository: {
+                pullRequest: {
+                  reviews: { totalCount: 0 },
+                  comments: { totalCount: 0 },
+                  reviewThreads: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [],
+                  },
+                },
+              },
+            },
+          };
+        }
+        return {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: null,
+              },
+            },
+          },
+        };
+      },
+    });
+    await provider.pullRequest({ kind: "context", context: ctx });
+    expect(await provider.viewerLogin("github.com")).toBe("alice");
+    await provider.reviewThreads(ctx, "alice");
+    await provider.checks(ctx, "deadbeef");
+    expect(seenArgvs).toHaveLength(4);
+    expect(seenArgvs[0]).toContain("-R");
+    expect(seenArgvs[0]?.[seenArgvs[0].indexOf("-R") + 1]).toBe(
+      "github.com/owner/repo",
+    );
+    for (const argv of seenArgvs.slice(1)) {
+      const idx = argv.indexOf("--hostname");
+      expect(idx).toBeGreaterThan(-1);
+      expect(argv[idx + 1]).toBe("github.com");
+    }
+  });
+
+  it("evaluates getTimeoutMs before each paginated page and aborts page 2 on deadline", async () => {
+    const ctx = defaultContext(76);
+    const seenTimeouts: (number | undefined)[] = [];
+    let now = 0;
+    const deadlineMs = 4_000;
+    const getTimeoutMs = (): number => {
+      const rem = deadlineMs - now;
+      if (rem <= 0) {
+        throw new WatcherQueryError({
+          kind: "command-timeout",
+          retryable: true,
+          detail: "deadline exceeded",
+        });
+      }
+      return rem;
+    };
+
+    const threadProvider = new GhPrProvider({
+      runJson: async (_argv, timeoutMs) => {
+        seenTimeouts.push(timeoutMs);
+        now += 3_000;
+        return {
+          data: {
+            repository: {
+              pullRequest: {
+                reviews: { totalCount: 0 },
+                comments: { totalCount: 0 },
+                reviewThreads: {
+                  pageInfo: {
+                    hasNextPage: seenTimeouts.length === 1,
+                    endCursor: seenTimeouts.length === 1 ? "c1" : null,
+                  },
+                  nodes: [],
+                },
+              },
+            },
+          },
+        };
+      },
+    });
+    await threadProvider.reviewThreads(ctx, "alice", { getTimeoutMs });
+    expect(seenTimeouts).toEqual([4_000, 1_000]);
+
+    seenTimeouts.length = 0;
+    now = 0;
+    const checkProvider = new GhPrProvider({
+      runJson: async (_argv, timeoutMs) => {
+        seenTimeouts.push(timeoutMs);
+        now += 4_500;
+        return {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  state: "SUCCESS",
+                  contexts: {
+                    pageInfo: { hasNextPage: true, endCursor: "c1" },
+                    nodes: [],
+                  },
+                },
+              },
+            },
+          },
+        };
+      },
+    });
+    await expect(
+      checkProvider.checks(ctx, "deadbeef", { getTimeoutMs }),
+    ).rejects.toMatchObject({
+      failure: { kind: "command-timeout", retryable: true },
+    });
+    expect(seenTimeouts).toEqual([4_000]);
   });
 });
 
@@ -295,31 +743,104 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
   });
 
   it("maps CheckRun and StatusContext fail-closed while preserving NEUTRAL/SKIPPED title", () => {
-    expect(mapRollupNode({ __typename: "CheckRun", name: "test", status: "IN_PROGRESS", conclusion: null })).toMatchObject({ kind: "pending" });
-    expect(mapRollupNode({ __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "SUCCESS" })).toMatchObject({ kind: "passed" });
-    expect(mapRollupNode({ __typename: "CheckRun", name: "CodeRabbit", status: "COMPLETED", conclusion: "NEUTRAL", title: "Rate limit exceeded" })).toEqual({
+    expect(
+      mapRollupNode({
+        __typename: "CheckRun",
+        name: "test",
+        status: "IN_PROGRESS",
+        conclusion: null,
+      }),
+    ).toMatchObject({ kind: "pending" });
+    expect(
+      mapRollupNode({
+        __typename: "CheckRun",
+        name: "test",
+        status: "COMPLETED",
+        conclusion: "SUCCESS",
+      }),
+    ).toMatchObject({ kind: "passed" });
+    expect(
+      mapRollupNode({
+        __typename: "CheckRun",
+        name: "CodeRabbit",
+        status: "COMPLETED",
+        conclusion: "NEUTRAL",
+        title: "Rate limit exceeded",
+      }),
+    ).toEqual({
       kind: "skipped",
       name: "CodeRabbit",
       reportedState: "NEUTRAL",
       title: "Rate limit exceeded",
       link: "",
     });
-    expect(mapRollupNode({ __typename: "CheckRun", name: "lint", status: "COMPLETED", conclusion: "SKIPPED", title: null })).toMatchObject({ kind: "skipped", reportedState: "SKIPPED" });
-    expect(mapRollupNode({ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "ACTION_REQUIRED" })).toMatchObject({ kind: "failed", reportedState: "ACTION_REQUIRED" });
-    expect(mapRollupNode({ __typename: "CheckRun", name: "new", status: "COMPLETED", conclusion: "FUTURE_VALUE" })).toMatchObject({ kind: "failed", reportedState: "FUTURE_VALUE" });
-    expect(mapRollupNode({ __typename: "StatusContext", context: "ci", state: "EXPECTED", description: "waiting" })).toMatchObject({ kind: "pending", reportedState: "EXPECTED", title: "waiting" });
-    expect(mapRollupNode({ __typename: "StatusContext", context: "ci", state: "ERROR" })).toMatchObject({ kind: "failed", reportedState: "ERROR" });
+    expect(
+      mapRollupNode({
+        __typename: "CheckRun",
+        name: "lint",
+        status: "COMPLETED",
+        conclusion: "SKIPPED",
+        title: null,
+      }),
+    ).toMatchObject({ kind: "skipped", reportedState: "SKIPPED" });
+    expect(
+      mapRollupNode({
+        __typename: "CheckRun",
+        name: "gate",
+        status: "COMPLETED",
+        conclusion: "ACTION_REQUIRED",
+      }),
+    ).toMatchObject({ kind: "failed", reportedState: "ACTION_REQUIRED" });
+    expect(
+      mapRollupNode({
+        __typename: "CheckRun",
+        name: "new",
+        status: "COMPLETED",
+        conclusion: "FUTURE_VALUE",
+      }),
+    ).toMatchObject({ kind: "failed", reportedState: "FUTURE_VALUE" });
+    expect(
+      mapRollupNode({
+        __typename: "StatusContext",
+        context: "ci",
+        state: "EXPECTED",
+        description: "waiting",
+      }),
+    ).toMatchObject({
+      kind: "pending",
+      reportedState: "EXPECTED",
+      title: "waiting",
+    });
+    expect(
+      mapRollupNode({
+        __typename: "StatusContext",
+        context: "ci",
+        state: "ERROR",
+      }),
+    ).toMatchObject({ kind: "failed", reportedState: "ERROR" });
     expect(mapRollupNode({ __typename: "FutureNode" })).toBeNull();
   });
 
   it("treats null statusCheckRollup as clean zero-CI on page 1 and rejects null on continuation pages or null commit", () => {
-    expect(parseCheckRollupPage({ data: { repository: { object: { statusCheckRollup: null } } } }, true)).toEqual({
+    expect(
+      parseCheckRollupPage(
+        { data: { repository: { object: { statusCheckRollup: null } } } },
+        true,
+      ),
+    ).toEqual({
       headRollupState: null,
       checks: [],
       endCursor: null,
     });
-    expect(() => parseCheckRollupPage({ data: { repository: { object: { statusCheckRollup: null } } } }, false)).toThrow(WatcherQueryError);
-    expect(() => parseCheckRollupPage({ data: { repository: { object: null } } })).toThrow(WatcherQueryError);
+    expect(() =>
+      parseCheckRollupPage(
+        { data: { repository: { object: { statusCheckRollup: null } } } },
+        false,
+      ),
+    ).toThrow(WatcherQueryError);
+    expect(() =>
+      parseCheckRollupPage({ data: { repository: { object: null } } }),
+    ).toThrow(WatcherQueryError);
     expect(() => mapRollupNode({ name: "broken" })).toThrow(WatcherQueryError);
     expect(() => mapRollupNode({ __typename: 123 })).toThrow(WatcherQueryError);
     expect(mapRollupNode({ __typename: "WorkflowRun" })).toBeNull();
@@ -327,47 +848,125 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
 
   it("classifies GraphQL errors into permanent vs transient", () => {
     try {
-      parseCheckRollupPage({ errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }] });
+      parseCheckRollupPage({
+        errors: [
+          { type: "NOT_FOUND", message: "Could not resolve to a Repository" },
+        ],
+      });
       throw new Error("expected throw");
     } catch (error) {
       expect(error).toBeInstanceOf(WatcherQueryError);
       if (!(error instanceof WatcherQueryError)) throw error;
-      expect(error.failure).toMatchObject({ kind: "graphql-error", retryable: false });
+      expect(error.failure).toMatchObject({
+        kind: "graphql-error",
+        retryable: false,
+      });
     }
     try {
-      parseCheckRollupPage({ errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] });
+      parseCheckRollupPage({
+        errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }],
+      });
       throw new Error("expected throw");
     } catch (error) {
       expect(error).toBeInstanceOf(WatcherQueryError);
       if (!(error instanceof WatcherQueryError)) throw error;
-      expect(error.failure).toMatchObject({ kind: "graphql-error", retryable: true });
+      expect(error.failure).toMatchObject({
+        kind: "graphql-error",
+        retryable: true,
+      });
     }
   });
 
   it("paginates threads and checks and fails closed on duplicate cursor loops", async () => {
-    const reader = fakeReader({
-      threadPages: [
-        { threads: [rawThread({ id: "PRRT_1" })], reviewCount: 2, issueCommentCount: 1, endCursor: "c1" },
-        { threads: [rawThread({ id: "PRRT_2" })], reviewCount: 2, issueCommentCount: 1, endCursor: null },
-      ],
-      rollupPages: [
-        { headRollupState: "SUCCESS", checks: [passingCheck("a")], endCursor: "r1" },
-        { headRollupState: "SUCCESS", checks: [passingCheck("b")], endCursor: null },
-      ],
-    });
     const ctx = defaultContext(10);
-    const t = await resolveReviewThreads(reader, ctx, "pr-author");
-    expect(t.threads.map((x) => x.id)).toEqual(["PRRT_1", "PRRT_2"]);
-    const c = await resolveCheckRollup(reader, ctx, "sha1");
-    expect(c.checks.map((x) => x.name)).toEqual(["a", "b"]);
-
-    const cyclic = fakeReader({
-      rollupPages: [
-        { headRollupState: "SUCCESS", checks: [], endCursor: "same" },
-        { headRollupState: "SUCCESS", checks: [], endCursor: "same" },
-      ],
+    let threadCall = 0;
+    let checkCall = 0;
+    const paginated = new GhPrProvider({
+      runJson: async (argv) => {
+        const q = argv.join(" ");
+        if (q.includes("ReviewThreads")) {
+          threadCall += 1;
+          return {
+            data: {
+              repository: {
+                pullRequest: {
+                  reviews: { totalCount: 2 },
+                  comments: { totalCount: 1 },
+                  reviewThreads: {
+                    pageInfo:
+                      threadCall === 1
+                        ? { hasNextPage: true, endCursor: "c1" }
+                        : { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        id: `PRRT_${threadCall}`,
+                        isResolved: false,
+                        isOutdated: false,
+                        path: "a.ts",
+                        line: 1,
+                        comments: { totalCount: 1, nodes: [] },
+                        lastComments: { nodes: [] },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          };
+        }
+        checkCall += 1;
+        return {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  state: "SUCCESS",
+                  contexts: {
+                    pageInfo:
+                      checkCall === 1
+                        ? { hasNextPage: true, endCursor: "r1" }
+                        : { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        __typename: "CheckRun",
+                        name: checkCall === 1 ? "a" : "b",
+                        status: "COMPLETED",
+                        conclusion: "SUCCESS",
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        };
+      },
     });
-    await expect(resolveCheckRollup(cyclic, ctx, "sha1")).rejects.toBeInstanceOf(WatcherQueryError);
+    const threads = await paginated.reviewThreads(ctx, "pr-author");
+    expect(threads.threads.map((x) => x.id)).toEqual(["PRRT_1", "PRRT_2"]);
+    const checks = await paginated.checks(ctx, "sha1");
+    expect(checks.checks.map((x) => x.name)).toEqual(["a", "b"]);
+
+    const cyclic = new GhPrProvider({
+      runJson: async () => ({
+        data: {
+          repository: {
+            object: {
+              statusCheckRollup: {
+                state: "SUCCESS",
+                contexts: {
+                  pageInfo: { hasNextPage: true, endCursor: "same" },
+                  nodes: [],
+                },
+              },
+            },
+          },
+        },
+      }),
+    });
+    await expect(cyclic.checks(ctx, "sha1")).rejects.toBeInstanceOf(
+      WatcherQueryError,
+    );
   });
 });
 
@@ -375,11 +974,21 @@ describe("error classification and subprocess execution", () => {
   it("distinguishes permanent gh errors from retryable rate-limit / network errors", () => {
     expect(isPermanentGhError("HTTP 401: Bad credentials")).toBe(true);
     expect(isPermanentGhError("HTTP 404: Not Found")).toBe(true);
-    expect(isPermanentGhError("no pull requests found for branch feat")).toBe(true);
+    expect(isPermanentGhError("no pull requests found for branch feat")).toBe(
+      true,
+    );
     expect(isPermanentGhError("HTTP 403: Resource not accessible")).toBe(true);
-    expect(isPermanentGhError("gh: Resource not accessible by integration")).toBe(true);
-    expect(isPermanentGhError("gh: Your token has not been granted the required scopes")).toBe(true);
-    expect(isPermanentGhError("Resource protected by organization SAML enforcement")).toBe(true);
+    expect(
+      isPermanentGhError("gh: Resource not accessible by integration"),
+    ).toBe(true);
+    expect(
+      isPermanentGhError(
+        "gh: Your token has not been granted the required scopes",
+      ),
+    ).toBe(true);
+    expect(
+      isPermanentGhError("Resource protected by organization SAML enforcement"),
+    ).toBe(true);
     expect(isPermanentGhError("HTTP 403: API rate limit exceeded")).toBe(false);
     expect(isPermanentGhError("HTTP 429: Too Many Requests")).toBe(false);
     expect(isPermanentGhError("HTTP 502: Bad Gateway")).toBe(false);
@@ -387,14 +996,20 @@ describe("error classification and subprocess execution", () => {
   });
 
   it("streams >1MB stdout without buffer overflow", async () => {
-    const res = await runCommand([process.execPath, "-e", 'process.stdout.write("x".repeat(1_500_000))'], 10_000);
+    const res = await runCommand(
+      [process.execPath, "-e", 'process.stdout.write("x".repeat(1_500_000))'],
+      10_000,
+    );
     expect(res.code).toBe(0);
     expect(res.stdout.length).toBe(1_500_000);
   });
 
   it("kills timed-out commands and throws retryable command-timeout", async () => {
     try {
-      await runCommand([process.execPath, "-e", "setTimeout(() => {}, 10_000)"], 100);
+      await runCommand(
+        [process.execPath, "-e", "setTimeout(() => {}, 10_000)"],
+        100,
+      );
       throw new Error("expected timeout");
     } catch (error) {
       expect(error).toBeInstanceOf(WatcherQueryError);
@@ -431,7 +1046,10 @@ describe("error classification and subprocess execution", () => {
       } catch (error) {
         expect(error).toBeInstanceOf(WatcherQueryError);
         if (!(error instanceof WatcherQueryError)) throw error;
-        expect(error.failure).toMatchObject({ kind: "graphql-error", retryable: expectedRetryable });
+        expect(error.failure).toMatchObject({
+          kind: "graphql-error",
+          retryable: expectedRetryable,
+        });
       }
     }
   });

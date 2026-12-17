@@ -6,17 +6,19 @@ import {
   parseCliArgs,
   sleepMs,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/cli.mts";
-import { WatcherQueryError } from "../../skills/1natsu-pr-steward/scripts/watch-pr/github.mts";
-import type { GitHubReader } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
+import {
+  type PrProvider,
+  WatcherQueryError,
+} from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import {
   failedCheck,
   fakeClock,
-  fakeReader,
+  fakeProvider,
   pendingCheck,
-  rawThread,
+  reviewThread,
 } from "./fakes.test-helper.ts";
 
-function testRuntime(reader: GitHubReader): {
+function testRuntime(provider: PrProvider): {
   readonly runtime: CliRuntime;
   readonly stdout: string[];
   readonly stderr: string[];
@@ -30,7 +32,7 @@ function testRuntime(reader: GitHubReader): {
     stderr,
     sleeps,
     runtime: {
-      reader,
+      provider,
       clock,
       stdout: (v) => stdout.push(v),
       stderr: (v) => stderr.push(v),
@@ -47,7 +49,12 @@ describe("parseCliArgs", () => {
         pr: null,
         repo: null,
         pretty: false,
-        polling: { interval: 60, timeout: 0, maxQueryErrors: 5, allowDraft: false },
+        polling: {
+          interval: 60,
+          timeout: 0,
+          maxQueryErrors: 5,
+          allowDraft: false,
+        },
       },
     });
   });
@@ -75,7 +82,12 @@ describe("parseCliArgs", () => {
         pr: 76 as never,
         repo: "ghe.example.com/org/repo",
         pretty: true,
-        polling: { interval: 2.5, timeout: 120, maxQueryErrors: 3, allowDraft: true },
+        polling: {
+          interval: 2.5,
+          timeout: 120,
+          maxQueryErrors: 3,
+          allowDraft: true,
+        },
       },
     });
   });
@@ -106,7 +118,7 @@ describe("parseCliArgs", () => {
       ["extra-positional"],
     ];
     for (const argv of invalidCases) {
-      const harness = testRuntime(fakeReader());
+      const harness = testRuntime(fakeProvider());
       expect(await main(argv, harness.runtime)).toBe(64);
       expect(harness.stdout).toEqual([]);
       expect(harness.stderr.join("")).toContain("error:");
@@ -127,62 +139,146 @@ describe("sleepMs 32-bit timer chunking", () => {
 });
 
 describe("main exit codes", () => {
-  it("prints help with exit 0 without calling GitHub", async () => {
-    const reader = fakeReader();
-    const harness = testRuntime(reader);
+  it("prints help with exit 0 without calling provider", async () => {
+    const provider = fakeProvider();
+    const harness = testRuntime(provider);
     expect(await main(["--help"], harness.runtime)).toBe(0);
     expect(harness.stdout.join("")).toContain("Usage: watch-pr.mts");
-    expect(reader.calls).toEqual([]);
+    expect(harness.stdout.join("")).toContain("human display only");
+    expect(provider.calls).toEqual([]);
   });
 
-  it("returns 0, 2, 3, 4, 5, 6, 7 accurately for each terminal state", async () => {
-    const cases: readonly [string, GitHubReader, readonly string[], number][] = [
-      ["READY", fakeReader(), ["--watch"], 0],
-      ["MERGED", fakeReader({ facts: { state: "MERGED", mergedAt: "2026-12-08T00:00:00Z" } }), ["--watch"], 0],
-      ["CONFLICTS", fakeReader({ facts: { mergeable: "CONFLICTING" } }), ["--watch"], 2],
-      ["BEHIND", fakeReader({ facts: { mergeStateStatus: "BEHIND" } }), ["--watch"], 2],
-      ["THREADS", fakeReader({ rawThreads: [rawThread()] }), ["--watch"], 3],
-      ["CI_FAIL", fakeReader({ checks: [failedCheck()] }), ["--watch"], 4],
-      ["TIMEOUT", fakeReader({ checks: [pendingCheck()], headRollupState: "PENDING" }), ["--watch", "--timeout", "1", "--interval", "5"], 5],
-      ["DRAFT_GATE", fakeReader({ facts: { isDraft: true } }), ["--watch"], 6],
-      ["REVIEW_REQ", fakeReader({ facts: { reviewDecision: "REVIEW_REQUIRED" } }), ["--watch"], 6],
+  it("returns 0, 2, 3, 4, 5, 7 accurately for each terminal state with schemaVersion=2", async () => {
+    const cases: readonly [string, PrProvider, readonly string[], number][] = [
+      ["READY", fakeProvider(), ["--watch"], 0],
       [
-        "BOT_HANDOFF",
-        fakeReader({
-          facts: { authorLogin: "alice" },
-          viewerLogin: "bob",
-          rawThreads: [
-            rawThread({
-              id: "PRRT_carol",
-              commentCount: 2,
-              firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "bug", createdAt: "t1" },
-              lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "fix", createdAt: "t2" },
-            }),
-          ],
+        "MERGED",
+        fakeProvider({
+          facts: { lifecycle: "merged", mergedAt: "2026-12-08T00:00:00Z" },
         }),
         ["--watch"],
-        6,
+        0,
+      ],
+      [
+        "CONFLICTS",
+        fakeProvider({ facts: { mergeability: "conflicts" } }),
+        ["--watch"],
+        2,
+      ],
+      [
+        "BEHIND",
+        fakeProvider({ facts: { mergeability: "behind" } }),
+        ["--watch"],
+        2,
+      ],
+      ["THREADS", fakeProvider({ threads: [reviewThread()] }), ["--watch"], 2],
+      ["CI_FAIL", fakeProvider({ checks: [failedCheck()] }), ["--watch"], 2],
+      [
+        "DRAFT_GATE",
+        fakeProvider({ facts: { isDraft: true } }),
+        ["--watch"],
+        3,
+      ],
+      [
+        "NOT_AUTHOR",
+        fakeProvider({ facts: { authorLogin: "alice" }, viewerLogin: "bob" }),
+        ["--watch"],
+        3,
+      ],
+      [
+        "REVIEW_REQ",
+        fakeProvider({ facts: { approvalState: "review-required" } }),
+        ["--watch"],
+        3,
+      ],
+      [
+        "AWAITING_RES",
+        fakeProvider({ threads: [reviewThread({ awaitingResolution: true })] }),
+        ["--watch"],
+        3,
+      ],
+      [
+        "CLOSED",
+        fakeProvider({ facts: { lifecycle: "closed" } }),
+        ["--watch"],
+        4,
+      ],
+      [
+        "TIMEOUT",
+        fakeProvider({ checks: [pendingCheck()], rollupState: "pending" }),
+        ["--watch", "--timeout", "1", "--interval", "5"],
+        5,
       ],
       [
         "QUERY_ERR",
         {
-          ...fakeReader(),
+          ...fakeProvider(),
           async pullRequest() {
-            throw new WatcherQueryError({ kind: "command-exit", retryable: false, code: 1, detail: "HTTP 404" });
+            throw new WatcherQueryError({
+              kind: "command-exit",
+              retryable: false,
+              code: 1,
+              detail: "HTTP 404",
+            });
           },
         },
         ["--once"],
         7,
       ],
     ];
-    for (const [, reader, argv, expectedCode] of cases) {
-      const harness = testRuntime(reader);
+    for (const [, provider, argv, expectedCode] of cases) {
+      const harness = testRuntime(provider);
       const code = await main(argv, harness.runtime);
       expect(code).toBe(expectedCode);
       const lines = harness.stdout.join("").trim().split("\n");
       const last = JSON.parse(lines[lines.length - 1]);
+      expect(last.schemaVersion).toBe(2);
       expect(last.terminal).toBe(true);
       expect(last.exitCode).toBe(expectedCode);
+    }
+  });
+
+  it("returns unified exit codes 0, 2, 3, 4, 6, 7 for --once without SNAPSHOT or outcome wrapper", async () => {
+    const onceCases: readonly [string, PrProvider, number, string][] = [
+      ["READY", fakeProvider(), 0, "READY"],
+      [
+        "MERGED",
+        fakeProvider({
+          facts: { lifecycle: "merged", mergedAt: "2026-12-08T00:00:00Z" },
+        }),
+        0,
+        "MERGED",
+      ],
+      [
+        "ACTION_REQUIRED",
+        fakeProvider({ checks: [failedCheck()] }),
+        2,
+        "ACTION_REQUIRED",
+      ],
+      [
+        "NEEDS_HUMAN",
+        fakeProvider({ facts: { isDraft: true } }),
+        3,
+        "NEEDS_HUMAN",
+      ],
+      ["CLOSED", fakeProvider({ facts: { lifecycle: "closed" } }), 4, "CLOSED"],
+      [
+        "WAITING",
+        fakeProvider({ checks: [pendingCheck()], rollupState: "pending" }),
+        6,
+        "WAITING",
+      ],
+    ];
+    for (const [, provider, expectedCode, expectedKind] of onceCases) {
+      const harness = testRuntime(provider);
+      const code = await main(["--once"], harness.runtime);
+      expect(code).toBe(expectedCode);
+      const parsed = JSON.parse(harness.stdout.join(""));
+      expect(parsed.mode).toBe("once");
+      expect(parsed.kind).toBe(expectedKind);
+      expect(parsed.terminal).toBe(true);
+      expect(parsed.exitCode).toBe(expectedCode);
+      expect("outcome" in parsed).toBe(false);
     }
   });
 });

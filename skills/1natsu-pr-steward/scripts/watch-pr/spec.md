@@ -1,186 +1,181 @@
 # `watch-pr` 仕様書
 
-`watch-pr` は、単一の GitHub PR のマージ可否を監視し、構造化判定を返すゼロ依存 Native TypeScript CLI の仕様正本です。
+`watch-pr` は、単一の Pull Request を監視して直交する 5 トラックと評価判定を構造化出力（`schemaVersion: 2`）で返すゼロ依存 Native TypeScript CLI の仕様正本です。
 
-## 1. 実行環境とモジュール構成
+## 1. 実行環境と 3 層アーキテクチャ
 
-- **ランタイム**: Node.js 22.18+（Native TypeScript）および Bun に対応する。外部パッケージ依存を持たず、Node 標準モジュール（`node:child_process`、`node:util`）のみを使う。
-- **ESM 固定**: 全モジュールを `.mts` とし、配布先プロジェクトの `package.json` が `"type": "commonjs"` でも独立実行できる。
-- **構文制約**: Node Native TypeScript で実行可能な消去可能構文（erasable syntax）のみを使う（`enum`・`namespace`・コンストラクタ引数プロパティを禁止し、型 import は `import type` で明示する）。
-- **ファイル構成**:
-  - `watch-pr.mts`: `+x` 実行可能エントリポイント（`#!/usr/bin/env node`）。`cli.mts` の `main` を呼び出し `process.exitCode` を設定する。
-  - `types.mts`: ドメイン型、ブランド型（`PrNumber`）、証明型（`NonEmpty<T>`、`ReadyPr`、`GitHubMergeAssessment`）、イベント型、`ExitCode`。
-  - `github.mts`: `gh` CLI 経由の原則 3 呼び出し（必要時のみ遅延実行ユーザー取得）、fail-closed 境界パーサー、カーソルページネーション、一時/恒久エラー分類。
-  - `policy.mts`: 純粋状態機械（`assessGitHubMerge`、`readSnapshot`、`classifyPr`）および単調時計によるポーリングループ（`runOnce`、`runWatch`）。
-  - `render.mts`: コンパクト JSON/NDJSON 出力（`renderJson`）と人間向け整形出力（`renderPretty`）。
-  - `cli.mts`: 引数パーサー（`parseArgs`）、32-bit `setTimeout` 分割スリープ、実行制御（`main`）。
+- **ランタイム**: Node.js 22.18+（Native TypeScript）および Bun で追加依存なしに動作する。Node 標準モジュール（`node:child_process`、`node:util`）のみを使う。
+- **ESM 固定と消去可能構文**: 全モジュールを `.mts` とし、利用先が `"type": "commonjs"` でも独立実行できる。`enum`・`namespace`・コンストラクタ引数プロパティを使わず、`import type` を明示する。
+- **厳格な 3 層分離**:
+  1. **ドメイン / プロトコル / スキーマ層（`types.mts`）**: 特定プロバイダへ依存しない純粋な型定義を置く。`PrContext`、`PrRepoRef`、`PrTarget`、`PullRequestFacts`、`ChecksSnapshot`、`ReviewThread`、`PrProvider`、`PrTracks`、`ReadyTracks`、`PrReason`、`ExitCode`、イベント型を定義する。
+  2. **プロバイダアダプタ層（`adapters/github.mts`）**: `PrProvider` を `gh` CLI 経由で実装する `GhPrProvider`。外部コマンド実行、境界パース、ページネーション、エラー分類を担う。
+  3. **ポリシー / 描画 / CLI 層（`policy.mts`、`render.mts`、`cli.mts`、`watch-pr.mts`）**: 評価・ポーリング・描画・CLI 制御を担う。`policy.mts` は GitHub アダプタを import しない。
 
 ## 2. CLI 引数契約
 
 ```text
 watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
-             [--interval <seconds>] [--timeout <seconds>]
-             [--max-query-errors <count>] [--allow-draft] [--pretty] [-h|--help]
+                    [--interval <seconds>] [--timeout <seconds>]
+                    [--max-query-errors <count>] [--allow-draft] [--pretty] [-h|--help]
 ```
 
 | オプション | 既定値 | 制約・挙動 |
 |---|---|---|
-| `--once` | `false` | 1 回だけスナップショットを取得し `SNAPSHOT` を出力して終了する。`--watch` と同時指定は不可。 |
-| `--watch` | `true`（省略時） | 終端判定まで監視ループを実行する。`--once` と同時指定は不可。 |
+| `--once` | `false` | 1 回だけ評価し、全モード共通の終端イベントと終了コード（待機時は `WAITING` / `6`）を出して終了する。`--watch` と併用不可。 |
+| `--watch` | `true`（省略時） | 終端イベントまで監視ループを実行する。`--once` と併用不可。 |
 | `--pr <number>` | 省略（現在ブランチから推論） | 正の整数（先頭 `#` 許容）。 |
-| `-R, --repo <[HOST/]OWNER/REPO>` | 省略 | `gh` 標準形式（2 または 3 セグメント、先頭 `-`・空白不可）。指定時は `--pr` を必須とする。 |
-| `--interval <seconds>` | `60` | 正の有限数（`> 0`）。ポーリング間隔（秒）。 |
-| `--timeout <seconds>` | `0` | 0 以上の有限数（`>= 0`）。`0` は無制限。 |
+| `-R, --repo <[HOST/]OWNER/REPO>` | 省略 | 2 または 3 セグメント、先頭 `-`・空白・`.`/`..` セグメント不可。指定時は `--pr` 必須。 |
+| `--interval <seconds>` | `60` | 正の有限数（`> 0`、上限 `MAX_DURATION_SECONDS`）。ポーリング間隔。 |
+| `--timeout <seconds>` | `0` | 0 以上の有限数（`>= 0`、上限 `MAX_DURATION_SECONDS`）。`0` は無制限。 |
 | `--max-query-errors <count>` | `5` | 正の整数（`>= 1`）。`--watch` での連続一時エラー上限。 |
-| `--allow-draft` | `false` | `--watch` で Draft PR を `draft-pr` マージゲート停止にしない。 |
-| `--pretty` | `false` | JSON/NDJSON ではなく人間表示用の省略テキストを出力する（詳細項目を省くため、エージェント実行では指定しない）。 |
-| `-h, --help` | `false` | ヘルプを標準出力へ出して GitHub へ接続せず終了コード `0` で終了する。 |
+| `--allow-draft` | `false` | `--once` と `--watch` の両方で Draft PR を `eligibility:draft` 停止の対象外にする。 |
+| `--pretty` | `false` | JSON ではなく人間向け要約を出力する（詳細項目を省くためエージェント実行では指定しない）。 |
+| `-h, --help` | `false` | ヘルプを標準出力へ出して接続せず終了コード `0` で終了する。 |
 
-不正な引数・未知オプション・余剰位置引数・`--once` と `--watch` の併用・`--repo` の `--pr` なし指定は、標準出力へ何も書かず標準エラーへ `error: ...` を出力し、終了コード `64`（`EX_USAGE`）で終了する。
+不正な引数、未知オプション、位置引数、`--once` と `--watch` の併用、`--repo` の `--pr` なし指定は標準出力へ何も書かず、標準エラーへ `error: <message>` を出して終了コード `64` で終了する。
 
-### 意図的に持たない機能
+## 3. GitHub プロバイダアダプタ契約（`adapters/github.mts`）
 
-- `--owner` / `--hostname` / 自前 `git remote` パーサー（`-R` と `url` 抽出に統一）
-- `--stack` / `--queued-stack` / `--stack-prs` / `--sweep-interval`（単一 PR 専任）
-- `--settle` / `--out` / `--full-bodies`
-- `databaseId` / `fullDatabaseId`、レビュー本体（`reviews.body`）や Issue コメント本文（`comments.body`）の取得・抜粋（スレッド先頭・末尾のインラインコメント本文のみ取得し、`--pretty` 表示で 140 文字へ整形する）
-- `gh pr checks` 二重経路・`commits(last: 50)` クエリ
-- 既知 Bot 名ハードコード・レート制限正規表現・特定レビューツール決め打ち
+全外部呼び出しは `spawn` のストリーミング受信で実行する。タイムアウトは既定 30,000 ms（共有デッドライン残余で短縮、`MAX_TIMEOUT_MS = 2_147_483_647` 上限）で `SIGTERM` を送り、2,000 ms 後に `SIGKILL` で終了させる。
 
-## 3. 最小外界疎通（原則 3 呼び出し）と fail-closed パーサー
+1. **`pullRequest(target, options)`**:
+   - `gh pr view [pr] [-R repo]` で取得する。対象フィールド（`PR_VIEW_FIELDS`）は `number`〜`mergedAt` と `headRepository`・`headRepositoryOwner` の計 14 項目とする。
+   - `url` を `parsePrUrl` で厳密検証（`https://<host>/<owner>/<repo>/pull/<number>`）して `PrContext` を抽出する。`github.com` を含むすべての `gh api` 呼び出しへ `--hostname <host>` を付ける。継続の `gh pr view` には `-R <repoSlug(context)>` を自動付与する。
+   - `headRepository` と `headRepositoryOwner` から `headRepo`（`PrRepoRef | null`）を構築する（削除済みフォーク等で `null` の場合は `null`）。`headRepo` は出力メタデータ専用とし、以降の監視や API 取得には常に `context`（PR 側リポジトリ）を使う。
+   - `mergeStateStatus` を PR コンテキスト単位で内部保持し、後続の `checks` 正規化へ渡す。
+   - `mergeability` は `CONFLICTING` / `DIRTY` → `"conflicts"`、`BEHIND` → `"behind"`、`UNKNOWN` → `"computing"`、`BLOCKED` → `"blocked"` へ変換する。`CLEAN` / `DRAFT` / `HAS_HOOKS` / `UNSTABLE` は `"clean"` とする。
+   - `approvalState` は `APPROVED` → `"approved"`、`REVIEW_REQUIRED` → `"review-required"`、`CHANGES_REQUESTED` → `"changes-requested"` とする。`null` または `""` は `"none"` へ正規化する。
+   - `lifecycle` は `state === "MERGED"` または `mergedAt !== null` → `"merged"`、`state === "CLOSED"` → `"closed"`、それ以外 → `"open"` とする。
+2. **`reviewThreads(context, prAuthorLogin, options)`**:
+   - `reviews.totalCount`・`comments.totalCount`・`reviewThreads(first: 100, after: $after)` を終端まで取得する（`REVIEW_THREADS_QUERY`、重複カーソルは `missing-key`）。
+   - `!isResolved` のスレッドだけを残し、先頭コメント（`comments(first: 1)`）から `isBot` を判定する。`author.__typename === "Bot"`、または `User` 以外かつ `login` 末尾が `[bot]`（大文字と小文字を区別しない）なら `true` とする。
+   - `awaitingResolution` は次の全条件を満たすときだけ `true` とする。`prAuthorLogin !== null`、`lastComment !== null`、`!lastComment.isBot`、および `lastComment.authorLogin` と `prAuthorLogin` の一致（大文字と小文字を区別しない）。
+3. **`checks(context, headRefOid, options)`**:
+   - `CHECK_ROLLUP_QUERY` で `repository.object(oid: $oid)` に `headRefOid` を固定し、`statusCheckRollup.state` と `contexts(first: 100, after: $after)` を終端まで取得する。
+   - `statusCheckRollup === null` は 1 ページ目（`after === null`）のみチェック 0 件（`rollupState: null`, `checks: []`）として扱う。継続ページや `object === null` は一時エラー（`missing-key`）にする。
+   - `CheckRun` は `status !== "COMPLETED"` → `pending`、`conclusion === "SUCCESS"` → `passed`、`NEUTRAL` / `SKIPPED` → `skipped`、その他 → `failed` へ fail-closed 分類する。
+   - `StatusContext` は `PENDING` / `EXPECTED` → `pending`、`SUCCESS` → `passed`、その他 → `failed` とし、未知 `__typename` は無視する。
+   - `normalizeChecksSnapshot` は `mergeStateStatus === "BLOCKED"` かつ `headRollupState` が `ERROR` / `FAILURE` のとき `"rejected"` を返す。その他の `ERROR` / `FAILURE` は `"failed"`、`PENDING` / `EXPECTED` は `"pending"`、`SUCCESS` は `"clean"` とする。
+4. **`viewerLogin(host, options)`**:
+   - `gh api user --hostname <host>`（`github.com` 含む）で実行ユーザーを取得し、ホスト単位でインスタンス内にキャッシュする。
+   - `401` / `403` などの非リトライエラー時は `null` を返してキャッシュし、一時エラーは上位へ伝播させる。
 
-外界疎通は原則として `gh` CLI 経由の次の 3 呼び出しに限定する（他者返信の Bot スレッド判定が必要なときのみ、遅延で 4 呼び出し目を最大 1 回追加する）。全サブプロセスは `spawn` ストリーミング（1MB 超出力対応）＋タイムアウト強制終了（`SIGTERM` 後猶予を経て `SIGKILL`）で実行する。
+### エラー分類（`QueryFailure`）
 
-1. **PR 基本事実取得（コンテキスト解決兼用）**:
-   `gh pr view [pr] [-R repo] --json number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,author,mergedAt`
-   - `url`（`https://<host>/<owner>/<repo>/pull/<number>`）から `PrContext`（`host`, `owner`, `repo`, `number`）を抽出し、以降のポーリングは解決済みコンテキストへ固定する。GHES（`host !== "github.com"`）では GraphQL 呼び出しへ `--hostname <host>` を自動付与する。
-   - `reviewDecision === ""` のみ `null` に正規化し、未知列挙値は fail-closed で拒否する。
-   - `state === "MERGED"`（または `mergedAt !== null`）および `state === "CLOSED"` のときは、呼び出し 2・3 を省略して即短絡する。
-2. **GraphQL `REVIEW_THREADS_QUERY`**:
-   - `reviewThreads(first: 100, after: $after)` をカーソル終端まで単純ページネーションする。取得項目は `id`（`PRRT_...`）・`isResolved`・`isOutdated`・`path`・`line`・先頭コメント（`comments(first: 1)` と `totalCount`）・末尾コメント（`lastComments: comments(last: 1)`）とする。
-   - 同クエリ内で `reviews { totalCount }` と `comments { totalCount }` を併せて取得する。
-   - GraphQL レスポンスに `errors` が含まれる場合、`NOT_FOUND` / `FORBIDDEN` / `INSUFFICIENT_SCOPES` は恒久エラー、それ以外は一時エラーとして失敗させる。
-3. **GraphQL `CHECK_ROLLUP_QUERY`**:
-   - `repository.object(oid: $oid)` に `headRefOid` をピン留めし、`statusCheckRollup.state` と `contexts(first: 100, after: $after)` をカーソル終端まで取得する。対象ノードは `CheckRun`（`name` / `status` / `conclusion` / `detailsUrl` / `title`）と `StatusContext`（`context` / `state` / `description` / `targetUrl`）とする。
-   - `statusCheckRollup === null` は 1 ページ目（`after === null`）のみ CI 0 件として正常扱い（`headRollupState: null`, `checks: []`）とする。継続ページ（`after !== null`）の `null` や `repository.object === null` は一時エラーで fail-closed とする。
-4. **遅延実行ユーザー取得（`gh api user`、必要時のみ最大 1 回）**:
-   - 未解決の Bot スレッドのうち、最終コメントが非 Bot の人間かつ `prAuthorLogin` 以外で、スレッド開始者自身でもないものが 1 件以上存在するときだけ `gh api user`（GHES 時は `--hostname <host>` 付与）を実行する。
-   - `--watch` 中の解決結果はホスト単位でプロセス内にキャッシュし、2 巡目以降は再取得しない。`401` / `403`（App トークンや `GITHUB_TOKEN` 等）の恒久エラー時は `actorLogin: null` へ安全にフォールバックし、一時エラーは上位へ伝播させて再試行する。
-
-### 境界正規化ルール
-
-- **Bot 判定（`isBot`）**: `author.__typename === "Bot"`、または `author.__typename !== "User"` かつ `author.login` が `[bot]` で終わる場合（大文字・小文字を区別しない）のみ `true` とする。
-- **クローズ待ち判定（`awaitingResolution`）**: 未解決スレッドのうち、次のすべてを満たす場合のみ `true` とする。
-  1. `isBot === true`（人間レビュワーのスレッドは絶対に除外しない）
-  2. `commentCount >= 2`
-  3. `lastComment !== null` かつ `!lastComment.isBot`（Bot 自身の再反論等を除外）
-  4. `lastComment.authorLogin` が `prAuthorLogin` または（遅延取得した）`actorLogin` と一致（大文字・小文字を区別しない）
-  5. `lastComment.authorLogin` が `firstComment.authorLogin` と一致しない（Bot 自身の自己スレッド除外）
-- **人間引継ぎ判定（`humanHoldReason`）**: Bot 開始の未解決スレッド（`commentCount >= 2`）で、開始者・PR 作成者・取得済み実行者のいずれでもない人間が最後に返信したとき設定する。
-  - `actorLogin !== null` のとき（実行ユーザー特定済みで本人でも PR 作成者でもない返信）→ `"third-party-reply"`
-  - `actorLogin === null` のとき（実行ユーザー未特定）→ `"actor-unavailable"`
-  - 上記以外 → `null`
-- **Check 分類（fail-closed）**:
-  - `CheckRun`: `status !== "COMPLETED"` は `pending`、`conclusion === "SUCCESS"` は `passed` とする。`NEUTRAL` / `SKIPPED` は `skipped`（`name`・`title` 保持）、未知値や `null` を含むその他すべては `failed` とする。
-  - `StatusContext`: `state === "PENDING" | "EXPECTED"` → `pending`、`state === "SUCCESS"` → `passed`、その他すべて → `failed`。
-  - 未知 `__typename` ノードは無視する。
-
-## 4. 状態機械・優先順位・終了コード契約
-
-### `GitHubMergeAssessment` と `CiState`
-
-| `mergeStateStatus` | `headRollupState` | `GitHubMergeAssessment` |
+| `kind` | `retryable` | 発生条件 |
 |---|---|---|
-| `BLOCKED` | `ERROR` / `FAILURE` | `refused` |
-| `BLOCKED` | `PENDING` / `EXPECTED` / `SUCCESS` / `null` | `allowed`（`basis: "rollup"`） |
-| その他すべて | 任意 | `allowed`（`basis: "merge-state"`） |
+| `command-spawn` | `false` | `gh` の起動失敗（`ENOENT` / `EACCES` 等） |
+| `invalid-context-url` | `false` | PR URL の形式不正 |
+| `command-timeout` | `true` | コマンド実行または共有デッドライン超過 |
+| `json-parse` | `true` | 標準出力の JSON パース失敗 |
+| `missing-key` | `true` | 必須フィールド欠落・型異常・重複カーソル |
+| `graphql-error` | 条件付き | GraphQL `errors` が返却（`NOT_FOUND` / `FORBIDDEN` / `INSUFFICIENT_SCOPES` かつレート制限でない場合や恒久 stderr 一致時は `false`） |
+| `command-exit` | 条件付き | 非 0 終了（未認証・401・403・404・PR/リポジトリ解決不可などの恒久エラー時は `false`、レート制限時は `true`） |
 
-`CiState` は次の優先順で判定する。
+## 4. スナップショット取得と 5 つの直交トラック
 
-1. `failed` が 1 件以上 → `ci-failing`
-2. `github.kind === "refused"` → `ci-github-rejected`
-3. `pending` が 1 件以上、または `headRollupState` が `PENDING` / `EXPECTED` → `ci-pending`
-4. 上記以外 → `ci-clean`（型レベルで `failed: []`、`pending: []`、`github: GitHubMergeAllowed`、`headRollupState: Exclude<RollupState, "PENDING" | "EXPECTED">` を保証）
+`readSnapshot` は `provider.pullRequest` 実行後に `onContext` でコンテキストを確定し、`merged` または `closed` なら残りの呼び出しを省略して短絡する。オープン PR では `headRefOid !== null` を検証したうえで `reviewThreads`・`checks`・`viewerLogin` を `Promise.allSettled` で並列取得する。複数失敗時は **予期しない例外 > 恒久 `WatcherQueryError` > 一時 `WatcherQueryError`** の順で代表エラーを送出する。
 
-### 単一 PR 判定（`classifyPr`）の優先順位
+`evaluatePr` はオープン PR の事実から互いに独立な 5 トラックを構築する。
 
-1. **マージ済み**: `snapshot.kind === "merged"` → `merged`（`--watch` 終了コード `0`、GraphQL 呼び出し前に短絡）
-2. **未マージ終了（終了コード `6`、GraphQL 呼び出し前に短絡）**: `snapshot.kind === "closed"` → `closed-without-merge`
-3. **コンフリクト / ベース遅れ（終了コード `2`）**:
-   - `mergeable === "CONFLICTING"` または `mergeStateStatus === "DIRTY" | "CONFLICTING"` → `merge-conflicts`
-   - `mergeStateStatus === "BEHIND"` → `behind-base`
-4. **要対応の未解決スレッド（終了コード `3`）**:
-   - `threads.filter((t) => !t.awaitingResolution && t.humanHoldReason === null)` が 1 件以上 → `review-threads`
-5. **CI 失敗（終了コード `4`）**:
-   - `ci.kind === "ci-failing"` または `ci.kind === "ci-github-rejected"` → `failing-checks`
-6. **即時マージゲート（終了コード `6`、CI `pending` を待たず即停止）**:
-   - `!allowDraft` かつ（`isDraft` または `mergeStateStatus === "DRAFT"`）→ `draft-pr`
-   - `reviewDecision === "CHANGES_REQUESTED"` → `changes-requested`
-7. **待機（`--watch` では `WAITING` 出力後にポーリング継続、期限超過で終了コード `5`）**:
-   - `ci.kind === "ci-pending"` → `pending-checks`（`pending` 非空時）または `pending-rollup`
-   - `mergeable === "UNKNOWN"` または `mergeStateStatus === "UNKNOWN"` → `mergeability-unknown`（`READY` 誤報禁止）
-8. **チェック完了後マージゲート（終了コード `6`）**:
-   - `reviewDecision === "REVIEW_REQUIRED"` → `review-required`
-   - `mergeStateStatus === "BLOCKED"` → `merge-blocked`
-   - `threads.filter((t) => t.humanHoldReason !== null)` が 1 件以上 → `bot-thread-handoff`（`threads` に該当スレッドを付与）
-9. **マージ準備完了（終了コード `0`）**:
-   - `ReadyPr`（`proof` 付き）を生成して `READY` を返す。
-
-### 終了コード一覧
-
-| 終了コード | 意味 |
+| トラック | フィールド / 状態値 |
 |---|---|
-| `0` | `--help`、`--once` 成功（`SNAPSHOT`）、`--watch` の `READY` または `MERGED` |
-| `2` | `BLOCKER`: `merge-conflicts` または `behind-base` |
-| `3` | `BLOCKER`: 要対応の未解決 `review-threads` あり |
-| `4` | `BLOCKER`: `failing-checks`（`ci-failing` または `ci-github-rejected`） |
-| `5` | `TIMEOUT`: `--watch` で共有デッドライン到達（待機中または一時エラー継続中） |
-| `6` | `BLOCKER`: `merge-gate`（`closed-without-merge` / `draft-pr` / `changes-requested` / `review-required` / `merge-blocked` / `bot-thread-handoff`） |
-| `7` | `BLOCKER`: `status-query`（恒久エラー即終了、一時エラー連続上限超過、`--once` の取得失敗） |
-| `64` | CLI 引数不正（`EX_USAGE`） |
+| `eligibility` | `ownership: "self" \| "other" \| "unknown"`、`viewerLogin: string \| null`、`draft: "ready" \| "draft" \| "draft-allowed"` |
+| `git` | `status: "clean" \| "conflicts" \| "behind" \| "computing" \| "blocked"` |
+| `checks` | `status: "clean" \| "pending" \| "failing" \| "rejected"`、`all`、`failed`、`pending`、`skipped` |
+| `comments` | `status: "clear" \| "actionable" \| "awaiting-resolution"`、`actionable`、`awaitingResolution` |
+| `approvals` | `status: "approved" \| "none" \| "review-required" \| "changes-requested"` |
 
-## 5. ポーリング・タイムアウト・リトライ契約
+- `eligibility.ownership`: `authorLogin` と `viewerLogin` がともに非 `null` で大文字・小文字を区別せず一致すれば `"self"` とする。どちらかが `null` なら `"unknown"`、不一致なら `"other"` とする。
+- `checks.status`: `failed.length > 0` なら `"failing"`、`rollupState === "rejected"` なら `"rejected"`、`rollupState === "failed"` なら `"failing"` とする。さらに `pending.length > 0 || rollupState === "pending"` なら `"pending"`、それ以外は `"clean"` とする。
+- `comments`: `!awaitingResolution` を `actionable`、`awaitingResolution` を `awaitingResolution` へ分ける。`actionable` 非空なら `actionable`、それ以外で `awaitingResolution` 非空なら `awaiting-resolution`、両方空なら `clear` とする。
 
-- **単調時計と共有デッドライン**: 経過時間計測は `performance.now()` を使い、`--timeout > 0` 時は開始時刻から算出した単一の `deadlineMs` をサブプロセス実行と待機スリープで共有する。
-- **32-bit `setTimeout` 分割**: スリープ時間が `2_147_483_647` ms を超える場合、32-bit 符号付き整数上限ごとに分割待機して即発火（busy-spin）を防ぐ。
-- **一時エラーと恒久エラー**:
-  - `ENOENT` / `EACCES`、不正 PR URL、認証失敗（401 / 未ログイン）、存在しない PR / リポジトリ（404）、レート制限以外の 403、不正リポジトリ指定は恒久エラー（`retryable: false`）とし即座に終了コード `7` で終了する。
-  - レート制限（403/429 含む）・ネットワーク・5xx・タイムアウト・JSON パース/スキーマ異常は一時エラー（`retryable: true`）とする。
-  - `--once` では一時エラーでもリトライせず即座に終了コード `7` で終了する。
-  - `--watch` では再試行する一時エラー時に `RETRY` を出力し、`min(max(interval, 60) * 2^(failures - 1), 300)` 秒（残りデッドラインで上限切り詰め）の指数バックオフで再試行する。連続失敗が `--max-query-errors` に達した回は `RETRY` を出さず終了コード `7` の終端 `BLOCKER` のみを返し、その前にデッドラインへ達すれば終了コード `5`（`status-unavailable`）を返す。成功したら連続失敗カウンタを `0` に戻す。
+## 5. 7 段階評価（`evaluatePr`）と終了コード
 
-## 6. JSON / NDJSON 出力スキーマ
+`evaluatePr(snapshot, allowDraft)` は次の 7 ステップを上から順に評価する。オープン PR では 5 トラックすべてを評価結果の `tracks` へ保持する。
 
-既定（`--pretty` なし）は 1 イベント 1 行のコンパクト JSON（`schemaVersion: 1`）を標準出力へ出力する。`--watch` では進捗イベント（`terminal: false`）が 0 行以上出力され、最後に必ず 1 行の終端イベント（`terminal: true`, `exitCode` 付き）が出力される。
+1. **ライフサイクル短絡**: `merged` → `MERGED`（`reasons: []`）、`closed` → `CLOSED`（`reasons: ["lifecycle:closed"]`）。
+2. **適格性ゲート**: `ownership !== "self"` なら `"eligibility:not-pr-author"`、`draft === "draft"` なら `"eligibility:draft"` を収集し、1 つ以上あれば `NEEDS_HUMAN`。
+3. **Git 計算待ち**: `git.status === "computing"` → `WAITING`。`checks.status === "pending"` を兼ねるときは `["git:computing", "checks:pending"]`、それ以外は `["git:computing"]`。
+4. **要対応ブロッカー（先行失敗優先）**: 他チェックが `pending` でも待たず、`git:conflicts`・`git:behind`・`comments:actionable`・`checks:failing`・`checks:rejected` を収集する。1 つ以上あれば `ACTION_REQUIRED`。
+5. **チェック完了待ち**: `checks.status === "pending"` → `WAITING`（`reasons: ["checks:pending"]`）。
+6. **チェック後 Human ゲート**: `comments.status === "awaiting-resolution"` で Bot スレッドを含みかつ `checks.skipped` が 1 件以上あるときは `comments:unverified-bot-threads` を積む。人間スレッドがあるか `checks.skipped` が 0 件のときは `comments:awaiting-resolution` を積む。さらに `approvals:review-required`・`approvals:changes-requested`・`git:blocked` を収集し、1 つ以上あれば `NEEDS_HUMAN`。
+7. **準備完了**: 全トラックが `ReadyTracks` 条件を満たすことを検証して `READY`（`reasons: []`）を返す。条件は `ownership: "self"`、`draft !== "draft"`、`git: "clean"`、`checks: "clean"`、`comments: "clear"`、`approvals: "approved" | "none"` とする。
 
-共通エンベロープは次の通りです。
+### 全 15 種 `PrReason` と終了コード一覧
+
+- **Lifecycle（1）**: `lifecycle:closed`
+- **WaitingReason（2）**: `git:computing`、`checks:pending`
+- **ActionReason（5）**: `git:conflicts`、`git:behind`、`comments:actionable`、`checks:failing`、`checks:rejected`
+- **HumanReason（7）**:
+  - 適格性・コメント: `eligibility:not-pr-author`・`eligibility:draft`・`comments:awaiting-resolution`・`comments:unverified-bot-threads`
+  - 承認・Git: `approvals:review-required`・`approvals:changes-requested`・`git:blocked`
+
+| 終了コード | 終端イベント `kind` | 意味 |
+|---|---|---|
+| `0` | `READY` / `MERGED` | `--help`、または両モードでマージ準備完了・マージ済み |
+| `2` | `ACTION_REQUIRED` | 両モードで自律対応可能なブロッカーを検出 |
+| `3` | `NEEDS_HUMAN` | 両モードで適格性ゲートまたは人手判断ゲートにより停止 |
+| `4` | `CLOSED` | 両モードで未マージのまま Close 済みを確認 |
+| `5` | `TIMEOUT` | `--watch` で `--timeout` 超過（待機中または一時エラー継続中） |
+| `6` | `WAITING` | `--once` で計算中またはチェック進行中 |
+| `7` | `ERROR` | `--once` 取得失敗、`--watch` 恒久エラー、または連続一時エラー上限到達 |
+| `64` | なし（stderr のみ） | CLI 引数不正 |
+
+## 6. ポーリング・タイムアウト・リトライ契約
+
+- **単調時計と共有デッドライン**: 時刻計測は `performance.now()` を使う。`--timeout > 0` 時は開始時刻から単一の `deadlineMs` を算出し、プロバイダ呼び出し（`min(30_000, remainingMs)` 制限）と待機スリープで共有する。
+- **32-bit `setTimeout` 分割**: `sleepMs` は `MAX_TIMEOUT_MS`（`2_147_483_647` ms）単位で分割待機し、長時間指定時の即発火を防ぐ。
+- **コンテキスト固定とキャッシュ**: `--watch` では初回 `pullRequest` 成功時にターゲットを `{ kind: "context", context }` へ固定し、別 PR への乗り移りを防ぐ。`viewerLogin` もホスト単位でウォッチループ内にキャッシュする。
+- **失敗時の挙動**:
+  - `--once`: 一時エラーでもリトライせず即座に `ERROR`（終了コード `7`, `failures: 1`）を返す。
+  - `--watch` 恒久エラー（`!failure.retryable`）: 即座に `ERROR`（終了コード `7`）を返す。
+  - `--watch` 一時エラー: 期限超過なら `TIMEOUT`（終了コード `5`, `failure` 付き）、`failures >= maxQueryErrors` なら `RETRY` を出さず `ERROR`（終了コード `7`）を返す。それ以外は `RETRY` を出力し、`min(max(interval, 60) * 2^(failures - 1), 300)` 秒（残りデッドラインで上限切り詰め）待機後に再試行する。成功で `failures` を `0` へ戻す。
+
+## 7. `schemaVersion: 2` JSON / NDJSON 出力契約
+
+既定出力は 1 イベント 1 行のコンパクト JSON（`--watch` は NDJSON ストリーム）で、次の共通エンベロープを持つ。`--pretty` 指定時は `renderPretty` により 4 トラック表・`Eligibility`・`Outcome`・`Reasons` と制御文字エスケープ済みサマリーを出力する（一部情報を省略するためエージェントは使わない）。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "sequence": 1,
   "observedAt": "2026-12-08T00:00:00.000Z",
   "mode": "once | watch",
-  "kind": "SNAPSHOT | READY | MERGED | BLOCKER | TIMEOUT | WAITING | RETRY",
+  "kind": "READY | MERGED | ACTION_REQUIRED | NEEDS_HUMAN | CLOSED | TIMEOUT | WAITING | ERROR | RETRY",
   "terminal": true,
   "exitCode": 0
 }
 ```
 
-- `SNAPSHOT`（`mode: "once"`, `exitCode: 0`）: `snapshot`（`PrSnapshot`）と `decision`（`PrDecision`）を含む。
-- `READY`（`mode: "watch"` / `exitCode: 0`）: `pr`（`ReadyPr`：`proof` / `headRefOid` / `awaitingResolutionThreads` / `reviewCount` / `issueCommentCount` を含む）。
-- `MERGED`（`mode: "watch"`, `exitCode: 0`）: `pr`（`MergedPr`：`context`, `mergedAt`, `headRefOid`）。
-- `BLOCKER`（`exitCode: 2 | 3 | 4 | 6 | 7`）: `blocker` 判別共用体。
-- `TIMEOUT`（`mode: "watch"`, `exitCode: 5`）: `reason`（`WaitingReason | { kind: "status-unavailable", failure }`）。
-- `WAITING`（`terminal: false`）: `pr`, `reason`。
-- `RETRY`（`terminal: false`）: `failure`, `consecutiveFailures`, `retryInSeconds`。
+- **進捗イベント（`terminal: false`, `mode: "watch"`, `exitCode` なし）**:
+  - `WAITING`: `pr`（`PrContext`）, `reasons`（非空 `WaitingReason[]`）
+  - `RETRY`: `failure`（`QueryFailure`）, `consecutiveFailures`, `retryInSeconds`
+- **終端イベント（`terminal: true`）**:
+  - `READY`（`mode: "once" | "watch"`, `exitCode: 0`）: `pr: OpenPrMetadata`, `tracks: ReadyTracks`, `reasons: []`
+  - `MERGED`（`mode: "once" | "watch"`, `exitCode: 0`）: `pr: ClosedPrMetadata`, `reasons: []`
+  - `ACTION_REQUIRED`（`mode: "once" | "watch"`, `exitCode: 2`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<ActionReason>`
+  - `NEEDS_HUMAN`（`mode: "once" | "watch"`, `exitCode: 3`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<HumanReason>`
+  - `CLOSED`（`mode: "once" | "watch"`, `exitCode: 4`）: `pr: ClosedPrMetadata`, `reasons: ["lifecycle:closed"]`
+  - `TIMEOUT`（`mode: "watch"`, `exitCode: 5`）: 待機時は `pr: PrContext` と `reasons: NonEmpty<WaitingReason>`。エラー継続時は `pr?: PrContext`・`reasons: []`・`failure: QueryFailure`。
+  - `WAITING`（`mode: "once"`, `exitCode: 6`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<WaitingReason>`
+  - `ERROR`（`mode: "once" | "watch"`, `exitCode: 7`）: `failures`, `failure: QueryFailure`
 
-## 7. 型レベル不変条件
+## 8. 型レベル不変条件（`tests/1natsu-pr-steward/types.compile.ts`）
 
-`tests/1natsu-pr-steward/types.compile.ts` で `@ts-expect-error` により次の不正状態がコンパイル不能であることを検証する。
+`@ts-expect-error` により次の不正状態がコンパイル不能であることを検証する。
 
-- `PrNumber` への素の `number` 代入
-- `BLOCKED` + `FAILURE` / `ERROR` の `GitHubMergeAllowed` 扱い
-- `GitHubMergeRefusal` または `headRollupState: "PENDING"` を含む `CiClean`
-- `UNKNOWN` / `BEHIND` / `BLOCKED` / `CONFLICTING` / `DIRTY` や `REVIEW_REQUIRED` / `CHANGES_REQUESTED` を含む `ReadyPr`
-- `proof` を欠く `ReadyPr`、および非 `0` の `exitCode` を持つ `READY` 判定
+- ブランド型 `PrNumber` への素の `number` 代入
+- `ownership: "other"` / `"unknown"` または `draft: "draft"` を含む `ReadyTracks`
+- `git.status` が `"conflicts"` / `"behind"` / `"computing"` / `"blocked"` の `ReadyTracks`
+- `checks.status` が `"pending"` / `"failing"` / `"rejected"` の `ReadyTracks`
+- `comments.actionable` または `comments.awaitingResolution` が非空の `ReadyTracks`
+- `approvals.status` が `"review-required"` / `"changes-requested"` の `ReadyTracks`
+- 非 `0` の `exitCode` または `schemaVersion: 1` を持つ `READY` 終端イベント
+- `exitCode: 0` を持つ `--once` の `WAITING` 終端イベント、および `terminal: true` を持つ `--watch` の `WAITING` 進捗イベント
+
+## 9. 設計判断メモ（ADR）
+
+- **他人の PR に対する書き込み停止と全トラック読み取りの両立**: `evaluatePr` のステップ 2 で `eligibility.ownership !== "self"` を `NEEDS_HUMAN`（`eligibility:not-pr-author`）として停止する。これにより他者 PR や実行ユーザー未特定（`"unknown"`）の PR に対する書き込み系の自律ループを防ぐ。一方で `readSnapshot` と `evaluatePr` は `tracks` 全体を組み立てて出力に含めるため、`--once` による状態確認や概況報告は妨げない。
+- **プロバイダ非依存コアとアダプタの分離**: GitHub 固有の `gh` 呼び出し、GraphQL クエリ、`mergeStateStatus` や `[bot]` 判定は `adapters/github.mts` に閉じ込める。これにより `policy.mts` と `types.mts` を純粋関数と固定フェイクで高速かつ決定論的に検証できる。
+- **`--settle` 待機バッファの不採用**: 判定直後に固定秒数を待つ `--settle` バッファは、実運用でレースが観測されるまで導入しない。`git:computing`（`UNKNOWN`）と `checks:pending` のポーリングで `READY` 誤報を防ぐ方針を維持する。

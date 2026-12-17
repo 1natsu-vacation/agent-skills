@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.watch-pr.json",
+  "compilerOptions": {
+    "types": ["bun", "node"]
+  },
+  "include": [
+    "./**/*.ts",
+    "../../skills/1natsu-pr-steward/scripts/watch-pr/**/*.mts"
+  ]
+}

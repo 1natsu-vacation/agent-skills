@@ -1,15 +1,25 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 const WATCH_PR_SOURCE_DIR = path.resolve(
   import.meta.dir,
-  "../../skills/1natsu-pr-steward/scripts/watch-pr"
+  "../../skills/1natsu-pr-steward/scripts/watch-pr",
 );
 
-function createFakeGh(binDir: string, stateFile: string, logFile: string): void {
+function createFakeGh(
+  binDir: string,
+  stateFile: string,
+  logFile: string,
+): void {
   const script = `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
@@ -21,11 +31,11 @@ if (args[0] === "pr" && args[1] === "view") {
     process.stderr.write("HTTP 401: Bad credentials\\n");
     process.exit(1);
   }
-  const host = scenario === "ghes-wait-then-ready" || scenario === "ghes-collab-wait-then-ready" ? "ghe.example.com" : "github.com";
+  const host = scenario === "ghes-wait-then-ready" ? "ghe.example.com" : "github.com";
   const facts = {
     number: 76,
     url: "https://" + host + "/owner/repo/pull/76",
-    state: scenario === "merged" ? "MERGED" : "OPEN",
+    state: scenario === "merged" ? "MERGED" : scenario === "closed" ? "CLOSED" : "OPEN",
     isDraft: scenario === "draft",
     mergeable: scenario === "conflict" ? "CONFLICTING" : "MERGEABLE",
     mergeStateStatus: scenario === "conflict" ? "DIRTY" : scenario === "draft" ? "DRAFT" : "CLEAN",
@@ -35,17 +45,20 @@ if (args[0] === "pr" && args[1] === "view") {
     baseRefName: "main",
     author: { login: "alice", is_bot: false },
     mergedAt: scenario === "merged" ? "2026-12-08T00:00:00Z" : null,
+    headRepository: { name: "repo" },
+    headRepositoryOwner: { login: "owner" },
   };
   process.stdout.write(JSON.stringify(facts) + "\\n");
   process.exit(0);
 }
 
 if (args[0] === "api" && args[1] === "user") {
-  if (scenario === "collab-user-403") {
+  if (scenario === "user-403") {
     process.stderr.write("gh: Resource not accessible by integration\\n");
     process.exit(1);
   }
-  process.stdout.write(JSON.stringify({ login: "bob" }) + "\\n");
+  const login = scenario === "not-author" ? "bob" : "alice";
+  process.stdout.write(JSON.stringify({ login }) + "\\n");
   process.exit(0);
 }
 
@@ -68,15 +81,9 @@ if (args[0] === "api" && args[1] === "graphql") {
           nodes: [{ body: "fix bug", createdAt: "2026-12-08T00:00:00Z", authorAssociation: "MEMBER", author: { __typename: "User", login: "bob" } }],
         },
       }];
-    } else if (
-      scenario === "collab-wait-then-ready" ||
-      scenario === "ghes-collab-wait-then-ready" ||
-      scenario === "collab-third-party-thread" ||
-      scenario === "collab-user-403"
-    ) {
-      const replier = scenario === "collab-third-party-thread" ? "carol" : "bob";
+    } else if (scenario === "awaiting-resolution") {
       nodes = [{
-        id: "PRRT_bot_collab",
+        id: "PRRT_bot_replied",
         isResolved: false,
         isOutdated: false,
         path: "src/app.ts",
@@ -86,7 +93,7 @@ if (args[0] === "api" && args[1] === "graphql") {
           nodes: [{ body: "fix bug", createdAt: "2026-12-08T00:00:00Z", authorAssociation: "NONE", author: { __typename: "Bot", login: "coderabbitai" } }],
         },
         lastComments: {
-          nodes: [{ body: "fixed in abc", createdAt: "2026-12-08T00:05:00Z", authorAssociation: "COLLABORATOR", author: { __typename: "User", login: replier } }],
+          nodes: [{ body: "fixed in abc", createdAt: "2026-12-08T00:05:00Z", authorAssociation: "OWNER", author: { __typename: "User", login: "alice" } }],
         },
       }];
     }
@@ -99,17 +106,12 @@ if (args[0] === "api" && args[1] === "graphql") {
     let checkStatus = "COMPLETED";
     let conclusion = "SUCCESS";
     let rollupState = "SUCCESS";
-    if (
-      scenario === "wait-then-ready" ||
-      scenario === "ghes-wait-then-ready" ||
-      scenario === "collab-wait-then-ready" ||
-      scenario === "ghes-collab-wait-then-ready"
-    ) {
+    if (scenario === "wait-then-ready" || scenario === "ghes-wait-then-ready" || scenario === "always-pending") {
       const count = fs.existsSync(${JSON.stringify(stateFile)})
         ? Number(fs.readFileSync(${JSON.stringify(stateFile)}, "utf8"))
         : 0;
       fs.writeFileSync(${JSON.stringify(stateFile)}, String(count + 1));
-      if (count === 0) {
+      if (count === 0 || scenario === "always-pending") {
         checkStatus = "IN_PROGRESS";
         conclusion = null;
         rollupState = "PENDING";
@@ -139,15 +141,30 @@ process.exit(2);
   writeFileSync(path.join(binDir, "gh"), script, { mode: 0o755 });
 }
 
+function readCalls(logFile: string): string[][] {
+  return readFileSync(logFile, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as string[]);
+}
+
 describe("isolated CommonJS package smoke (Node & Bun)", () => {
   for (const runtime of ["node", "bun"] as const) {
-    it(`executes copied .mts bundle under type=commonjs with ${runtime}`, () => {
-      const workDir = mkdtempSync(path.join(tmpdir(), `watch-pr-cjs-${runtime}-`));
-      const binDir = mkdtempSync(path.join(tmpdir(), `watch-pr-bin-${runtime}-`));
+    it(`executes copied .mts bundle under type=commonjs with ${runtime} across exit codes 0,2,3,4,5,7,64 and GHES`, () => {
+      const workDir = mkdtempSync(
+        path.join(tmpdir(), `watch-pr-cjs-${runtime}-`),
+      );
+      const binDir = mkdtempSync(
+        path.join(tmpdir(), `watch-pr-bin-${runtime}-`),
+      );
       try {
         writeFileSync(
           path.join(workDir, "package.json"),
-          JSON.stringify({ name: "cjs-consumer", private: true, type: "commonjs" })
+          JSON.stringify({
+            name: "cjs-consumer",
+            private: true,
+            type: "commonjs",
+          }),
         );
         const copiedDir = path.join(workDir, "vendor", "watch-pr");
         cpSync(WATCH_PR_SOURCE_DIR, copiedDir, { recursive: true });
@@ -183,104 +200,107 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
 
         const once = run(["--once", "--pr", "76"]);
         expect(once.status).toBe(0);
-        expect(JSON.parse(once.stdout)).toMatchObject({
-          kind: "SNAPSHOT",
+        const onceJson = JSON.parse(once.stdout);
+        expect(onceJson).toMatchObject({
+          schemaVersion: 2,
+          kind: "READY",
           mode: "once",
+          terminal: true,
           exitCode: 0,
-          decision: { kind: "ready" },
+          pr: {
+            headRepo: { host: "github.com", owner: "owner", repo: "repo" },
+          },
+          reasons: [],
         });
-        const ghCalls = require("node:fs")
-          .readFileSync(logFile, "utf8")
-          .trim()
-          .split("\n")
-          .map((l: string) => JSON.parse(l) as string[]);
-        expect(ghCalls.filter((a: string[]) => a[0] === "api").every((a: string[]) => !a.includes("--hostname"))).toBe(true);
-        expect(ghCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user")).toHaveLength(0);
+        expect("outcome" in onceJson).toBe(false);
+
+        const onceWaiting = run(["--once", "--pr", "76"], "always-pending");
+        expect(onceWaiting.status).toBe(6);
+        expect(JSON.parse(onceWaiting.stdout)).toMatchObject({
+          schemaVersion: 2,
+          kind: "WAITING",
+          mode: "once",
+          terminal: true,
+          exitCode: 6,
+          reasons: ["checks:pending"],
+        });
+        const onceCalls = readCalls(logFile);
+        expect(
+          onceCalls
+            .filter((a) => a[0] === "api")
+            .every((a) => {
+              const hostFlagIdx = a.indexOf("--hostname");
+              return hostFlagIdx !== -1 && a[hostFlagIdx + 1] === "github.com";
+            }),
+        ).toBe(true);
+        expect(
+          onceCalls.filter((a) => a[0] === "api" && a[1] === "user"),
+        ).toHaveLength(1);
 
         const oncePretty = run(["--once", "--pr", "76", "--pretty"]);
         expect(oncePretty.status).toBe(0);
-        expect(oncePretty.stdout).toContain("| [#76](https://github.com/owner/repo/pull/76) |");
+        expect(oncePretty.stdout).toContain(
+          "| [#76](https://github.com/owner/repo/pull/76) |",
+        );
 
-        const watch = run(["--watch", "--pr", "76", "--interval", "0.05"], "wait-then-ready");
+        const watch = run(
+          ["--watch", "--pr", "76", "--interval", "0.05"],
+          "wait-then-ready",
+        );
         expect(watch.status).toBe(0);
-        const events = watch.stdout.trim().split("\n").map((line) => JSON.parse(line));
+        const events = watch.stdout
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
         expect(events.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
-
-        const ghesWatch = run(["--watch", "--pr", "76", "-R", "ghe.example.com/owner/repo", "--interval", "0.05"], "ghes-wait-then-ready");
-        expect(ghesWatch.status).toBe(0);
-        const ghesCalls = require("node:fs")
-          .readFileSync(logFile, "utf8")
-          .trim()
-          .split("\n")
-          .map((l: string) => JSON.parse(l) as string[]);
-        const ghesApiCalls = ghesCalls.filter((a: string[]) => a[0] === "api");
-        expect(ghesApiCalls.length).toBeGreaterThanOrEqual(4);
         expect(
-          ghesApiCalls.every((a: string[]) => {
+          readCalls(logFile).filter((a) => a[0] === "api" && a[1] === "user"),
+        ).toHaveLength(1);
+
+        const ghesWatch = run(
+          [
+            "--watch",
+            "--pr",
+            "76",
+            "-R",
+            "ghe.example.com/owner/repo",
+            "--interval",
+            "0.05",
+          ],
+          "ghes-wait-then-ready",
+        );
+        expect(ghesWatch.status).toBe(0);
+        const ghesCalls = readCalls(logFile);
+        const ghesApiCalls = ghesCalls.filter((a) => a[0] === "api");
+        expect(ghesApiCalls.length).toBeGreaterThanOrEqual(5);
+        expect(
+          ghesApiCalls.every((a) => {
             const hostFlagIdx = a.indexOf("--hostname");
-            return hostFlagIdx !== -1 && a[hostFlagIdx + 1] === "ghe.example.com";
-          })
+            return (
+              hostFlagIdx !== -1 && a[hostFlagIdx + 1] === "ghe.example.com"
+            );
+          }),
         ).toBe(true);
-        const ghesViewCalls = ghesCalls.filter((a: string[]) => a[0] === "pr" && a[1] === "view");
-        expect(ghesViewCalls).toHaveLength(2);
-        expect(ghesViewCalls[1]).toContain("ghe.example.com/owner/repo");
+        expect(
+          ghesCalls.filter((a) => a[0] === "api" && a[1] === "user"),
+        ).toHaveLength(1);
 
+        expect(run(["--watch", "--pr", "76"], "merged").status).toBe(0);
         expect(run(["--watch", "--pr", "76"], "conflict").status).toBe(2);
-        expect(run(["--watch", "--pr", "76"], "thread").status).toBe(3);
-        const threadCalls = require("node:fs")
-          .readFileSync(logFile, "utf8")
-          .trim()
-          .split("\n")
-          .map((l: string) => JSON.parse(l) as string[]);
-        expect(threadCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user")).toHaveLength(0);
-
-        const collabWatch = run(["--watch", "--pr", "76", "--interval", "0.05"], "collab-wait-then-ready");
-        expect(collabWatch.status).toBe(0);
-        const collabEvents = collabWatch.stdout.trim().split("\n").map((line) => JSON.parse(line));
-        expect(collabEvents.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
-        const collabCalls = require("node:fs")
-          .readFileSync(logFile, "utf8")
-          .trim()
-          .split("\n")
-          .map((l: string) => JSON.parse(l) as string[]);
-        expect(collabCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user")).toHaveLength(1);
-
-        const ghesCollabWatch = run(["--watch", "--pr", "76", "-R", "ghe.example.com/owner/repo", "--interval", "0.05"], "ghes-collab-wait-then-ready");
-        expect(ghesCollabWatch.status).toBe(0);
-        const ghesCollabCalls = require("node:fs")
-          .readFileSync(logFile, "utf8")
-          .trim()
-          .split("\n")
-          .map((l: string) => JSON.parse(l) as string[]);
-        const ghesUserCalls = ghesCollabCalls.filter((a: string[]) => a[0] === "api" && a[1] === "user");
-        expect(ghesUserCalls).toHaveLength(1);
-        expect(ghesUserCalls[0]).toContain("--hostname");
-        expect(ghesUserCalls[0]).toContain("ghe.example.com");
-
-        const thirdPartyRes = run(["--watch", "--pr", "76"], "collab-third-party-thread");
-        expect(thirdPartyRes.status).toBe(6);
-        expect(JSON.parse(thirdPartyRes.stdout)).toMatchObject({
-          kind: "BLOCKER",
-          exitCode: 6,
-          blocker: {
-            kind: "merge-gate",
-            reason: "bot-thread-handoff",
-            threads: [{ humanHoldReason: "third-party-reply" }],
-          },
-        });
-
-        const user403Res = run(["--watch", "--pr", "76"], "collab-user-403");
-        expect(user403Res.status).toBe(6);
-        expect(JSON.parse(user403Res.stdout)).toMatchObject({
-          kind: "BLOCKER",
-          exitCode: 6,
-          blocker: {
-            kind: "merge-gate",
-            reason: "bot-thread-handoff",
-            threads: [{ humanHoldReason: "actor-unavailable" }],
-          },
-        });
-        expect(run(["--watch", "--pr", "76"], "draft").status).toBe(6);
+        expect(run(["--watch", "--pr", "76"], "thread").status).toBe(2);
+        expect(
+          run(["--watch", "--pr", "76"], "awaiting-resolution").status,
+        ).toBe(3);
+        expect(run(["--watch", "--pr", "76"], "draft").status).toBe(3);
+        expect(run(["--watch", "--pr", "76"], "not-author").status).toBe(3);
+        expect(run(["--watch", "--pr", "76"], "user-403").status).toBe(3);
+        expect(run(["--watch", "--pr", "76"], "closed").status).toBe(4);
+        expect(
+          run(
+            ["--watch", "--pr", "76", "--timeout", "0.05", "--interval", "0.5"],
+            "always-pending",
+          ).status,
+        ).toBe(5);
         expect(run(["--once", "--pr", "76"], "auth-fail").status).toBe(7);
       } finally {
         rmSync(workDir, { recursive: true, force: true });

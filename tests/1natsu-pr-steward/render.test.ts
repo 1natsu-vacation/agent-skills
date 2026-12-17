@@ -1,181 +1,223 @@
 import { describe, expect, it } from "bun:test";
-import { renderJson, renderPretty } from "../../skills/1natsu-pr-steward/scripts/watch-pr/render.mts";
-import { classifyPr, readSnapshot } from "../../skills/1natsu-pr-steward/scripts/watch-pr/policy.mts";
+import {
+  renderJson,
+  renderPretty,
+} from "../../skills/1natsu-pr-steward/scripts/watch-pr/render.mts";
+import {
+  evaluatePr,
+  readSnapshot,
+  runOnce,
+} from "../../skills/1natsu-pr-steward/scripts/watch-pr/policy.mts";
 import type { WatcherVerdict } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import {
   defaultContext,
   failedCheck,
-  fakeReader,
+  fakeClock,
+  fakeProvider,
   passingCheck,
   pendingCheck,
-  rawThread,
+  reviewThread,
 } from "./fakes.test-helper.ts";
 
 const env = {
-  schemaVersion: 1 as const,
+  schemaVersion: 2 as const,
   sequence: 1,
   observedAt: "2026-12-08T00:00:00.000Z",
 };
 
 describe("renderJson & renderPretty", () => {
-  it("renders compact single-line JSON with trailing newline", async () => {
-    const snapshot = await readSnapshot({
-      reader: fakeReader(),
+  it("renders compact single-line schemaVersion=2 JSON with trailing newline", async () => {
+    const verdict = await runOnce({
+      provider: fakeProvider(),
+      clock: fakeClock().clock,
       target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
     });
-    const verdict: WatcherVerdict = {
-      ...env,
-      mode: "once",
-      kind: "SNAPSHOT",
-      terminal: true,
-      exitCode: 0,
-      snapshot,
-      decision: classifyPr(snapshot),
-    };
     const json = renderJson(verdict);
     expect(json.endsWith("\n")).toBe(true);
     expect(json.trim().includes("\n")).toBe(false);
     expect(JSON.parse(json)).toEqual(verdict);
   });
 
-  it("renders SNAPSHOT table and metadata in pretty mode for open, merged, and closed PRs", async () => {
-    const openSnap = await readSnapshot({
-      reader: fakeReader({
-        rawThreads: [
-          rawThread({ id: "PRRT_human" }),
-          rawThread({
-            id: "PRRT_bot_wait",
-            commentCount: 2,
-            firstComment: { authorLogin: "bot", authorAssociation: "NONE", isBot: true, body: "x", createdAt: "t1" },
-            lastComment: { authorLogin: "pr-author", authorAssociation: "OWNER", isBot: false, body: "y", createdAt: "t2" },
-          }),
+  it("renders 4-track summary and Outcome/Reasons in pretty mode for unified --once verdicts", async () => {
+    const openVerdict = await runOnce({
+      provider: fakeProvider({
+        threads: [
+          reviewThread({ id: "PRRT_human", awaitingResolution: false }),
+          reviewThread({ id: "PRRT_await", awaitingResolution: true }),
         ],
         reviewCount: 4,
         issueCommentCount: 2,
       }),
+      clock: fakeClock().clock,
       target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
     });
-    const openPretty = renderPretty({
-      ...env,
-      mode: "once",
-      kind: "SNAPSHOT",
-      terminal: true,
-      exitCode: 0,
-      snapshot: openSnap,
-      decision: classifyPr(openSnap),
-    });
-    expect(openPretty).toContain("| PR | CI | Review | Merge | Decision |");
-    expect(openPretty).toContain("1 actionable, 1 awaiting-bot");
+    const openPretty = renderPretty(openVerdict);
+    expect(openPretty).toContain(
+      "| PR | Git | Checks | Comments | Approvals | Outcome |",
+    );
+    expect(openPretty).toContain("1 actionable, 1 awaiting");
+    expect(openPretty).toContain("Outcome: ACTION_REQUIRED");
+    expect(openPretty).toContain("Reasons: comments:actionable");
     expect(openPretty).toContain("reviews=4 issueComments=2");
 
-    const mergedSnap = await readSnapshot({
-      reader: fakeReader({ facts: { state: "MERGED", mergedAt: "2026-12-08T01:00:00Z" } }),
+    const waitingOnce = await runOnce({
+      provider: fakeProvider({
+        checks: [pendingCheck("ci")],
+        rollupState: "pending",
+      }),
+      clock: fakeClock().clock,
       target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
     });
-    expect(
-      renderPretty({
-        ...env,
-        mode: "once",
-        kind: "SNAPSHOT",
-        terminal: true,
-        exitCode: 0,
-        snapshot: mergedSnap,
-        decision: classifyPr(mergedSnap),
-      })
-    ).toContain("| \u2014 | \u2014 | merged | merged |");
+    const waitingPretty = renderPretty(waitingOnce);
+    expect(waitingPretty).toContain("WAITING: pr=#42");
+    expect(waitingPretty).toContain("Outcome: WAITING");
+    expect(waitingPretty).toContain("Reasons: checks:pending");
 
-    const draftStateSnap = await readSnapshot({
-      reader: fakeReader({ facts: { isDraft: false, mergeStateStatus: "DRAFT" } }),
+    const mergedVerdict = await runOnce({
+      provider: fakeProvider({
+        facts: { lifecycle: "merged", mergedAt: "2026-12-08T01:00:00Z" },
+      }),
+      clock: fakeClock().clock,
       target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
     });
-    expect(
-      renderPretty({
-        ...env,
-        mode: "once",
-        kind: "SNAPSHOT",
-        terminal: true,
-        exitCode: 0,
-        snapshot: draftStateSnap,
-        decision: classifyPr(draftStateSnap),
-      })
-    ).toContain("| draft | blocker |");
-
-    const draftConflictSnap = await readSnapshot({
-      reader: fakeReader({ facts: { isDraft: true, mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" } }),
-      target: { kind: "query", pr: null, repo: null },
-    });
-    expect(
-      renderPretty({
-        ...env,
-        mode: "once",
-        kind: "SNAPSHOT",
-        terminal: true,
-        exitCode: 0,
-        snapshot: draftConflictSnap,
-        decision: classifyPr(draftConflictSnap),
-      })
-    ).toContain("| conflict | blocker |");
+    expect(renderPretty(mergedVerdict)).toContain("MERGED: pr=#42");
   });
 
-  it("renders all progress and terminal watch verdicts cleanly", async () => {
+  it("renders all watch progress and terminal verdicts cleanly", async () => {
     const ctx = defaultContext(76);
-    const waiting = renderPretty({
-      ...env,
-      mode: "watch",
-      kind: "WAITING",
-      terminal: false,
-      pr: ctx,
-      reason: { kind: "pending-checks", pending: [pendingCheck("test")] },
-    });
-    expect(waiting).toBe("WAITING: pr=#76; 1 check pending\n");
+    expect(
+      renderPretty({
+        ...env,
+        mode: "watch",
+        kind: "WAITING",
+        terminal: false,
+        pr: ctx,
+        reasons: ["checks:pending"],
+      }),
+    ).toBe("WAITING: pr=#76; reasons=checks:pending\n");
 
-    const waitingUnknown = renderPretty({
-      ...env,
-      mode: "watch",
-      kind: "WAITING",
-      terminal: false,
-      pr: ctx,
-      reason: { kind: "mergeability-unknown", mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" },
-    });
-    expect(waitingUnknown).toContain("mergeability computing");
+    expect(
+      renderPretty({
+        ...env,
+        mode: "watch",
+        kind: "WAITING",
+        terminal: false,
+        pr: ctx,
+        reasons: ["git:computing"],
+      }),
+    ).toContain("reasons=git:computing");
 
-    const retry = renderPretty({
-      ...env,
-      mode: "watch",
-      kind: "RETRY",
-      terminal: false,
-      failure: { kind: "command-exit", retryable: true, code: 1, detail: "HTTP 502" },
-      consecutiveFailures: 2,
-      retryInSeconds: 120,
-    });
-    expect(retry).toContain("RETRY: failure #2; retrying in 120s");
+    expect(
+      renderPretty({
+        ...env,
+        mode: "watch",
+        kind: "RETRY",
+        terminal: false,
+        failure: {
+          kind: "command-exit",
+          retryable: true,
+          code: 1,
+          detail: "HTTP 502",
+        },
+        consecutiveFailures: 2,
+        retryInSeconds: 120,
+      }),
+    ).toContain("RETRY: failure #2; retrying in 120s");
 
-    const snap = await readSnapshot({
-      reader: fakeReader({ facts: { mergeStateStatus: "BLOCKED" }, checks: [passingCheck()], headRollupState: "FAILURE" }),
+    const rejectedSnap = await readSnapshot({
+      provider: fakeProvider({
+        facts: { mergeability: "blocked" },
+        checks: [passingCheck()],
+        rollupState: "rejected",
+      }),
       target: { kind: "query", pr: null, repo: null },
     });
-    const dec = classifyPr(snap);
-    if (dec.kind !== "blocker" || dec.blocker.kind !== "failing-checks") throw new Error("expected failing-checks");
-    const ciBlocker = renderPretty({
+    const rejectedEval = evaluatePr(rejectedSnap);
+    if (rejectedEval.outcome !== "ACTION_REQUIRED")
+      throw new Error("expected ACTION_REQUIRED");
+    const rejectedPretty = renderPretty({
       ...env,
       mode: "watch",
-      kind: "BLOCKER",
+      kind: "ACTION_REQUIRED",
       terminal: true,
-      exitCode: 4,
-      blocker: dec.blocker,
+      exitCode: 2,
+      pr: rejectedEval.pr,
+      tracks: rejectedEval.tracks,
+      reasons: rejectedEval.reasons,
     });
-    expect(ciBlocker).toContain("BLOCKER: failing-checks");
-    expect(ciBlocker).toContain("headRollupState=FAILURE");
+    expect(rejectedPretty).toContain("ACTION_REQUIRED: pr=#42");
+    expect(rejectedPretty).toContain("Reasons: checks:rejected");
 
     const failSnap = await readSnapshot({
-      reader: fakeReader({ checks: [failedCheck("unit", "3 tests failed")] }),
+      provider: fakeProvider({
+        checks: [failedCheck("unit", "3 tests failed")],
+      }),
       target: { kind: "query", pr: null, repo: null },
     });
-    const failDec = classifyPr(failSnap);
-    if (failDec.kind !== "blocker" || failDec.blocker.kind !== "failing-checks") throw new Error("expected failing");
+    const failEval = evaluatePr(failSnap);
+    if (failEval.outcome !== "ACTION_REQUIRED")
+      throw new Error("expected ACTION_REQUIRED");
     expect(
-      renderPretty({ ...env, mode: "watch", kind: "BLOCKER", terminal: true, exitCode: 4, blocker: failDec.blocker })
+      renderPretty({
+        ...env,
+        mode: "watch",
+        kind: "ACTION_REQUIRED",
+        terminal: true,
+        exitCode: 2,
+        pr: failEval.pr,
+        tracks: failEval.tracks,
+        reasons: failEval.reasons,
+      }),
     ).toContain("unit FAILURE 3 tests failed");
+
+    const humanSnap = await readSnapshot({
+      provider: fakeProvider({
+        facts: { isDraft: true, authorLogin: "alice" },
+        viewerLogin: "bob",
+      }),
+      target: { kind: "query", pr: null, repo: null },
+    });
+    const humanEval = evaluatePr(humanSnap);
+    if (humanEval.outcome !== "NEEDS_HUMAN")
+      throw new Error("expected NEEDS_HUMAN");
+    const humanPretty = renderPretty({
+      ...env,
+      mode: "watch",
+      kind: "NEEDS_HUMAN",
+      terminal: true,
+      exitCode: 3,
+      pr: humanEval.pr,
+      tracks: humanEval.tracks,
+      reasons: humanEval.reasons,
+    });
+    expect(humanPretty).toContain("NEEDS_HUMAN: pr=#42");
+    expect(humanPretty).toContain(
+      "Reasons: eligibility:not-pr-author, eligibility:draft",
+    );
+
+    expect(
+      renderPretty({
+        ...env,
+        mode: "watch",
+        kind: "CLOSED",
+        terminal: true,
+        exitCode: 4,
+        pr: {
+          context: ctx,
+          url: "https://github.com/owner/repo/pull/76",
+          headRefOid: "abc",
+          headRefName: "feat/a",
+          baseRefName: "main",
+          authorLogin: "alice",
+          mergedAt: null,
+        },
+        reasons: ["lifecycle:closed"],
+      }),
+    ).toContain("CLOSED: pr=#76");
 
     expect(
       renderPretty({
@@ -184,9 +226,27 @@ describe("renderJson & renderPretty", () => {
         kind: "TIMEOUT",
         terminal: true,
         exitCode: 5,
-        reason: { kind: "pending-rollup", headRollupState: "EXPECTED" },
-      })
-    ).toBe("TIMEOUT: commit rollup is EXPECTED\n");
+        pr: ctx,
+        reasons: ["checks:pending"],
+      }),
+    ).toBe("TIMEOUT: pr=#76; reasons=checks:pending\n");
+
+    expect(
+      renderPretty({
+        ...env,
+        mode: "watch",
+        kind: "ERROR",
+        terminal: true,
+        exitCode: 7,
+        failures: 1,
+        failure: {
+          kind: "command-exit",
+          retryable: false,
+          code: 1,
+          detail: "HTTP 401",
+        },
+      }),
+    ).toContain("ERROR: failures=1 retryable=false detail=HTTP 401");
 
     expect(
       renderPretty({
@@ -195,16 +255,25 @@ describe("renderJson & renderPretty", () => {
         kind: "MERGED",
         terminal: true,
         exitCode: 0,
-        pr: { kind: "merged-pr", context: ctx, headRefOid: "abc", mergedAt: "2026-12-08T00:00:00Z" },
-      })
+        pr: {
+          context: ctx,
+          url: "https://github.com/owner/repo/pull/76",
+          headRefOid: "abc",
+          headRefName: "feat/a",
+          baseRefName: "main",
+          authorLogin: "alice",
+          mergedAt: "2026-12-08T00:00:00Z",
+        },
+        reasons: [],
+      }),
     ).toContain("MERGED: pr=#76");
   });
 
   it("escapes terminal control characters in pretty output while keeping JSON lossless", async () => {
     const snap = await readSnapshot({
-      reader: fakeReader({
-        rawThreads: [
-          rawThread({
+      provider: fakeProvider({
+        threads: [
+          reviewThread({
             firstComment: {
               authorLogin: "reviewer",
               authorAssociation: "MEMBER",
@@ -217,52 +286,28 @@ describe("renderJson & renderPretty", () => {
       }),
       target: { kind: "query", pr: null, repo: null },
     });
-    const dec = classifyPr(snap);
-    if (dec.kind !== "blocker" || dec.blocker.kind !== "review-threads") throw new Error("expected review-threads");
-    const pretty = renderPretty({
+    const evalRes = evaluatePr(snap);
+    if (evalRes.outcome !== "ACTION_REQUIRED")
+      throw new Error("expected ACTION_REQUIRED");
+    const verdict: WatcherVerdict = {
       ...env,
       mode: "watch",
-      kind: "BLOCKER",
+      kind: "ACTION_REQUIRED",
       terminal: true,
-      exitCode: 3,
-      blocker: dec.blocker,
-    });
+      exitCode: 2,
+      pr: evalRes.pr,
+      tracks: evalRes.tracks,
+      reasons: evalRes.reasons,
+    };
+    const pretty = renderPretty(verdict);
     expect(pretty).not.toContain("\x1b");
     expect(pretty).not.toContain("\u0007");
     expect(pretty).toContain("line1\\x1b[31mRED line2\\x07");
 
-    const jsonOut = renderJson({
-      ...env,
-      mode: "watch",
-      kind: "BLOCKER",
-      terminal: true,
-      exitCode: 3,
-      blocker: dec.blocker,
-    });
-    expect(JSON.parse(jsonOut).blocker.threads[0].firstComment.body).toBe("line1\x1b[31mRED\r\nline2\u0007");
-
-    const handoffSnap = await readSnapshot({
-      reader: fakeReader({
-        facts: { authorLogin: "alice" },
-        viewerLogin: "bob",
-        rawThreads: [
-          rawThread({
-            id: "PRRT_handoff",
-            commentCount: 2,
-            firstComment: { authorLogin: "coderabbitai", authorAssociation: "NONE", isBot: true, body: "bug", createdAt: "t1" },
-            lastComment: { authorLogin: "carol", authorAssociation: "MEMBER", isBot: false, body: "check", createdAt: "t2" },
-          }),
-        ],
-      }),
-      target: { kind: "query", pr: null, repo: null },
-    });
-    const handoffDec = classifyPr(handoffSnap);
-    if (handoffDec.kind !== "blocker" || handoffDec.blocker.kind !== "merge-gate") throw new Error("expected merge-gate");
+    const jsonOut = renderJson(verdict);
     expect(
-      renderPretty({ ...env, mode: "once", kind: "SNAPSHOT", terminal: true, exitCode: 0, snapshot: handoffSnap, decision: handoffDec })
-    ).toContain("1 handoff");
-    const handoffPretty = renderPretty({ ...env, mode: "watch", kind: "BLOCKER", terminal: true, exitCode: 6, blocker: handoffDec.blocker });
-    expect(handoffPretty).toContain("BLOCKER: bot-thread-handoff");
-    expect(handoffPretty).toContain("PRRT_handoff");
+      JSON.parse(jsonOut).tracks.comments.actionable[0].firstComment.body,
+    ).toBe("line1\x1b[31mRED\r\nline2\u0007");
+    void pendingCheck;
   });
 });

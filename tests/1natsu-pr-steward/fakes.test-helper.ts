@@ -1,38 +1,43 @@
 import type {
   Check,
-  CheckRollupPage,
-  GitHubReader,
+  ChecksSnapshot,
   PrContext,
+  PrProvider,
   PullRequestFacts,
-  RawReviewThread,
-  ReviewThreadPage,
+  ReviewThread,
+  ReviewThreadsSnapshot,
   RollupState,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import { parsePrNumber } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import type { WatchClock } from "../../skills/1natsu-pr-steward/scripts/watch-pr/policy.mts";
 
-export interface FakeReaderOptions {
+export interface FakeProviderOptions {
   readonly facts?: Partial<Omit<PullRequestFacts, "context">> & {
     readonly context?: PrContext;
   };
-  readonly threadPages?: readonly ReviewThreadPage[];
-  readonly rawThreads?: readonly RawReviewThread[];
+  readonly threads?: readonly ReviewThread[];
   readonly reviewCount?: number;
   readonly issueCommentCount?: number;
-  readonly rollupPages?: readonly CheckRollupPage[];
   readonly checks?: readonly Check[];
-  readonly headRollupState?: RollupState;
-  readonly viewerLogin?: string | null | ((host: string) => Promise<string | null>);
+  readonly rollupState?: RollupState | null;
+  readonly viewerLogin?:
+    string | null | ((host: string) => Promise<string | null>);
 }
 
-export const defaultContext = (number = 42, host = "github.com"): PrContext => ({
+export const defaultContext = (
+  number = 42,
+  host = "github.com",
+): PrContext => ({
   host,
   owner: "owner",
   repo: "repo",
   number: parsePrNumber(number),
 });
 
-export const passingCheck = (name = "ci", title: string | null = null): Check => ({
+export const passingCheck = (
+  name = "ci",
+  title: string | null = null,
+): Check => ({
   kind: "passed",
   name,
   reportedState: "SUCCESS",
@@ -43,7 +48,7 @@ export const passingCheck = (name = "ci", title: string | null = null): Check =>
 export const skippedCheck = (
   name = "review-bot",
   reportedState: "NEUTRAL" | "SKIPPED" = "NEUTRAL",
-  title: string | null = "Rate limit exceeded"
+  title: string | null = "Rate limit exceeded",
 ): Check => ({
   kind: "skipped",
   name,
@@ -52,7 +57,9 @@ export const skippedCheck = (
   link: "",
 });
 
-export const pendingCheck = (name = "ci"): Check => ({
+export const pendingCheck = (
+  name = "ci",
+): Extract<Check, { readonly kind: "pending" }> => ({
   kind: "pending",
   name,
   reportedState: "IN_PROGRESS",
@@ -60,7 +67,10 @@ export const pendingCheck = (name = "ci"): Check => ({
   link: "",
 });
 
-export const failedCheck = (name = "ci", title: string | null = "Test failed"): Check => ({
+export const failedCheck = (
+  name = "ci",
+  title: string | null = "Test failed",
+): Extract<Check, { readonly kind: "failed" }> => ({
   kind: "failed",
   name,
   reportedState: "FAILURE",
@@ -68,7 +78,9 @@ export const failedCheck = (name = "ci", title: string | null = "Test failed"): 
   link: "https://github.com/owner/repo/runs/1",
 });
 
-export function rawThread(overrides: Partial<RawReviewThread> = {}): RawReviewThread {
+export function reviewThread(
+  overrides: Partial<ReviewThread> = {},
+): ReviewThread {
   const firstComment =
     overrides.firstComment !== undefined
       ? overrides.firstComment
@@ -81,37 +93,42 @@ export function rawThread(overrides: Partial<RawReviewThread> = {}): RawReviewTh
         };
   return {
     id: overrides.id ?? "PRRT_1",
-    isResolved: overrides.isResolved ?? false,
     isOutdated: overrides.isOutdated ?? false,
     path: overrides.path !== undefined ? overrides.path : "src/index.ts",
     line: overrides.line !== undefined ? overrides.line : 10,
     commentCount: overrides.commentCount ?? 1,
     firstComment,
-    lastComment: overrides.lastComment !== undefined ? overrides.lastComment : firstComment,
+    lastComment:
+      overrides.lastComment !== undefined
+        ? overrides.lastComment
+        : firstComment,
+    isBot: overrides.isBot ?? firstComment?.isBot ?? false,
+    awaitingResolution: overrides.awaitingResolution ?? false,
   };
 }
 
-export function fakeReader(
-  options: FakeReaderOptions = {}
-): GitHubReader & { readonly calls: readonly string[] } {
+export function fakeProvider(
+  options: FakeProviderOptions = {},
+): PrProvider & { readonly calls: readonly string[] } {
   const calls: string[] = [];
   const context = options.facts?.context ?? defaultContext(42);
   const defaults: PullRequestFacts = {
     context,
+    headRepo:
+      options.facts?.headRepo !== undefined
+        ? options.facts.headRepo
+        : { host: context.host, owner: context.owner, repo: context.repo },
     url: `https://${context.host}/${context.owner}/${context.repo}/pull/${context.number}`,
-    state: "OPEN",
+    lifecycle: "open",
     isDraft: false,
-    mergeable: "MERGEABLE",
-    mergeStateStatus: "CLEAN",
-    reviewDecision: "APPROVED",
+    mergeability: "clean",
+    approvalState: "approved",
     headRefOid: "abc1234",
     headRefName: "feat/test",
     baseRefName: "main",
     authorLogin: "pr-author",
     mergedAt: null,
   };
-  let threadPageIdx = 0;
-  let rollupPageIdx = 0;
 
   return {
     calls,
@@ -119,55 +136,37 @@ export function fakeReader(
       calls.push(
         target.kind === "context"
           ? `pullRequest:context:${target.context.number}`
-          : `pullRequest:query:${target.pr ?? "auto"}:${target.repo ?? "local"}`
+          : `pullRequest:query:${target.pr ?? "auto"}:${target.repo ?? "local"}`,
       );
       return { ...defaults, ...options.facts, context };
     },
-    async reviewThreadPage(_ctx, after) {
-      calls.push(`reviewThreadPage:${after ?? "null"}`);
-      if (options.threadPages) {
-        return (
-          options.threadPages[threadPageIdx++] ?? {
-            threads: [],
-            reviewCount: 0,
-            issueCommentCount: 0,
-            endCursor: null,
-          }
-        );
-      }
+    async reviewThreads(_ctx, prAuthorLogin): Promise<ReviewThreadsSnapshot> {
+      calls.push(`reviewThreads:${prAuthorLogin ?? "null"}`);
       return {
-        threads: options.rawThreads ?? [],
+        threads: options.threads ?? [],
         reviewCount: options.reviewCount ?? 0,
         issueCommentCount: options.issueCommentCount ?? 0,
-        endCursor: null,
       };
     },
-    async checkRollupPage(_ctx, oid, after) {
-      calls.push(`checkRollupPage:${oid}:${after ?? "null"}`);
-      if (options.rollupPages) {
-        return (
-          options.rollupPages[rollupPageIdx++] ?? {
-            headRollupState: null,
-            checks: [],
-            endCursor: null,
-          }
-        );
-      }
+    async checks(_ctx, oid): Promise<ChecksSnapshot> {
+      calls.push(`checks:${oid}`);
       const checks = options.checks ?? [passingCheck()];
-      const headRollupState =
-        options.headRollupState !== undefined
-          ? options.headRollupState
+      const rollupState =
+        options.rollupState !== undefined
+          ? options.rollupState
           : checks.length === 0
             ? null
-            : "SUCCESS";
-      return { headRollupState, checks, endCursor: null };
+            : "clean";
+      return { checks, rollupState };
     },
     async viewerLogin(host) {
       calls.push(`viewerLogin:${host}`);
       if (typeof options.viewerLogin === "function") {
         return options.viewerLogin(host);
       }
-      return options.viewerLogin ?? null;
+      return options.viewerLogin !== undefined
+        ? options.viewerLogin
+        : "pr-author";
     },
   };
 }
