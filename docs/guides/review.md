@@ -95,7 +95,7 @@ GitHub の Issue コメント取得 API には投稿者や降順ソートのパ�
 
 ### `SKIPPED` 状態の未検証 Bot スレッドを強行解決する
 
-既定では、Bot チェックが `SKIPPED` / `NEUTRAL` となり未検証のまま残ったスレッドは強行解決せず、`NEEDS_HUMAN`（`unverified-bot-threads`）として停止します。修正プッシュ後に Bot の再検証を待たず進めてよいリポジトリでは、その許容条件を `REVIEW.md` に明記します。
+既定では、Bot チェックが `SKIPPED` / `NEUTRAL` となり未検証のまま残ったスレッドは強行解決せず、`NEEDS_HUMAN`（`comments:unverified-bot-threads`）として停止します。修正プッシュ後に Bot の再検証を待たず進めてよいリポジトリでは、その許容条件を `REVIEW.md` に明記します。
 
 ```markdown
 ## PR 見守り時の設定（`1natsu-pr-steward` 向け）

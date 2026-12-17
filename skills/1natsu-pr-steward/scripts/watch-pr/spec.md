@@ -7,7 +7,7 @@
 - **ランタイム**: Node.js 22.18+（Native TypeScript）および Bun で追加依存なしに動作する。Node 標準モジュール（`node:child_process`、`node:util`）のみを使う。
 - **ESM 固定と消去可能構文**: 全モジュールを `.mts` とし、利用先が `"type": "commonjs"` でも独立実行できる。`enum`・`namespace`・コンストラクタ引数プロパティを使わず、`import type` を明示する。
 - **厳格な 3 層分離**:
-  1. **ドメイン / プロトコル / スキーマ層（`types.mts`）**: 特定プロバイダへ依存しない純粋な型定義を置く。`PrContext`、`PrTarget`、`PullRequestFacts`、`ChecksSnapshot`、`ReviewThread`、`PrProvider`、`PrTracks`、`ReadyTracks`、`PrReason`、`ExitCode`、イベント型を定義する。
+  1. **ドメイン / プロトコル / スキーマ層（`types.mts`）**: 特定プロバイダへ依存しない純粋な型定義を置く。`PrContext`、`PrRepoRef`、`PrTarget`、`PullRequestFacts`、`ChecksSnapshot`、`ReviewThread`、`PrProvider`、`PrTracks`、`ReadyTracks`、`PrReason`、`ExitCode`、イベント型を定義する。
   2. **プロバイダアダプタ層（`adapters/github.mts`）**: `PrProvider` を `gh` CLI 経由で実装する `GhPrProvider`。外部コマンド実行、境界パース、ページネーション、エラー分類を担う。
   3. **ポリシー / 描画 / CLI 層（`policy.mts`、`render.mts`、`cli.mts`、`watch-pr.mts`）**: 評価・ポーリング・描画・CLI 制御を担う。`policy.mts` は GitHub アダプタを import しない。
 
@@ -21,7 +21,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 | オプション | 既定値 | 制約・挙動 |
 |---|---|---|
-| `--once` | `false` | 1 回だけスナップショットを取得し `SNAPSHOT`（成功時終了コード `0`）を出して終了する。`--watch` と併用不可。 |
+| `--once` | `false` | 1 回だけ評価し、全モード共通の終端イベントと終了コード（待機時は `WAITING` / `6`）を出して終了する。`--watch` と併用不可。 |
 | `--watch` | `true`（省略時） | 終端イベントまで監視ループを実行する。`--once` と併用不可。 |
 | `--pr <number>` | 省略（現在ブランチから推論） | 正の整数（先頭 `#` 許容）。 |
 | `-R, --repo <[HOST/]OWNER/REPO>` | 省略 | 2 または 3 セグメント、先頭 `-`・空白・`.`/`..` セグメント不可。指定時は `--pr` 必須。 |
@@ -39,8 +39,9 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 全外部呼び出しは `spawn` のストリーミング受信で実行する。タイムアウトは既定 30,000 ms（共有デッドライン残余で短縮、`MAX_TIMEOUT_MS = 2_147_483_647` 上限）で `SIGTERM` を送り、2,000 ms 後に `SIGKILL` で終了させる。
 
 1. **`pullRequest(target, options)`**:
-   - `gh pr view [pr] [-R repo]` で取得する。対象フィールドは `number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,author,mergedAt` とする。
-   - `url` を `parsePrUrl` で厳密検証（`https://<host>/<owner>/<repo>/pull/<number>`）して `PrContext` を抽出する。`github.com` を含むすべての `gh api` 呼び出しへ `--hostname <host>` を自動付与する。
+   - `gh pr view [pr] [-R repo]` で取得する。対象フィールド（`PR_VIEW_FIELDS`）は `number`〜`mergedAt` と `headRepository`・`headRepositoryOwner` の計 14 項目とする。
+   - `url` を `parsePrUrl` で厳密検証（`https://<host>/<owner>/<repo>/pull/<number>`）して `PrContext` を抽出する。`github.com` を含むすべての `gh api` 呼び出しへ `--hostname <host>` を付ける。継続の `gh pr view` には `-R <repoSlug(context)>` を自動付与する。
+   - `headRepository` と `headRepositoryOwner` から `headRepo`（`PrRepoRef | null`）を構築する（削除済みフォーク等で `null` の場合は `null`）。`headRepo` は出力メタデータ専用とし、以降の監視や API 取得には常に `context`（PR 側リポジトリ）を使う。
    - `mergeStateStatus` を PR コンテキスト単位で内部保持し、後続の `checks` 正規化へ渡す。
    - `mergeability` は `CONFLICTING` / `DIRTY` → `"conflicts"`、`BEHIND` → `"behind"`、`UNKNOWN` → `"computing"`、`BLOCKED` → `"blocked"` へ変換する。`CLEAN` / `DRAFT` / `HAS_HOOKS` / `UNSTABLE` は `"clean"` とする。
    - `approvalState` は `APPROVED` → `"approved"`、`REVIEW_REQUIRED` → `"review-required"`、`CHANGES_REQUESTED` → `"changes-requested"` とする。`null` または `""` は `"none"` へ正規化する。
@@ -98,25 +99,26 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 3. **Git 計算待ち**: `git.status === "computing"` → `WAITING`。`checks.status === "pending"` を兼ねるときは `["git:computing", "checks:pending"]`、それ以外は `["git:computing"]`。
 4. **要対応ブロッカー（先行失敗優先）**: 他チェックが `pending` でも待たず、`git:conflicts`・`git:behind`・`comments:actionable`・`checks:failing`・`checks:rejected` を収集する。1 つ以上あれば `ACTION_REQUIRED`。
 5. **チェック完了待ち**: `checks.status === "pending"` → `WAITING`（`reasons: ["checks:pending"]`）。
-6. **チェック後 Human ゲート**: `comments:awaiting-resolution`・`approvals:review-required`・`approvals:changes-requested`・`git:blocked` を収集する。1 つ以上あれば `NEEDS_HUMAN`。
+6. **チェック後 Human ゲート**: `comments.status === "awaiting-resolution"` で Bot スレッドを含みかつ `checks.skipped` が 1 件以上あるときは `comments:unverified-bot-threads` を積む。人間スレッドがあるか `checks.skipped` が 0 件のときは `comments:awaiting-resolution` を積む。さらに `approvals:review-required`・`approvals:changes-requested`・`git:blocked` を収集し、1 つ以上あれば `NEEDS_HUMAN`。
 7. **準備完了**: 全トラックが `ReadyTracks` 条件を満たすことを検証して `READY`（`reasons: []`）を返す。条件は `ownership: "self"`、`draft !== "draft"`、`git: "clean"`、`checks: "clean"`、`comments: "clear"`、`approvals: "approved" | "none"` とする。
 
-### 全 14 種 `PrReason` と終了コード一覧
+### 全 15 種 `PrReason` と終了コード一覧
 
 - **Lifecycle（1）**: `lifecycle:closed`
 - **WaitingReason（2）**: `git:computing`、`checks:pending`
 - **ActionReason（5）**: `git:conflicts`、`git:behind`、`comments:actionable`、`checks:failing`、`checks:rejected`
-- **HumanReason（6）**:
-  - 適格性・コメント: `eligibility:not-pr-author`・`eligibility:draft`・`comments:awaiting-resolution`
+- **HumanReason（7）**:
+  - 適格性・コメント: `eligibility:not-pr-author`・`eligibility:draft`・`comments:awaiting-resolution`・`comments:unverified-bot-threads`
   - 承認・Git: `approvals:review-required`・`approvals:changes-requested`・`git:blocked`
 
 | 終了コード | 終端イベント `kind` | 意味 |
 |---|---|---|
-| `0` | `SNAPSHOT` / `READY` / `MERGED` | `--help`、`--once` 成功、`--watch` の `READY` または `MERGED` |
-| `2` | `ACTION_REQUIRED` | `--watch` で自律対応可能なブロッカーを検出 |
-| `3` | `NEEDS_HUMAN` | `--watch` で適格性ゲートまたは人手判断ゲートにより停止 |
-| `4` | `CLOSED` | `--watch` で未マージのまま Close 済みを確認 |
+| `0` | `READY` / `MERGED` | `--help`、または両モードでマージ準備完了・マージ済み |
+| `2` | `ACTION_REQUIRED` | 両モードで自律対応可能なブロッカーを検出 |
+| `3` | `NEEDS_HUMAN` | 両モードで適格性ゲートまたは人手判断ゲートにより停止 |
+| `4` | `CLOSED` | 両モードで未マージのまま Close 済みを確認 |
 | `5` | `TIMEOUT` | `--watch` で `--timeout` 超過（待機中または一時エラー継続中） |
+| `6` | `WAITING` | `--once` で計算中またはチェック進行中 |
 | `7` | `ERROR` | `--once` 取得失敗、`--watch` 恒久エラー、または連続一時エラー上限到達 |
 | `64` | なし（stderr のみ） | CLI 引数不正 |
 
@@ -140,7 +142,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
   "sequence": 1,
   "observedAt": "2026-12-08T00:00:00.000Z",
   "mode": "once | watch",
-  "kind": "SNAPSHOT | READY | MERGED | ACTION_REQUIRED | NEEDS_HUMAN | CLOSED | TIMEOUT | ERROR | WAITING | RETRY",
+  "kind": "READY | MERGED | ACTION_REQUIRED | NEEDS_HUMAN | CLOSED | TIMEOUT | WAITING | ERROR | RETRY",
   "terminal": true,
   "exitCode": 0
 }
@@ -150,13 +152,13 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
   - `WAITING`: `pr`（`PrContext`）, `reasons`（非空 `WaitingReason[]`）
   - `RETRY`: `failure`（`QueryFailure`）, `consecutiveFailures`, `retryInSeconds`
 - **終端イベント（`terminal: true`）**:
-  - `SNAPSHOT`（`mode: "once"`, `exitCode: 0`）: `outcome`・`pr`（`OpenPrMetadata` / `ClosedPrMetadata`）・`tracks`（オープン PR のみ）・`reasons`
-  - `READY`（`mode: "watch"`, `exitCode: 0`）: `pr: OpenPrMetadata`, `tracks: ReadyTracks`, `reasons: []`
-  - `MERGED`（`mode: "watch"`, `exitCode: 0`）: `pr: ClosedPrMetadata`, `reasons: []`
-  - `ACTION_REQUIRED`（`mode: "watch"`, `exitCode: 2`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<ActionReason>`
-  - `NEEDS_HUMAN`（`mode: "watch"`, `exitCode: 3`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<HumanReason>`
-  - `CLOSED`（`mode: "watch"`, `exitCode: 4`）: `pr: ClosedPrMetadata`, `reasons: ["lifecycle:closed"]`
+  - `READY`（`mode: "once" | "watch"`, `exitCode: 0`）: `pr: OpenPrMetadata`, `tracks: ReadyTracks`, `reasons: []`
+  - `MERGED`（`mode: "once" | "watch"`, `exitCode: 0`）: `pr: ClosedPrMetadata`, `reasons: []`
+  - `ACTION_REQUIRED`（`mode: "once" | "watch"`, `exitCode: 2`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<ActionReason>`
+  - `NEEDS_HUMAN`（`mode: "once" | "watch"`, `exitCode: 3`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<HumanReason>`
+  - `CLOSED`（`mode: "once" | "watch"`, `exitCode: 4`）: `pr: ClosedPrMetadata`, `reasons: ["lifecycle:closed"]`
   - `TIMEOUT`（`mode: "watch"`, `exitCode: 5`）: 待機時は `pr: PrContext` と `reasons: NonEmpty<WaitingReason>`。エラー継続時は `pr?: PrContext`・`reasons: []`・`failure: QueryFailure`。
+  - `WAITING`（`mode: "once"`, `exitCode: 6`）: `pr: OpenPrMetadata`, `tracks: PrTracks`, `reasons: NonEmpty<WaitingReason>`
   - `ERROR`（`mode: "once" | "watch"`, `exitCode: 7`）: `failures`, `failure: QueryFailure`
 
 ## 8. 型レベル不変条件（`tests/1natsu-pr-steward/types.compile.ts`）
@@ -170,9 +172,10 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 - `comments.actionable` または `comments.awaitingResolution` が非空の `ReadyTracks`
 - `approvals.status` が `"review-required"` / `"changes-requested"` の `ReadyTracks`
 - 非 `0` の `exitCode` または `schemaVersion: 1` を持つ `READY` 終端イベント
+- `exitCode: 0` を持つ `--once` の `WAITING` 終端イベント、および `terminal: true` を持つ `--watch` の `WAITING` 進捗イベント
 
 ## 9. 設計判断メモ（ADR）
 
-- **他人の PR に対する書き込み停止と全トラック読み取りの両立**: `evaluatePr` のステップ 2 で `eligibility.ownership !== "self"` を `NEEDS_HUMAN`（`eligibility:not-pr-author`）として停止する。これにより他者 PR や実行ユーザー未特定（`"unknown"`）の PR に対する書き込み系の自律ループを防ぐ。一方で `readSnapshot` と `evaluatePr` は `tracks` 全体を組み立てて出力に含めるため、`--once`（`SNAPSHOT`）による状態確認や概況報告は妨げない。
+- **他人の PR に対する書き込み停止と全トラック読み取りの両立**: `evaluatePr` のステップ 2 で `eligibility.ownership !== "self"` を `NEEDS_HUMAN`（`eligibility:not-pr-author`）として停止する。これにより他者 PR や実行ユーザー未特定（`"unknown"`）の PR に対する書き込み系の自律ループを防ぐ。一方で `readSnapshot` と `evaluatePr` は `tracks` 全体を組み立てて出力に含めるため、`--once` による状態確認や概況報告は妨げない。
 - **プロバイダ非依存コアとアダプタの分離**: GitHub 固有の `gh` 呼び出し、GraphQL クエリ、`mergeStateStatus` や `[bot]` 判定は `adapters/github.mts` に閉じ込める。これにより `policy.mts` と `types.mts` を純粋関数と固定フェイクで高速かつ決定論的に検証できる。
 - **`--settle` 待機バッファの不採用**: 判定直後に固定秒数を待つ `--settle` バッファは、実運用でレースが観測されるまで導入しない。`git:computing`（`UNKNOWN`）と `checks:pending` のポーリングで `READY` 誤報を防ぐ方針を維持する。
