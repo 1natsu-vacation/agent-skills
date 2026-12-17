@@ -1,52 +1,61 @@
 import type * as T from "./types.mts";
 import { prUrl } from "./types.mts";
 
-export const renderJson = (verdict: T.WatcherVerdict): string => `${JSON.stringify(verdict)}\n`;
+export const renderJson = (verdict: T.WatcherVerdict): string =>
+  `${JSON.stringify(verdict)}\n`;
 
-const sanitizeTerminal = (value: string): string =>
-  value
-    .replace(/\r?\n/g, " ")
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, (ch) => `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
+const sanitizeTerminal = (value: string): string => {
+  const oneLine = value.replace(/\r?\n/g, " ");
+  let out = "";
+  for (const ch of oneLine) {
+    const code = ch.charCodeAt(0);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      out += `\\x${code.toString(16).padStart(2, "0")}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+};
 
-function ciCell(s: T.PrSnapshot): string {
-  if (s.kind !== "open") return "\u2014";
-  switch (s.ci.kind) {
-    case "ci-clean": return s.ci.all.length === 0 ? "none" : "pass";
-    case "ci-pending": return s.ci.pendingReason === "checks" ? `pending (${s.ci.pending.length})` : `pending (${s.ci.headRollupState})`;
-    case "ci-failing": return `fail (${s.ci.failed.length})${s.ci.pending.length > 0 ? `, pending (${s.ci.pending.length})` : ""}`;
-    case "ci-github-rejected": return `rejected (${s.ci.github.headRollupState})`;
-    default: { const exhaustive: never = s.ci; return exhaustive; }
+function checksCell(checks: T.ChecksTrack): string {
+  switch (checks.status) {
+    case "clean":
+      return checks.all.length === 0 ? "none" : "pass";
+    case "pending":
+      return checks.pending.length > 0
+        ? `pending (${checks.pending.length})`
+        : "pending";
+    case "failing": {
+      const pendingPart =
+        checks.pending.length > 0 ? `, pending (${checks.pending.length})` : "";
+      return `fail (${checks.failed.length})${pendingPart}`;
+    }
+    case "rejected":
+      return "rejected";
+    default: {
+      const exhaustive: never = checks;
+      return exhaustive;
+    }
   }
 }
 
-function reviewCell(s: T.PrSnapshot): string {
-  if (s.kind !== "open") return "\u2014";
-  const actionable = s.threads.filter((t) => !t.awaitingResolution && t.humanHoldReason === null).length;
-  const handoff = s.threads.filter((t) => t.humanHoldReason !== null).length;
-  const awaiting = s.threads.filter((t) => t.awaitingResolution).length;
-  if (actionable === 0 && handoff === 0 && awaiting === 0) return "clear";
+function commentsCell(comments: T.CommentsTrack): string {
+  if (comments.status === "clear") return "clear";
   const parts: string[] = [];
-  if (actionable > 0) parts.push(`${actionable} actionable`);
-  if (handoff > 0) parts.push(`${handoff} handoff`);
-  if (awaiting > 0) parts.push(`${awaiting} awaiting-bot`);
+  if (comments.actionable.length > 0)
+    parts.push(`${comments.actionable.length} actionable`);
+  if (comments.awaitingResolution.length > 0) {
+    parts.push(`${comments.awaitingResolution.length} awaiting`);
+  }
   return parts.join(", ");
-}
-
-function mergeCell(s: T.PrSnapshot): string {
-  if (s.kind === "merged") return "merged";
-  if (s.kind === "closed") return "closed";
-  if (s.facts.mergeable === "CONFLICTING" || s.facts.mergeStateStatus === "DIRTY" || s.facts.mergeStateStatus === "CONFLICTING") return "conflict";
-  if (s.facts.mergeStateStatus === "BEHIND") return "behind";
-  if (s.facts.isDraft || s.facts.mergeStateStatus === "DRAFT") return "draft";
-  if (s.facts.reviewDecision === "CHANGES_REQUESTED") return "changes-requested";
-  if (s.facts.mergeable === "UNKNOWN" || s.facts.mergeStateStatus === "UNKNOWN") return "computing";
-  if (s.facts.reviewDecision === "REVIEW_REQUIRED") return "review-required";
-  return s.facts.mergeStateStatus === "BLOCKED" ? "blocked" : "clean";
 }
 
 function threadLine(t: T.ReviewThread): string {
   const c = t.firstComment;
-  const snippet = sanitizeTerminal(c?.body ?? "").trim().slice(0, 140);
+  const snippet = sanitizeTerminal(c?.body ?? "")
+    .trim()
+    .slice(0, 140);
   return [
     sanitizeTerminal(t.id),
     sanitizeTerminal(t.path ?? "None"),
@@ -54,91 +63,123 @@ function threadLine(t: T.ReviewThread): string {
     sanitizeTerminal(c?.authorLogin ?? "None"),
     `isBot=${t.isBot}`,
     `outdated=${t.isOutdated}`,
+    `awaiting=${t.awaitingResolution}`,
     `comments=${t.commentCount}`,
     snippet,
   ].join(" ");
 }
 
-function renderWaitingReason(reason: T.WaitingReason): string {
-  switch (reason.kind) {
-    case "pending-checks": return `${reason.pending.length} check${reason.pending.length === 1 ? "" : "s"} pending`;
-    case "pending-rollup": return `commit rollup is ${reason.headRollupState}`;
-    case "mergeability-unknown": return `mergeability computing (mergeable=${reason.mergeable}, mergeStateStatus=${reason.mergeStateStatus})`;
-    default: { const exhaustive: never = reason; return exhaustive; }
-  }
+function checkLine(c: T.FailedCheck): string {
+  return [
+    sanitizeTerminal(c.name),
+    sanitizeTerminal(c.reportedState),
+    sanitizeTerminal(c.title ?? ""),
+    sanitizeTerminal(c.link),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
-function renderBlocker(blocker: Extract<T.TerminalVerdict, { readonly kind: "BLOCKER" }>["blocker"]): string {
-  switch (blocker.kind) {
-    case "merge-conflicts":
-      return ["BLOCKER: merge-conflicts", `pr=#${blocker.pr.number}`, `mergeable=${blocker.facts.mergeable}`, `mergeStateStatus=${blocker.facts.mergeStateStatus}`].join("\n");
-    case "behind-base":
-      return ["BLOCKER: behind-base", `pr=#${blocker.pr.number}`, `baseRefName=${sanitizeTerminal(blocker.facts.baseRefName)}`, `mergeStateStatus=${blocker.facts.mergeStateStatus}`].join("\n");
-    case "review-threads":
-      return ["BLOCKER: review-threads", `pr=#${blocker.pr.number}`, `actionable=${blocker.threads.length}`, `awaitingResolution=${blocker.awaitingResolutionCount}`, ...blocker.threads.map(threadLine)].join("\n");
-    case "failing-checks": {
-      const failed = blocker.ci.kind === "ci-failing" ? blocker.ci.failed : [];
-      const details = failed.map((c) => [sanitizeTerminal(c.name), sanitizeTerminal(c.reportedState), sanitizeTerminal(c.title ?? ""), sanitizeTerminal(c.link)].filter(Boolean).join(" "));
-      if (blocker.ci.kind === "ci-github-rejected") {
-        details.push(`mergeStateStatus=${blocker.ci.github.mergeStateStatus}`, `headRollupState=${blocker.ci.github.headRollupState}`);
-      }
-      return ["BLOCKER: failing-checks", `pr=#${blocker.pr.number}`, `failed=${failed.length}`, ...details].join("\n");
-    }
-    case "merge-gate":
-      return [
-        `BLOCKER: ${blocker.reason}`,
-        `pr=#${blocker.pr.number}`,
-        `mergeStateStatus=${blocker.facts.mergeStateStatus}`,
-        `reviewDecision=${blocker.facts.reviewDecision ?? "null"}`,
-        `isDraft=${blocker.facts.isDraft}`,
-        ...(blocker.reason === "bot-thread-handoff" ? blocker.threads.map(threadLine) : []),
-      ].join("\n");
-    case "status-query":
-      return ["BLOCKER: status-query", `failures=${blocker.failures}`, `retryable=${blocker.failure.retryable}`, `detail=${sanitizeTerminal(blocker.failure.detail)}`].join("\n");
-    default: { const exhaustive: never = blocker; return exhaustive; }
+function formatReasons(reasons: readonly T.PrReason[]): string {
+  return reasons.length === 0 ? "none" : reasons.join(", ");
+}
+
+function renderTrackSummaryLines(
+  pr: T.OpenPrMetadata,
+  tracks: T.PrTracks,
+  outcome: string,
+  reasons: readonly T.PrReason[],
+): string[] {
+  const lines = [
+    "| PR | Git | Checks | Comments | Approvals | Outcome |",
+    "| --- | --- | --- | --- | --- | --- |",
+    `| [#${pr.context.number}](${sanitizeTerminal(pr.url || prUrl(pr.context))}) | ${tracks.git.status} | ${checksCell(tracks.checks)} | ${commentsCell(tracks.comments)} | ${tracks.approvals.status} | ${outcome} |`,
+    `Eligibility: ownership=${tracks.eligibility.ownership} viewer=${sanitizeTerminal(tracks.eligibility.viewerLogin ?? "null")} draft=${tracks.eligibility.draft}`,
+    `Outcome: ${outcome}`,
+    `Reasons: ${formatReasons(reasons)}`,
+    `headRefName=${sanitizeTerminal(pr.headRefName)} baseRefName=${sanitizeTerminal(pr.baseRefName)} headRefOid=${sanitizeTerminal(pr.headRefOid)}`,
+    `reviews=${pr.reviewCount} issueComments=${pr.issueCommentCount}`,
+  ];
+  if (tracks.checks.failed.length > 0) {
+    lines.push(...tracks.checks.failed.map(checkLine));
   }
+  if (tracks.comments.actionable.length > 0) {
+    lines.push(...tracks.comments.actionable.map(threadLine));
+  }
+  if (tracks.comments.awaitingResolution.length > 0) {
+    lines.push(...tracks.comments.awaitingResolution.map(threadLine));
+  }
+  return lines;
 }
 
 export function renderPretty(verdict: T.WatcherVerdict): string {
   switch (verdict.kind) {
     case "SNAPSHOT": {
-      const { snapshot, decision } = verdict;
-      const lines = [
-        "| PR | CI | Review | Merge | Decision |",
-        "| --- | --- | --- | --- | --- |",
-        `| [#${snapshot.context.number}](${prUrl(snapshot.context)}) | ${ciCell(snapshot)} | ${reviewCell(snapshot)} | ${mergeCell(snapshot)} | ${decision.kind} |`,
-      ];
-      if (snapshot.kind === "open") {
-        lines.push(
-          `headRefName=${sanitizeTerminal(snapshot.facts.headRefName)} baseRefName=${sanitizeTerminal(snapshot.facts.baseRefName)} headRefOid=${snapshot.facts.headRefOid ?? "null"}`,
-          `reviews=${snapshot.reviewCount} issueComments=${snapshot.issueCommentCount}`
-        );
+      if (verdict.outcome === "MERGED" || verdict.outcome === "CLOSED") {
+        const lines = [
+          "| PR | Git | Checks | Comments | Approvals | Outcome |",
+          "| --- | --- | --- | --- | --- | --- |",
+          `| [#${verdict.pr.context.number}](${sanitizeTerminal(verdict.pr.url || prUrl(verdict.pr.context))}) | \u2014 | \u2014 | \u2014 | \u2014 | ${verdict.outcome} |`,
+          `Outcome: ${verdict.outcome}`,
+          `Reasons: ${formatReasons(verdict.reasons)}`,
+        ];
+        return `${lines.join("\n")}\n`;
       }
-      return `${lines.join("\n")}\n`;
+      return `${renderTrackSummaryLines(verdict.pr, verdict.tracks, verdict.outcome, verdict.reasons).join("\n")}\n`;
     }
     case "WAITING":
-      return `WAITING: pr=#${verdict.pr.number}; ${renderWaitingReason(verdict.reason)}\n`;
+      return `WAITING: pr=#${verdict.pr.number}; reasons=${formatReasons(verdict.reasons)}\n`;
     case "RETRY":
       return `RETRY: failure #${verdict.consecutiveFailures}; retrying in ${verdict.retryInSeconds}s\ndetail=${sanitizeTerminal(verdict.failure.detail)}\n`;
-    case "BLOCKER":
-      return `${renderBlocker(verdict.blocker)}\n`;
-    case "READY": {
-      const { pr } = verdict;
-      return [
-        `READY: pr=#${pr.context.number} headRefOid=${pr.headRefOid}`,
-        `mergeStateStatus=${pr.proof.mergeStateStatus}`,
-        `reviewDecision=${pr.proof.gate.reviewDecision ?? "null"}`,
-        `draft=${pr.proof.gate.draft}`,
-        `awaitingResolution=${pr.awaitingResolutionThreads.length}`,
-        `reviews=${pr.reviewCount} issueComments=${pr.issueCommentCount}`,
-      ].join("\n") + "\n";
-    }
+    case "READY":
+      return (
+        [
+          `READY: pr=#${verdict.pr.context.number} headRefOid=${sanitizeTerminal(verdict.pr.headRefOid)}`,
+          ...renderTrackSummaryLines(
+            verdict.pr,
+            verdict.tracks,
+            "READY",
+            verdict.reasons,
+          ),
+        ].join("\n") + "\n"
+      );
+    case "ACTION_REQUIRED":
+      return (
+        [
+          `ACTION_REQUIRED: pr=#${verdict.pr.context.number}`,
+          ...renderTrackSummaryLines(
+            verdict.pr,
+            verdict.tracks,
+            "ACTION_REQUIRED",
+            verdict.reasons,
+          ),
+        ].join("\n") + "\n"
+      );
+    case "NEEDS_HUMAN":
+      return (
+        [
+          `NEEDS_HUMAN: pr=#${verdict.pr.context.number}`,
+          ...renderTrackSummaryLines(
+            verdict.pr,
+            verdict.tracks,
+            "NEEDS_HUMAN",
+            verdict.reasons,
+          ),
+        ].join("\n") + "\n"
+      );
     case "MERGED":
-      return `MERGED: pr=#${verdict.pr.context.number} mergedAt=${verdict.pr.mergedAt ?? "null"}\n`;
+      return `MERGED: pr=#${verdict.pr.context.number} mergedAt=${sanitizeTerminal(verdict.pr.mergedAt ?? "null")}\nOutcome: MERGED\nReasons: none\n`;
+    case "CLOSED":
+      return `CLOSED: pr=#${verdict.pr.context.number}\nOutcome: CLOSED\nReasons: ${formatReasons(verdict.reasons)}\n`;
     case "TIMEOUT":
-      return verdict.reason.kind === "status-unavailable"
-        ? `TIMEOUT: GitHub status remained unavailable (${sanitizeTerminal(verdict.reason.failure.detail)})\n`
-        : `TIMEOUT: ${renderWaitingReason(verdict.reason)}\n`;
-    default: { const exhaustive: never = verdict; return exhaustive; }
+      return verdict.failure !== undefined
+        ? `TIMEOUT: PR status remained unavailable (${sanitizeTerminal(verdict.failure.detail)})\n`
+        : `TIMEOUT: pr=#${verdict.pr.number}; reasons=${formatReasons(verdict.reasons)}\n`;
+    case "ERROR":
+      return `ERROR: failures=${verdict.failures} retryable=${verdict.failure.retryable} detail=${sanitizeTerminal(verdict.failure.detail)}\n`;
+    default: {
+      const exhaustive: never = verdict;
+      return exhaustive;
+    }
   }
 }

@@ -1,10 +1,11 @@
 import { parsePrNumber } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import type {
-  CiClean,
-  GitHubMergeAllowed,
+  ChecksClean,
   PrContext,
   PrNumber,
-  ReadyPr,
+  PrTracks,
+  ReadyTracks,
+  ReviewThread,
   TerminalVerdict,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 
@@ -17,8 +18,8 @@ const context = {
   number: parsePrNumber(123),
 } satisfies PrContext;
 
-const cleanCi = {
-  kind: "ci-clean",
+const cleanChecks = {
+  status: "clean",
   all: [
     {
       kind: "passed",
@@ -30,44 +31,69 @@ const cleanCi = {
   ],
   failed: [],
   pending: [],
-  headRollupState: "SUCCESS",
-  github: {
-    kind: "allowed",
-    basis: "merge-state",
-    mergeStateStatus: "CLEAN",
-    headRollupState: "SUCCESS",
-  },
-} as const satisfies CiClean;
+  skipped: [],
+} as const satisfies ChecksClean;
 
-const readyPr = {
-  kind: "ready-pr",
-  context,
-  headRefOid: "abc1234",
-  awaitingResolutionThreads: [],
-  reviewCount: 1,
-  issueCommentCount: 0,
-  proof: {
-    mergeability: "clear",
-    mergeStateStatus: "CLEAN",
-    actionableThreads: [],
-    ci: cleanCi,
-    gate: {
-      state: "OPEN",
-      reviewDecision: "APPROVED",
-      draft: "not-draft",
-    },
+const sampleThread: ReviewThread = {
+  id: "PRRT_1",
+  isOutdated: false,
+  path: "src/index.ts",
+  line: 10,
+  commentCount: 1,
+  firstComment: {
+    authorLogin: "reviewer",
+    authorAssociation: "MEMBER",
+    isBot: false,
+    body: "Please fix",
+    createdAt: "2026-12-08T00:00:00Z",
   },
-} satisfies ReadyPr;
+  lastComment: {
+    authorLogin: "reviewer",
+    authorAssociation: "MEMBER",
+    isBot: false,
+    body: "Please fix",
+    createdAt: "2026-12-08T00:00:00Z",
+  },
+  isBot: false,
+  awaitingResolution: false,
+};
+
+const readyTracks = {
+  eligibility: {
+    ownership: "self",
+    viewerLogin: "octocat",
+    draft: "ready",
+  },
+  git: { status: "clean" },
+  checks: cleanChecks,
+  comments: {
+    status: "clear",
+    actionable: [],
+    awaitingResolution: [],
+  },
+  approvals: { status: "approved" },
+} satisfies ReadyTracks;
 
 const ready = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   sequence: 1,
   observedAt: "2026-12-08T00:00:00.000Z",
   mode: "watch",
   kind: "READY",
   terminal: true,
   exitCode: 0,
-  pr: readyPr,
+  pr: {
+    context,
+    url: "https://github.com/octocat/hello-world/pull/123",
+    headRefOid: "abc1234",
+    headRefName: "feat/test",
+    baseRefName: "main",
+    authorLogin: "octocat",
+    reviewCount: 1,
+    issueCommentCount: 0,
+  },
+  tracks: readyTracks,
+  reasons: [],
 } satisfies ReadyVerdict;
 
 void ready;
@@ -75,88 +101,132 @@ void ready;
 // @ts-expect-error Raw number cannot be assigned to branded PrNumber.
 const rawPrNumber: PrNumber = 123;
 
-const refused = {
-  kind: "allowed",
-  basis: "rollup",
-  mergeStateStatus: "BLOCKED",
-  headRollupState: "FAILURE",
-} as const;
+const otherOwner = {
+  ...readyTracks,
+  eligibility: { ownership: "other", viewerLogin: "bob", draft: "ready" },
+} as const satisfies PrTracks;
+// @ts-expect-error ownership "other" cannot satisfy ReadyTracks.
+const otherOwnerNotReady: ReadyTracks = otherOwner;
 
-const refusedError = {
-  kind: "allowed",
-  basis: "rollup",
-  mergeStateStatus: "BLOCKED",
-  headRollupState: "ERROR",
-} as const;
+const unknownOwner = {
+  ...readyTracks,
+  eligibility: { ownership: "unknown", viewerLogin: null, draft: "ready" },
+} as const satisfies PrTracks;
+// @ts-expect-error ownership "unknown" cannot satisfy ReadyTracks.
+const unknownOwnerNotReady: ReadyTracks = unknownOwner;
 
-const actualRefusal = {
-  kind: "refused",
-  mergeStateStatus: "BLOCKED",
-  headRollupState: "ERROR",
-} as const;
+const draftPr = {
+  ...readyTracks,
+  eligibility: { ownership: "self", viewerLogin: "octocat", draft: "draft" },
+} as const satisfies PrTracks;
+// @ts-expect-error draft "draft" cannot satisfy ReadyTracks.
+const draftNotReady: ReadyTracks = draftPr;
 
-// @ts-expect-error BLOCKED with FAILURE rollup is a refusal, not an allowance.
-const refusalIsNotAllowed: GitHubMergeAllowed = refused;
+const conflictsPr = {
+  ...readyTracks,
+  git: { status: "conflicts" },
+} as const satisfies PrTracks;
+// @ts-expect-error git.status "conflicts" cannot satisfy ReadyTracks.
+const conflictsNotReady: ReadyTracks = conflictsPr;
 
-// @ts-expect-error BLOCKED with ERROR rollup is a refusal, not an allowance.
-const errorRefusalIsNotAllowed: GitHubMergeAllowed = refusedError;
+const behindPr = {
+  ...readyTracks,
+  git: { status: "behind" },
+} as const satisfies PrTracks;
+// @ts-expect-error git.status "behind" cannot satisfy ReadyTracks.
+const behindNotReady: ReadyTracks = behindPr;
 
-// @ts-expect-error CI cannot be clean while GitHub refuses the merge.
-const refusalIsNotClean: CiClean = { ...cleanCi, github: actualRefusal };
+const computingPr = {
+  ...readyTracks,
+  git: { status: "computing" },
+} as const satisfies PrTracks;
+// @ts-expect-error git.status "computing" cannot satisfy ReadyTracks.
+const computingNotReady: ReadyTracks = computingPr;
 
-// @ts-expect-error CI cannot be clean while headRollupState is PENDING.
-const pendingRollupIsNotClean: CiClean = { ...cleanCi, headRollupState: "PENDING" };
+const blockedPr = {
+  ...readyTracks,
+  git: { status: "blocked" },
+} as const satisfies PrTracks;
+// @ts-expect-error git.status "blocked" cannot satisfy ReadyTracks.
+const blockedNotReady: ReadyTracks = blockedPr;
 
-// @ts-expect-error UNKNOWN mergeStateStatus cannot produce ReadyPr proof.
-const unknownIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, mergeStateStatus: "UNKNOWN" } };
+const pendingChecks = {
+  ...readyTracks,
+  checks: { status: "pending", all: [], failed: [], pending: [], skipped: [] },
+} as const satisfies PrTracks;
+// @ts-expect-error checks.status "pending" cannot satisfy ReadyTracks.
+const pendingChecksNotReady: ReadyTracks = pendingChecks;
 
-// @ts-expect-error BEHIND mergeStateStatus cannot produce ReadyPr proof.
-const behindIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, mergeStateStatus: "BEHIND" } };
+const failingChecks = {
+  ...readyTracks,
+  checks: { status: "failing", all: [], failed: [], pending: [], skipped: [] },
+} as const satisfies PrTracks;
+// @ts-expect-error checks.status "failing" cannot satisfy ReadyTracks.
+const failingChecksNotReady: ReadyTracks = failingChecks;
 
-// @ts-expect-error BLOCKED mergeStateStatus cannot produce ReadyPr proof.
-const blockedIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, mergeStateStatus: "BLOCKED" } };
+const rejectedChecks = {
+  ...readyTracks,
+  checks: { status: "rejected", all: [], failed: [], pending: [], skipped: [] },
+} as const satisfies PrTracks;
+// @ts-expect-error checks.status "rejected" cannot satisfy ReadyTracks.
+const rejectedChecksNotReady: ReadyTracks = rejectedChecks;
 
-// @ts-expect-error CONFLICTING mergeStateStatus cannot produce ReadyPr proof.
-const conflictingIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, mergeStateStatus: "CONFLICTING" } };
+const actionableComments = {
+  ...readyTracks,
+  comments: {
+    status: "actionable",
+    actionable: [sampleThread],
+    awaitingResolution: [],
+  },
+} as const satisfies PrTracks;
+// @ts-expect-error non-empty comments.actionable cannot satisfy ReadyTracks.
+const actionableCommentsNotReady: ReadyTracks = actionableComments;
 
-// @ts-expect-error DIRTY mergeStateStatus cannot produce ReadyPr proof.
-const dirtyIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, mergeStateStatus: "DIRTY" } };
+const awaitingComments = {
+  ...readyTracks,
+  comments: {
+    status: "awaiting-resolution",
+    actionable: [],
+    awaitingResolution: [sampleThread],
+  },
+} as const satisfies PrTracks;
+// @ts-expect-error non-empty comments.awaitingResolution cannot satisfy ReadyTracks.
+const awaitingCommentsNotReady: ReadyTracks = awaitingComments;
 
-// @ts-expect-error REVIEW_REQUIRED cannot satisfy ReadyPr gate proof.
-const reviewRequiredIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, gate: { ...readyPr.proof.gate, reviewDecision: "REVIEW_REQUIRED" } } };
+const reviewRequired = {
+  ...readyTracks,
+  approvals: { status: "review-required" },
+} as const satisfies PrTracks;
+// @ts-expect-error approvals.status "review-required" cannot satisfy ReadyTracks.
+const reviewRequiredNotReady: ReadyTracks = reviewRequired;
 
-// @ts-expect-error CHANGES_REQUESTED cannot satisfy ReadyPr gate proof.
-const changesRequestedIsNotReady: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, gate: { ...readyPr.proof.gate, reviewDecision: "CHANGES_REQUESTED" } } };
+const changesRequested = {
+  ...readyTracks,
+  approvals: { status: "changes-requested" },
+} as const satisfies PrTracks;
+// @ts-expect-error approvals.status "changes-requested" cannot satisfy ReadyTracks.
+const changesRequestedNotReady: ReadyTracks = changesRequested;
 
 // @ts-expect-error READY verdict cannot carry a non-zero exit code.
-const readyWithBlockerExit: ReadyVerdict = { ...ready, exitCode: 4 };
+const readyWithNonZeroExit: ReadyVerdict = { ...ready, exitCode: 2 };
 
-const { proof: _omittedProof, ...readyWithoutProofFields } = readyPr;
+// @ts-expect-error READY verdict requires schemaVersion 2.
+const readyWithOldSchema: ReadyVerdict = { ...ready, schemaVersion: 1 };
 
-// @ts-expect-error ReadyPr must carry positive readiness proof.
-const readyWithoutProof: ReadyPr = readyWithoutProofFields;
-
-const blockedCi = {
-  ...cleanCi,
-  github: { kind: "allowed", basis: "rollup", mergeStateStatus: "BLOCKED", headRollupState: "SUCCESS" },
-} as const;
-
-// @ts-expect-error ReadyPr CI proof cannot carry BLOCKED mergeStateStatus even with SUCCESS rollup.
-const blockedCiInReadyPr: ReadyPr = { ...readyPr, proof: { ...readyPr.proof, ci: blockedCi } };
-
-void _omittedProof;
 void rawPrNumber;
-void refusalIsNotAllowed;
-void errorRefusalIsNotAllowed;
-void refusalIsNotClean;
-void pendingRollupIsNotClean;
-void unknownIsNotReady;
-void behindIsNotReady;
-void blockedIsNotReady;
-void conflictingIsNotReady;
-void dirtyIsNotReady;
-void reviewRequiredIsNotReady;
-void changesRequestedIsNotReady;
-void readyWithBlockerExit;
-void readyWithoutProof;
-void blockedCiInReadyPr;
+void otherOwnerNotReady;
+void unknownOwnerNotReady;
+void draftNotReady;
+void conflictsNotReady;
+void behindNotReady;
+void computingNotReady;
+void blockedNotReady;
+void pendingChecksNotReady;
+void failingChecksNotReady;
+void rejectedChecksNotReady;
+void actionableCommentsNotReady;
+void awaitingCommentsNotReady;
+void reviewRequiredNotReady;
+void changesRequestedNotReady;
+void readyWithNonZeroExit;
+void readyWithOldSchema;
