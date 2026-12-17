@@ -4,7 +4,6 @@ ignorePatterns = [
   "skills/*-workspace/**",
   ".claude/**",
   "skills-lock.json",
-  "skills/**/*.md",
 ]
 
 [test]
