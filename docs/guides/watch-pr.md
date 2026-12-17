@@ -31,7 +31,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 - `--pr <number>` / `-R, --repo <[HOST/]OWNER/REPO>`: 対象 PR とリポジトリを指定する（`-R` 指定時は `--pr` 必須）。
 - `--interval <seconds>`: 監視時のポーリング間隔（既定 `60` 秒）。
 - `--timeout <seconds>`: 全体の制限時間（既定 `0` = 無制限）。
-- `--max-query-errors <count>`: 一時的な取得失敗を許容する連続回数（既定 `5` 回）。
+- `--max-query-errors <count>`: 一時的な取得失敗が連続したときに終了する上限回数（既定 `5` 回、5 回目の失敗で終了し再試行は最大 4 回）。
 - `--allow-draft`: `--once` と `--watch` の両方で Draft 状態を停止理由にしない。
 - `--pretty`: JSON の代わりに人間が見やすい要約表を表示する（エージェント実行では省略する）。
 
@@ -65,5 +65,5 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 | `3` | `NEEDS_HUMAN` | 他者 PR、Draft、解決待ちスレッド、承認待ち / 修正要求、保護ルールによるブロック |
 | `4` | `CLOSED` | 未マージのまま Close 済み |
 | `5` | `TIMEOUT` | `--timeout` 超過（待機中または一時エラー継続中） |
-| `7` | `ERROR` | `--once` の取得失敗、`--watch` の恒久エラー、または連続一時エラー上限超過 |
+| `7` | `ERROR` | `--once` の取得失敗、`--watch` の恒久エラー、または連続一時エラー上限到達 |
 | `64` | なし（stderr のみ） | CLI 引数不正（`--repo` の `--pr` なし指定、`--once` と `--watch` の併用など） |

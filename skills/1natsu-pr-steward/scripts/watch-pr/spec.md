@@ -40,7 +40,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 1. **`pullRequest(target, options)`**:
    - `gh pr view [pr] [-R repo]` で取得する。対象フィールドは `number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,author,mergedAt` とする。
-   - `url` を `parsePrUrl` で厳密検証（`https://<host>/<owner>/<repo>/pull/<number>`）して `PrContext` を抽出する。GHES（`host !== "github.com"`）では以降の API 呼び出しへ `--hostname <host>` を自動付与する。
+   - `url` を `parsePrUrl` で厳密検証（`https://<host>/<owner>/<repo>/pull/<number>`）して `PrContext` を抽出する。`github.com` を含むすべての `gh api` 呼び出しへ `--hostname <host>` を自動付与する。
    - `mergeStateStatus` を PR コンテキスト単位で内部保持し、後続の `checks` 正規化へ渡す。
    - `mergeability` は `CONFLICTING` / `DIRTY` → `"conflicts"`、`BEHIND` → `"behind"`、`UNKNOWN` → `"computing"`、`BLOCKED` → `"blocked"` へ変換する。`CLEAN` / `DRAFT` / `HAS_HOOKS` / `UNSTABLE` は `"clean"` とする。
    - `approvalState` は `APPROVED` → `"approved"`、`REVIEW_REQUIRED` → `"review-required"`、`CHANGES_REQUESTED` → `"changes-requested"` とする。`null` または `""` は `"none"` へ正規化する。
@@ -56,7 +56,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
    - `StatusContext` は `PENDING` / `EXPECTED` → `pending`、`SUCCESS` → `passed`、その他 → `failed` とし、未知 `__typename` は無視する。
    - `normalizeChecksSnapshot` は `mergeStateStatus === "BLOCKED"` かつ `headRollupState` が `ERROR` / `FAILURE` のとき `"rejected"` を返す。その他の `ERROR` / `FAILURE` は `"failed"`、`PENDING` / `EXPECTED` は `"pending"`、`SUCCESS` は `"clean"` とする。
 4. **`viewerLogin(host, options)`**:
-   - `gh api user`（GHES 時は `--hostname <host>`）で実行ユーザーを取得し、ホスト単位でインスタンス内にキャッシュする。
+   - `gh api user --hostname <host>`（`github.com` 含む）で実行ユーザーを取得し、ホスト単位でインスタンス内にキャッシュする。
    - `401` / `403` などの非リトライエラー時は `null` を返してキャッシュし、一時エラーは上位へ伝播させる。
 
 ### エラー分類（`QueryFailure`）
