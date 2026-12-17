@@ -139,4 +139,4 @@ ls -d "${TMPDIR:-/tmp}"/agent-skills-verify-* 2>/dev/null || true
 
 ## Sync commit
 
-- **Verified HEAD**: `ed7879b30470ee5ed3447650973e82cb528e030d`
+- **Verified HEAD**: `0732704798157fbf1fa4b41d2c38da0f21e90528`
