@@ -81,7 +81,7 @@ GitHub の Issue コメント取得 API には投稿者や降順ソートのパ�
 
 ```markdown
 ## PR 見守り時の設定（`1natsu-pr-steward` 向け）
-- `READY` を返す前に `vercel[bot]` の最新コメントからプレビュー URL を抜き出して Merge Brief に添える（取得時は `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --slurp | jq -r 'flatten(1) | map(select(.user.login == "vercel[bot]")) | last | .body'` で対象コメントのみ抽出する）
+- `READY` を返す前に `vercel[bot]` の最新コメントからプレビュー URL を抜き出して報告に添える（取得時は `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --slurp | jq -r 'flatten(1) | map(select(.user.login == "vercel[bot]")) | last | .body'` で対象コメントのみ抽出する）
 ```
 
 ### Draft PR を対応・監視の対象に含める

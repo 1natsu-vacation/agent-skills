@@ -12,7 +12,7 @@ Node.js（22.18+）または Bun があれば追加インストールなしで�
 # 現在ブランチの PR を 1 回だけ検査して JSON を取得
 node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --once
 
-# PR 番号と人間向けの表表示を指定して確認
+# PR 番号と人間向けの出力表示を指定して確認
 bun skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --once --pr 76 --pretty
 
 # マージ準備完了または要対応・人手判断まで継続監視（既定は --watch）

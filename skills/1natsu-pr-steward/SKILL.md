@@ -1,6 +1,6 @@
 ---
 name: 1natsu-pr-steward
-description: 作成済みの GitHub PR（Draft 含む）を自律的に見守り、コンフリクト解消・レビュー指摘のトリアージと修正・CI 失敗の切り分け・マージ可否判定（Merge Brief）までを行う。PR 作成後のレビュー対応、CI 修正、PR 状態の監視・整理を依頼されたときに使う。ローカル未作成 PR の作成や PR のマージ実行そのものには使わない。
+description: 作成済みの GitHub PR（Draft 含む）を自律的に見守り、コンフリクト解消・レビュー指摘のトリアージと修正・CI 失敗の切り分け・状態判定と報告までを行う。PR 作成後のレビュー対応、CI 修正、PR 状態の監視・整理を依頼されたときに使う。ローカル未作成 PR の作成や PR のマージ実行そのものには使わない。
 license: MIT
 metadata:
   author: 1natsu
@@ -9,7 +9,7 @@ metadata:
 
 # PR Steward
 
-作成済みの GitHub PR を検証済みの状態まで見守り、最終的なマージ判断に必要な材料（Merge Brief）を揃える。
+作成済みの GitHub PR を検証済みの状態まで見守り、マージ判断に必要な材料を揃えて報告する。
 
 ## 開始条件とモード宣言
 
@@ -32,7 +32,7 @@ metadata:
 
 ## `watch-pr` の実行と判定の扱い
 
-手動ループでトークンを消費せず、同梱の [scripts/watch-pr/watch-pr.mts](./scripts/watch-pr/watch-pr.mts) を `node` または `bun` で実行する。フラグ確認は `--help` を使い、エージェント実行では `--pretty` を付けず JSON / NDJSON を読む。
+手動ループでトークンを消費せず、同梱の `scripts/watch-pr/watch-pr.mts` を `node` または `bun` で実行する。フラグ確認は `--help` を使い、エージェント実行では `--pretty` を付けず JSON / NDJSON を読む。
 
 - `check` と `once` では `--once`、`watch` では `--watch`（既定の `--timeout 0` 無制限）を使う。
 - 既定では `--allow-draft` を付けず、明示指示なしに Draft PR を Ready for Review へ切り替えない。
@@ -43,15 +43,15 @@ metadata:
 
 | 終了コード / 判定 | 扱い |
 |---|---|
-| `0`: `READY` / `MERGED` | `MERGED` なら終了。`READY` は `unverified-bot-threads` がないことを確認して Merge Brief（`READY`）を返す |
+| `0`: `READY` / `MERGED` | `MERGED` なら終了、`READY` なら報告を返す |
 | `2`: `ACTION_REQUIRED` | `tracks` と `reasons` に従って解消・修正し、検証後に `git push` して再判定する |
-| `3`: `NEEDS_HUMAN` | `tracks` と `reasons` をそのまま Merge Brief へ反映して停止する（`awaitingResolution` の Bot スレッドと `tracks.checks.skipped` が並存する場合は `unverified-bot-threads` を明記） |
-| `4`・`5`・`7`: `CLOSED` / `TIMEOUT` / `ERROR` | 理由を添えて Merge Brief（`BLOCKED`）で停止する |
+| `3`: `NEEDS_HUMAN` | `tracks` と `reasons` をそのまま報告へ反映して停止する（`awaitingResolution` の Bot スレッドと `tracks.checks.skipped` が並存する場合は `unverified-bot-threads` を明記） |
+| `4`・`5`・`7`: `CLOSED` / `TIMEOUT` / `ERROR` | 理由を添えて `BLOCKED` として報告し停止する |
 
 ## ブロッカー解消と修正ルール
 
 1. **Git 状態（`tracks.git` に `conflicts` / `behind` がある場合）**: 他の作業より先に解消する。確認済みのベース側リモート・`baseRefName`・PR 番号・URL を明示して `1natsu-auto-resolve-conflicts` へ委譲し、使えない場合は確認済みベース側リモートからマージ統合する。判断が割れる衝突は推測せず `NEEDS_HUMAN` で停止する。
-2. **レビュー指摘と CI 失敗（`tracks.git` が `clean` の場合）**: `tracks.comments.actionable` と `tracks.checks.failed`（または `rejected`）を 1 回分の修正波としてまとめて対応してよい。
+2. **レビュー指摘と CI 失敗（`tracks.git` が `clean` の場合）**: `tracks.comments.actionable` と `tracks.checks.failed`（または `rejected`）をまとめて修正し、1 回の検証と push にしてよい。
 
 ### レビュー指摘のトリアージ
 
@@ -67,12 +67,13 @@ PR の変更に起因する失敗だけを修正する。明確な外部要因�
 
 - 修正後は `1natsu-verify`（なければプロジェクトのテスト・lint・ビルド等）を通過させてから `git push` する。同一課題の修正 push は **最大 3 回** までとし、収束しなければ `BLOCKED` または `NEEDS_HUMAN` で停止する。
 - インライン返信は GraphQL `addPullRequestReviewThreadReply`、解決は `resolveReviewThread` を使い、どちらも `thread.id`（`PRRT_...`）と本文を `--input <json>` で渡す（シェル展開禁止）。
-- `fix` の返信は必ず `git push` 後に押し込み済みのコミット SHA を引用して行い、`dismiss` の返信は根拠を添えて即時に行う。言語は PR 本文やスレッド（`en` / `ja`）に合わせ、署名フッターは付けない。
-- 人間のスレッドは未解決のまま残す。Bot のスレッドは `dismiss` なら返信のうえで `resolveReviewThread` し、`fix` ならコミット SHA を返信して自動解決を待つため未解決のまま残す。`tracks.checks.skipped` から Bot 未検証と判断した場合は強行解決せず、`NEEDS_HUMAN` の `unverified-bot-threads` として報告する。
+- `fix` は `git push` 後に変更要点（1 行）と `HEAD` SHA だけを添えて返信し、`dismiss` は反証や対象外の根拠を 1〜2 文で即時に返信する。言語は PR 本文やスレッド（`en` / `ja`）に合わせる。
+- 人間のスレッドは未解決のまま残す。
+- Bot のスレッドは `dismiss` なら返信後に `resolveReviewThread` で解決し、`fix` なら自動解決を待つため未解決のまま残す（未検証のまま残っても強行解決しない）。
 
-## Merge Brief
+## 報告
 
-最後に必ず `READY`・`NEEDS_HUMAN`・`BLOCKED` のいずれかの判定と次の項目を返す。検証結果の羅列や Undo 手順は含めない。
+最後に必ず `READY`・`NEEDS_HUMAN`・`BLOCKED` のいずれかの判定と次の項目を返す。各項目は 1〜2 行の箇条書きで簡潔に返す。検証結果の羅列・Undo 手順・前置きは含めない。
 
 1. PR URL と `HEAD` SHA（Draft・保護状態・停止理由があれば併記）
 2. 1 行サマリー
