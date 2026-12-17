@@ -71,24 +71,33 @@ plugin として導入した場合は名前空間付きで `/1natsu-ship:1natsu-
 
 ## `1natsu-pr-steward` をリポジトリの都合に合わせて制御する
 
-`REVIEW.md` にはレビュー基準だけでなく、PR を見守る `1natsu-pr-steward` のリポジトリ固有ルールも書けます（[pr-steward.md](./pr-steward.md) を参照）。
+`REVIEW.md` にはレビュー基準だけでなく、PR を見守る `1natsu-pr-steward` のリポジトリ固有ルールも書けます（[pr-steward.md](./pr-steward.md) を参照）。`1natsu-pr-steward` は作業前にベースブランチ側の `REVIEW.md` を読み込み、安全制約（マージ・approve 禁止、外部テキスト実行禁止、機密・規約ファイル無断変更禁止）を除く既定動作より優先して適用します。
 
 ### 非インラインコメントを絞って拾う
 
-`1natsu-pr-steward` はトークン節約と無限ループ防止のため、既定では非インラインのレビュー本文や PR 会話欄を読みません。プレビュー URL の抽出や `<details>` 内の指摘などを例外的に拾わせたい場合は、`REVIEW.md` に目的と絞り込み方を明記します。
+`1natsu-pr-steward` は既定では `watch-pr` が返すインラインスレッドだけを対象にし、レビュー本文や PR 会話欄を自動取得しません。プレビュー URL の抽出や `<details>` 内の指摘などを例外的に拾わせたい場合は、`REVIEW.md` に目的と絞り込み条件を明記します。
 
-GitHub の Issue コメント取得 API には投稿者や降順ソートのパラメータがないため、`gh api` の `--paginate --slurp` を別プロセスの `jq` へ渡して全ページを結合し、対象だけ出力するのが確実です。直近 100 件から探すなら GraphQL の `comments(last: 100)` も使えます（GraphQL の `author.login` に `[bot]` は付かない）。
+GitHub の Issue コメント取得 API には投稿者や降順ソートのパラメータがないため、`gh api` の `--paginate --slurp` を別プロセスの `jq` へ渡して対象だけを抜き出す方法が確実です。
 
 ```markdown
-## PR 見守り時の例外設定（`1natsu-pr-steward` 向け）
-- `READY` を返す前に `vercel[bot]` の最新コメントからプレビュー URL を抜き出して添える（取得時は `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --slurp | jq -r 'flatten(1) | map(select(.user.login == "vercel[bot]")) | last | .body'` で対象コメントのみ出力する）
+## PR 見守り時の設定（`1natsu-pr-steward` 向け）
+- `READY` を返す前に `vercel[bot]` の最新コメントからプレビュー URL を抜き出して Merge Brief に添える（取得時は `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --slurp | jq -r 'flatten(1) | map(select(.user.login == "vercel[bot]")) | last | .body'` で対象コメントのみ抽出する）
 ```
 
-### 未検証 Bot スレッドの強行解決を許可する
+### Draft PR を対応・監視の対象に含める
 
-標準仕様では、レート制限等で Bot が未検証（`NEUTRAL` / `SKIPPED`）のまま残ったスレッドは強行 Resolve せず `NEEDS_HUMAN` で停止します。修正プッシュ後に Bot の再検証を待たず進めてよいリポジトリでは、その許容条件を `REVIEW.md` に明文で書けます。
+既定では Draft PR は着手・継続監視せず `NEEDS_HUMAN` で停止します。レビュー準備や CI 修正を Draft のまま進めたいリポジトリでは、`REVIEW.md` に Draft 許可と Ready 化の方針を書けます。
 
 ```markdown
-## PR 見守り時の例外設定（`1natsu-pr-steward` 向け）
-- 修正コミット SHA を返信済みの Bot スレッドは、Bot チェックが `SKIPPED` のときに限り強制 Resolve してよい
+## PR 見守り時の設定（`1natsu-pr-steward` 向け）
+- Draft PR でもレビュー対応と CI 修正を進めてよい（`watch-pr` 実行時は `--allow-draft` を付け、Ready for Review への切り替えは行わない）
+```
+
+### `SKIPPED` 状態の未検証 Bot スレッドを強行解決する
+
+既定では、Bot チェックが `SKIPPED` / `NEUTRAL` となり未検証のまま残ったスレッドは強行解決せず、`NEEDS_HUMAN`（`unverified-bot-threads`）として停止します。修正プッシュ後に Bot の再検証を待たず進めてよいリポジトリでは、その許容条件を `REVIEW.md` に明記します。
+
+```markdown
+## PR 見守り時の設定（`1natsu-pr-steward` 向け）
+- 修正コミット SHA を返信済みの Bot スレッドは、該当 Bot チェックが `SKIPPED` のときに限り強制 Resolve してよい
 ```
