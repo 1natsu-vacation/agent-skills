@@ -51,7 +51,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 1. **対象適格性のチェック**: 他者作成 PR や `--allow-draft` なしの Draft PR は、`NEEDS_HUMAN` を返して自律編集を止める（各トラックの現状はそのまま同梱して出力する）。
 2. **計算中の誤報防止**: プッシュ直後などで GitHub 側のマージ可否計算が終わっていない間は、チェックが 0 件でも `READY` にせず待機する。
 3. **失敗の即時報告**: コンフリクト・ベース遅れ・要対応コメント・チェック失敗が見つかれば、他のチェックが実行中でも待たずに `ACTION_REQUIRED` を返す。
-4. **未解決 Bot スレッドの安全停止**: PR 作成者が返信済みの Bot スレッドは要対応から外して待つ。ただし Bot チェックが `SKIPPED` / `NEUTRAL` 等で未検証のまま残った場合は、`comments:unverified-bot-threads` として人手確認へ引き継ぐ。
+4. **未解決 Bot スレッドの安全停止**: PR 作成者が返信済みの Bot スレッドは要対応から外し、チェック完了後も未解決なら `NEEDS_HUMAN` で終了する。このとき `SKIPPED` / `NEUTRAL` のチェック（Bot 以外を含む）が 1 件以上あれば `comments:unverified-bot-threads`、なければ `comments:awaiting-resolution` を返す。
 5. **エラー時の振る舞い**: 認証切れや PR 不在などの恒久エラーは即座に終了コード `7` で止まり、ネットワークやレート制限などの一時エラーは `--watch` 中にバックオフで自動再試行する。
 
 ## 終了コード早見表

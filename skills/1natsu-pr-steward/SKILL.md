@@ -38,7 +38,7 @@ metadata:
 - 明示指示なしに Draft PR を Ready for Review へ切り替えない。
 - 環境が対応していれば `--watch` はバックグラウンドで実行する。コマンドの環境タイムアウトで中断し終端イベント（`terminal: true`）が出ていない場合は、失敗扱いにせず `--watch` を再実行して監視を続ける。
 
-`check` は取得結果を修正せずそのまま報告する。`once` と `watch` では、`ACTION_REQUIRED` のときだけブロッカー解消と `git push` へ進み、それ以外の結果では手を動かさず理由を添えて報告して終える。
+`check` は取得結果を修正せずそのまま報告する。`once` と `watch` では、`ACTION_REQUIRED` のときだけブロッカー解消と `git push` へ進み、それ以外の結果では手を動かさず理由を添えて報告して終える。`watch` は修正 push 後に `--watch` を再実行して監視を続ける。
 
 ## ブロッカー解消と修正ルール
 
@@ -58,7 +58,7 @@ PR の変更に起因する失敗だけを修正する。明確な外部要因�
 ### 検証・push・返信・スレッド解決
 
 - 修正後は `1natsu-verify`（なければプロジェクトのテスト・lint・ビルド等）を通過させてから `git push` する。同一課題の修正 push は **最大 3 回** までとし、収束しなければ `NEEDS_HUMAN` で停止する。
-- インライン返信は GraphQL `addPullRequestReviewThreadReply`、解決は `resolveReviewThread` を使い、どちらも `thread.id`（`PRRT_...`）と本文を `--input <json>` で渡す（シェル展開禁止）。
+- インライン操作は `--input <json>` で渡す（シェル展開禁止）。返信は GraphQL `addPullRequestReviewThreadReply` に `pullRequestReviewThreadId`（`thread.id`）と `body` を渡す。解決は `resolveReviewThread` に `threadId`（`thread.id`）だけを渡す。
 - `fix` は `git push` 後に変更要点（1 行）と `HEAD` SHA だけを添えて返信し、`dismiss` は反証や対象外の根拠を 1〜2 文で即時に返信する。言語は PR 本文やスレッド（`en` / `ja`）に合わせる。
 - 人間のスレッドは未解決のまま残す。
 - Bot のスレッドは `dismiss` なら返信後に `resolveReviewThread` で解決し、`fix` なら自動解決を待つため未解決のまま残す（未検証のまま残っても強行解決しない）。
