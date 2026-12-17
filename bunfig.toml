@@ -10,7 +10,6 @@ ignorePatterns = [
 pathIgnorePatterns = [
   "skills/*-workspace/**",
   "eval-fixtures/**",
-  "playground/**",
   ".agents/skills/**",
   ".claude/**",
 ]
