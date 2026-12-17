@@ -4,12 +4,21 @@ import type {
   PrContext,
   PrNumber,
   PrTracks,
+  ProgressVerdict,
   ReadyTracks,
   ReviewThread,
   TerminalVerdict,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 
 type ReadyVerdict = Extract<TerminalVerdict, { readonly kind: "READY" }>;
+type OnceWaitingVerdict = Extract<
+  TerminalVerdict,
+  { readonly kind: "WAITING" }
+>;
+type WatchWaitingProgress = Extract<
+  ProgressVerdict,
+  { readonly kind: "WAITING" }
+>;
 
 const context = {
   host: "github.com",
@@ -84,6 +93,7 @@ const ready = {
   exitCode: 0,
   pr: {
     context,
+    headRepo: { host: "github.com", owner: "octocat", repo: "hello-world" },
     url: "https://github.com/octocat/hello-world/pull/123",
     headRefOid: "abc1234",
     headRefName: "feat/test",
@@ -213,6 +223,37 @@ const readyWithNonZeroExit: ReadyVerdict = { ...ready, exitCode: 2 };
 // @ts-expect-error READY verdict requires schemaVersion 2.
 const readyWithOldSchema: ReadyVerdict = { ...ready, schemaVersion: 1 };
 
+const onceWaiting = {
+  schemaVersion: 2,
+  sequence: 1,
+  observedAt: "2026-12-08T00:00:00.000Z",
+  mode: "once",
+  kind: "WAITING",
+  terminal: true,
+  exitCode: 6,
+  pr: ready.pr,
+  tracks: readyTracks,
+  reasons: ["checks:pending"],
+} satisfies OnceWaitingVerdict;
+
+const onceWaitingZeroExit: OnceWaitingVerdict = {
+  ...onceWaiting,
+  // @ts-expect-error --once WAITING verdict cannot carry exitCode 0.
+  exitCode: 0,
+};
+
+const watchWaitingTerminal: WatchWaitingProgress = {
+  schemaVersion: 2,
+  sequence: 1,
+  observedAt: "2026-12-08T00:00:00.000Z",
+  mode: "watch",
+  kind: "WAITING",
+  // @ts-expect-error --watch WAITING progress verdict must have terminal: false.
+  terminal: true,
+  pr: context,
+  reasons: ["checks:pending"],
+};
+
 void rawPrNumber;
 void otherOwnerNotReady;
 void unknownOwnerNotReady;
@@ -230,3 +271,5 @@ void reviewRequiredNotReady;
 void changesRequestedNotReady;
 void readyWithNonZeroExit;
 void readyWithOldSchema;
+void onceWaitingZeroExit;
+void watchWaitingTerminal;

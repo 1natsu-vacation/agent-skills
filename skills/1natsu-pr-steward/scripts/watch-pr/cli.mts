@@ -15,7 +15,7 @@ export const USAGE_TEXT = `Usage: watch-pr.mts [--once | --watch] [--pr <number>
 Watch a single PR and emit structured JSON (NDJSON while watching) or --pretty text.
 
 Options:
-  --once                         Take one snapshot and exit 0
+  --once                         Evaluate once and exit with the verdict exit code
   --watch                        Poll until a terminal verdict (default)
   --pr <number>                  Pull request number (leading # allowed)
   -R, --repo <[HOST/]OWNER/REPO> Target repository (requires --pr)

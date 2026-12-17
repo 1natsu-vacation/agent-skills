@@ -6,11 +6,13 @@ import {
 import {
   evaluatePr,
   readSnapshot,
+  runOnce,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/policy.mts";
 import type { WatcherVerdict } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import {
   defaultContext,
   failedCheck,
+  fakeClock,
   fakeProvider,
   passingCheck,
   pendingCheck,
@@ -25,27 +27,20 @@ const env = {
 
 describe("renderJson & renderPretty", () => {
   it("renders compact single-line schemaVersion=2 JSON with trailing newline", async () => {
-    const snapshot = await readSnapshot({
+    const verdict = await runOnce({
       provider: fakeProvider(),
+      clock: fakeClock().clock,
       target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
     });
-    const evalRes = evaluatePr(snapshot);
-    const verdict: WatcherVerdict = {
-      ...env,
-      mode: "once",
-      kind: "SNAPSHOT",
-      terminal: true,
-      exitCode: 0,
-      ...evalRes,
-    };
     const json = renderJson(verdict);
     expect(json.endsWith("\n")).toBe(true);
     expect(json.trim().includes("\n")).toBe(false);
     expect(JSON.parse(json)).toEqual(verdict);
   });
 
-  it("renders 4-track summary and Outcome/Reasons in pretty mode for SNAPSHOT", async () => {
-    const openSnap = await readSnapshot({
+  it("renders 4-track summary and Outcome/Reasons in pretty mode for unified --once verdicts", async () => {
+    const openVerdict = await runOnce({
       provider: fakeProvider({
         threads: [
           reviewThread({ id: "PRRT_human", awaitingResolution: false }),
@@ -54,17 +49,11 @@ describe("renderJson & renderPretty", () => {
         reviewCount: 4,
         issueCommentCount: 2,
       }),
+      clock: fakeClock().clock,
       target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
     });
-    const openEval = evaluatePr(openSnap);
-    const openPretty = renderPretty({
-      ...env,
-      mode: "once",
-      kind: "SNAPSHOT",
-      terminal: true,
-      exitCode: 0,
-      ...openEval,
-    });
+    const openPretty = renderPretty(openVerdict);
     expect(openPretty).toContain(
       "| PR | Git | Checks | Comments | Approvals | Outcome |",
     );
@@ -73,23 +62,29 @@ describe("renderJson & renderPretty", () => {
     expect(openPretty).toContain("Reasons: comments:actionable");
     expect(openPretty).toContain("reviews=4 issueComments=2");
 
-    const mergedSnap = await readSnapshot({
+    const waitingOnce = await runOnce({
+      provider: fakeProvider({
+        checks: [pendingCheck("ci")],
+        rollupState: "pending",
+      }),
+      clock: fakeClock().clock,
+      target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
+    });
+    const waitingPretty = renderPretty(waitingOnce);
+    expect(waitingPretty).toContain("WAITING: pr=#42");
+    expect(waitingPretty).toContain("Outcome: WAITING");
+    expect(waitingPretty).toContain("Reasons: checks:pending");
+
+    const mergedVerdict = await runOnce({
       provider: fakeProvider({
         facts: { lifecycle: "merged", mergedAt: "2026-12-08T01:00:00Z" },
       }),
+      clock: fakeClock().clock,
       target: { kind: "query", pr: null, repo: null },
+      allowDraft: false,
     });
-    const mergedPretty = renderPretty({
-      ...env,
-      mode: "once",
-      kind: "SNAPSHOT",
-      terminal: true,
-      exitCode: 0,
-      ...evaluatePr(mergedSnap),
-    });
-    expect(mergedPretty).toContain(
-      "| \u2014 | \u2014 | \u2014 | \u2014 | MERGED |",
-    );
+    expect(renderPretty(mergedVerdict)).toContain("MERGED: pr=#42");
   });
 
   it("renders all watch progress and terminal verdicts cleanly", async () => {

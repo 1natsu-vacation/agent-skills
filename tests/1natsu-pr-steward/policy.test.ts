@@ -105,6 +105,7 @@ describe("pure track builders", () => {
   it("builds EligibilityTrack across self, other, unknown, and draft states", () => {
     const baseFacts = {
       context: defaultContext(1),
+      headRepo: { host: "github.com", owner: "owner", repo: "repo" },
       url: "https://github.com/owner/repo/pull/1",
       lifecycle: "open" as const,
       isDraft: false,
@@ -410,6 +411,68 @@ describe("readSnapshot & evaluatePr", () => {
     ]);
   });
 
+  it("emits comments:unverified-bot-threads for bot awaitingResolution combined with skipped checks", async () => {
+    const botAwaiting = reviewThread({
+      id: "t_bot",
+      isBot: true,
+      awaitingResolution: true,
+    });
+    const humanAwaiting = reviewThread({
+      id: "t_human",
+      isBot: false,
+      awaitingResolution: true,
+    });
+
+    const cases: readonly [
+      string,
+      Parameters<typeof fakeProvider>[0],
+      readonly string[],
+    ][] = [
+      [
+        "bot awaiting + skipped check -> unverified-bot-threads only",
+        {
+          threads: [botAwaiting],
+          checks: [passingCheck(), skippedCheck("CodeRabbit")],
+        },
+        ["comments:unverified-bot-threads"],
+      ],
+      [
+        "bot + human awaiting + skipped check -> both human reasons",
+        {
+          threads: [botAwaiting, humanAwaiting],
+          checks: [passingCheck(), skippedCheck("CodeRabbit")],
+        },
+        ["comments:awaiting-resolution", "comments:unverified-bot-threads"],
+      ],
+      [
+        "human awaiting only + skipped check -> awaiting-resolution only",
+        {
+          threads: [humanAwaiting],
+          checks: [passingCheck(), skippedCheck("ci-optional")],
+        },
+        ["comments:awaiting-resolution"],
+      ],
+      [
+        "bot awaiting + no skipped checks -> awaiting-resolution only",
+        {
+          threads: [botAwaiting],
+          checks: [passingCheck()],
+        },
+        ["comments:awaiting-resolution"],
+      ],
+    ];
+
+    for (const [, providerOpts, expectedReasons] of cases) {
+      const snap = await readSnapshot({
+        provider: fakeProvider(providerOpts),
+        target,
+      });
+      const res = evaluatePr(snap);
+      expect(res.outcome).toBe("NEEDS_HUMAN");
+      expect(res.reasons).toEqual(expectedReasons as never);
+    }
+  });
+
   it("waits on git:computing before ACTION_REQUIRED even when checks fail or comments exist", async () => {
     const snap = await readSnapshot({
       provider: fakeProvider({
@@ -524,7 +587,7 @@ describe("readSnapshot & evaluatePr", () => {
 describe("runOnce, runWatch, retries, and deadline", () => {
   const target = { kind: "query" as const, pr: null, repo: null };
 
-  it("runOnce returns SNAPSHOT on success and ERROR exit 7 immediately without sleeping on transient failure", async () => {
+  it("runOnce emits unified verdicts across READY/MERGED/ACTION_REQUIRED/NEEDS_HUMAN/CLOSED/WAITING and ERROR exit 7", async () => {
     const { clock, sleeps } = fakeClock();
     const ok = await runOnce({
       provider: fakeProvider(),
@@ -534,11 +597,92 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     });
     expect(ok).toMatchObject({
       schemaVersion: 2,
-      kind: "SNAPSHOT",
+      kind: "READY",
       mode: "once",
+      terminal: true,
       exitCode: 0,
-      outcome: "READY",
       reasons: [],
+    });
+    expect("outcome" in ok).toBe(false);
+
+    const waitingOnce = await runOnce({
+      provider: fakeProvider({
+        checks: [pendingCheck("ci")],
+        rollupState: "pending",
+      }),
+      clock,
+      target,
+      allowDraft: false,
+    });
+    expect(waitingOnce).toMatchObject({
+      schemaVersion: 2,
+      kind: "WAITING",
+      mode: "once",
+      terminal: true,
+      exitCode: 6,
+      reasons: ["checks:pending"],
+      tracks: { checks: { status: "pending" } },
+    });
+
+    const mergedOnce = await runOnce({
+      provider: fakeProvider({
+        facts: { lifecycle: "merged", mergedAt: "2026-12-08T00:00:00Z" },
+      }),
+      clock,
+      target,
+      allowDraft: false,
+    });
+    expect(mergedOnce).toMatchObject({
+      kind: "MERGED",
+      mode: "once",
+      terminal: true,
+      exitCode: 0,
+      reasons: [],
+    });
+
+    const actionOnce = await runOnce({
+      provider: fakeProvider({ checks: [failedCheck("ci")] }),
+      clock,
+      target,
+      allowDraft: false,
+    });
+    expect(actionOnce).toMatchObject({
+      kind: "ACTION_REQUIRED",
+      mode: "once",
+      terminal: true,
+      exitCode: 2,
+      reasons: ["checks:failing"],
+    });
+
+    const humanOnce = await runOnce({
+      provider: fakeProvider({
+        threads: [reviewThread({ isBot: true, awaitingResolution: true })],
+        checks: [passingCheck(), skippedCheck("CodeRabbit")],
+      }),
+      clock,
+      target,
+      allowDraft: false,
+    });
+    expect(humanOnce).toMatchObject({
+      kind: "NEEDS_HUMAN",
+      mode: "once",
+      terminal: true,
+      exitCode: 3,
+      reasons: ["comments:unverified-bot-threads"],
+    });
+
+    const closedOnce = await runOnce({
+      provider: fakeProvider({ facts: { lifecycle: "closed" } }),
+      clock,
+      target,
+      allowDraft: false,
+    });
+    expect(closedOnce).toMatchObject({
+      kind: "CLOSED",
+      mode: "once",
+      terminal: true,
+      exitCode: 4,
+      reasons: ["lifecycle:closed"],
     });
 
     const failingProvider: PrProvider = {
@@ -995,5 +1139,73 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     });
     expect(checksCalled).toBe(false);
     expect(viewerCalled).toBe(false);
+  });
+
+  it("keeps polling upstream context on fork PRs while preserving separate headRepo metadata", async () => {
+    const upstreamContext = {
+      host: "github.com",
+      owner: "upstream-org",
+      repo: "upstream-repo",
+      number: defaultContext(99).number,
+    };
+    const forkHeadRepo = {
+      host: "github.com",
+      owner: "contributor",
+      repo: "upstream-repo-fork",
+    };
+    let poll = 0;
+    const polledTargets: unknown[] = [];
+    const polledContexts: unknown[] = [];
+    const base = fakeProvider({
+      facts: { context: upstreamContext, headRepo: forkHeadRepo },
+    });
+    const provider: PrProvider = {
+      ...base,
+      async pullRequest(t, opts) {
+        polledTargets.push(t);
+        poll += 1;
+        return base.pullRequest(t, opts);
+      },
+      async reviewThreads(ctx, author, opts) {
+        polledContexts.push(ctx);
+        return base.reviewThreads(ctx, author, opts);
+      },
+      async checks(ctx) {
+        polledContexts.push(ctx);
+        return poll === 1
+          ? { checks: [pendingCheck()], rollupState: "pending" }
+          : { checks: [passingCheck()], rollupState: "clean" };
+      },
+    };
+    const verdict = await runWatch({
+      provider,
+      clock: fakeClock().clock,
+      emit: () => {},
+      target: {
+        kind: "query",
+        pr: upstreamContext.number,
+        repo: "upstream-org/upstream-repo",
+      },
+      options: { ...defaultPolling, interval: 5 },
+    });
+    expect(verdict).toMatchObject({
+      kind: "READY",
+      exitCode: 0,
+      pr: {
+        context: upstreamContext,
+        headRepo: forkHeadRepo,
+      },
+    });
+    expect(polledTargets[1]).toEqual({
+      kind: "context",
+      context: upstreamContext,
+    });
+    expect(
+      polledContexts.every(
+        (c) =>
+          (c as typeof upstreamContext).owner === "upstream-org" &&
+          (c as typeof upstreamContext).repo === "upstream-repo",
+      ),
+    ).toBe(true);
   });
 });

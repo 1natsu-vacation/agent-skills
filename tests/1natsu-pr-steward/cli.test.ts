@@ -237,4 +237,48 @@ describe("main exit codes", () => {
       expect(last.exitCode).toBe(expectedCode);
     }
   });
+
+  it("returns unified exit codes 0, 2, 3, 4, 6, 7 for --once without SNAPSHOT or outcome wrapper", async () => {
+    const onceCases: readonly [string, PrProvider, number, string][] = [
+      ["READY", fakeProvider(), 0, "READY"],
+      [
+        "MERGED",
+        fakeProvider({
+          facts: { lifecycle: "merged", mergedAt: "2026-12-08T00:00:00Z" },
+        }),
+        0,
+        "MERGED",
+      ],
+      [
+        "ACTION_REQUIRED",
+        fakeProvider({ checks: [failedCheck()] }),
+        2,
+        "ACTION_REQUIRED",
+      ],
+      [
+        "NEEDS_HUMAN",
+        fakeProvider({ facts: { isDraft: true } }),
+        3,
+        "NEEDS_HUMAN",
+      ],
+      ["CLOSED", fakeProvider({ facts: { lifecycle: "closed" } }), 4, "CLOSED"],
+      [
+        "WAITING",
+        fakeProvider({ checks: [pendingCheck()], rollupState: "pending" }),
+        6,
+        "WAITING",
+      ],
+    ];
+    for (const [, provider, expectedCode, expectedKind] of onceCases) {
+      const harness = testRuntime(provider);
+      const code = await main(["--once"], harness.runtime);
+      expect(code).toBe(expectedCode);
+      const parsed = JSON.parse(harness.stdout.join(""));
+      expect(parsed.mode).toBe("once");
+      expect(parsed.kind).toBe(expectedKind);
+      expect(parsed.terminal).toBe(true);
+      expect(parsed.exitCode).toBe(expectedCode);
+      expect("outcome" in parsed).toBe(false);
+    }
+  });
 });

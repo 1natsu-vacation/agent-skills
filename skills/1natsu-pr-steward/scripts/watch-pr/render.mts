@@ -114,21 +114,21 @@ function renderTrackSummaryLines(
 
 export function renderPretty(verdict: T.WatcherVerdict): string {
   switch (verdict.kind) {
-    case "SNAPSHOT": {
-      if (verdict.outcome === "MERGED" || verdict.outcome === "CLOSED") {
-        const lines = [
-          "| PR | Git | Checks | Comments | Approvals | Outcome |",
-          "| --- | --- | --- | --- | --- | --- |",
-          `| [#${verdict.pr.context.number}](${sanitizeTerminal(verdict.pr.url || prUrl(verdict.pr.context))}) | \u2014 | \u2014 | \u2014 | \u2014 | ${verdict.outcome} |`,
-          `Outcome: ${verdict.outcome}`,
-          `Reasons: ${formatReasons(verdict.reasons)}`,
-        ];
-        return `${lines.join("\n")}\n`;
-      }
-      return `${renderTrackSummaryLines(verdict.pr, verdict.tracks, verdict.outcome, verdict.reasons).join("\n")}\n`;
-    }
     case "WAITING":
-      return `WAITING: pr=#${verdict.pr.number}; reasons=${formatReasons(verdict.reasons)}\n`;
+      if (!verdict.terminal) {
+        return `WAITING: pr=#${verdict.pr.number}; reasons=${formatReasons(verdict.reasons)}\n`;
+      }
+      return (
+        [
+          `WAITING: pr=#${verdict.pr.context.number}`,
+          ...renderTrackSummaryLines(
+            verdict.pr,
+            verdict.tracks,
+            "WAITING",
+            verdict.reasons,
+          ),
+        ].join("\n") + "\n"
+      );
     case "RETRY":
       return `RETRY: failure #${verdict.consecutiveFailures}; retrying in ${verdict.retryInSeconds}s\ndetail=${sanitizeTerminal(verdict.failure.detail)}\n`;
     case "READY":

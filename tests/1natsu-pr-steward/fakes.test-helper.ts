@@ -114,6 +114,10 @@ export function fakeProvider(
   const context = options.facts?.context ?? defaultContext(42);
   const defaults: PullRequestFacts = {
     context,
+    headRepo:
+      options.facts?.headRepo !== undefined
+        ? options.facts.headRepo
+        : { host: context.host, owner: context.owner, repo: context.repo },
     url: `https://${context.host}/${context.owner}/${context.repo}/pull/${context.number}`,
     lifecycle: "open",
     isDraft: false,

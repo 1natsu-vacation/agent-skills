@@ -22,6 +22,12 @@ export interface PrContext {
   readonly number: PrNumber;
 }
 
+export interface PrRepoRef {
+  readonly host: string;
+  readonly owner: string;
+  readonly repo: string;
+}
+
 export type PrTarget =
   | {
       readonly kind: "query";
@@ -46,6 +52,7 @@ export type ApprovalState =
 
 export interface PullRequestFacts {
   readonly context: PrContext;
+  readonly headRepo: PrRepoRef | null;
   readonly url: string;
   readonly lifecycle: PrLifecycle;
   readonly isDraft: boolean;
@@ -245,6 +252,7 @@ export type HumanReason =
   | "eligibility:not-pr-author"
   | "eligibility:draft"
   | "comments:awaiting-resolution"
+  | "comments:unverified-bot-threads"
   | "approvals:review-required"
   | "approvals:changes-requested"
   | "git:blocked";
@@ -254,6 +262,7 @@ export type PrReason =
 
 export interface OpenPrMetadata {
   readonly context: PrContext;
+  readonly headRepo: PrRepoRef | null;
   readonly url: string;
   readonly headRefOid: string;
   readonly headRefName: string;
@@ -415,46 +424,6 @@ export type ProgressVerdict =
       readonly retryInSeconds: number;
     });
 
-export type SnapshotVerdict = Terminal<"SNAPSHOT", 0, "once"> &
-  (
-    | {
-        readonly outcome: "READY";
-        readonly pr: OpenPrMetadata;
-        readonly tracks: ReadyTracks;
-        readonly reasons: readonly [];
-      }
-    | {
-        readonly outcome: "WAITING";
-        readonly pr: OpenPrMetadata;
-        readonly tracks: PrTracks;
-        readonly reasons: NonEmpty<WaitingReason>;
-      }
-    | {
-        readonly outcome: "ACTION_REQUIRED";
-        readonly pr: OpenPrMetadata;
-        readonly tracks: PrTracks;
-        readonly reasons: NonEmpty<ActionReason>;
-      }
-    | {
-        readonly outcome: "NEEDS_HUMAN";
-        readonly pr: OpenPrMetadata;
-        readonly tracks: PrTracks;
-        readonly reasons: NonEmpty<HumanReason>;
-      }
-    | {
-        readonly outcome: "MERGED";
-        readonly pr: ClosedPrMetadata;
-        readonly tracks?: undefined;
-        readonly reasons: readonly [];
-      }
-    | {
-        readonly outcome: "CLOSED";
-        readonly pr: ClosedPrMetadata;
-        readonly tracks?: undefined;
-        readonly reasons: readonly ["lifecycle:closed"];
-      }
-  );
-
 export type TimeoutVerdict = Terminal<"TIMEOUT", 5, "watch"> &
   (
     | {
@@ -470,31 +439,35 @@ export type TimeoutVerdict = Terminal<"TIMEOUT", 5, "watch"> &
   );
 
 export type TerminalVerdict =
-  | SnapshotVerdict
-  | (Terminal<"READY", 0, "watch"> & {
+  | (Terminal<"READY", 0> & {
       readonly pr: OpenPrMetadata;
       readonly tracks: ReadyTracks;
       readonly reasons: readonly [];
     })
-  | (Terminal<"MERGED", 0, "watch"> & {
+  | (Terminal<"MERGED", 0> & {
       readonly pr: ClosedPrMetadata;
       readonly reasons: readonly [];
     })
-  | (Terminal<"ACTION_REQUIRED", 2, "watch"> & {
+  | (Terminal<"ACTION_REQUIRED", 2> & {
       readonly pr: OpenPrMetadata;
       readonly tracks: PrTracks;
       readonly reasons: NonEmpty<ActionReason>;
     })
-  | (Terminal<"NEEDS_HUMAN", 3, "watch"> & {
+  | (Terminal<"NEEDS_HUMAN", 3> & {
       readonly pr: OpenPrMetadata;
       readonly tracks: PrTracks;
       readonly reasons: NonEmpty<HumanReason>;
     })
-  | (Terminal<"CLOSED", 4, "watch"> & {
+  | (Terminal<"CLOSED", 4> & {
       readonly pr: ClosedPrMetadata;
       readonly reasons: readonly ["lifecycle:closed"];
     })
   | TimeoutVerdict
+  | (Terminal<"WAITING", 6, "once"> & {
+      readonly pr: OpenPrMetadata;
+      readonly tracks: PrTracks;
+      readonly reasons: NonEmpty<WaitingReason>;
+    })
   | (Terminal<"ERROR", 7> & {
       readonly failures: number;
       readonly failure: QueryFailure;

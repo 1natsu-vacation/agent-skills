@@ -58,6 +58,8 @@ describe("PR URL & PullRequestFacts normalization", () => {
     baseRefName: "main",
     author: { login: "1natsu172", is_bot: false },
     mergedAt: null,
+    headRepository: { name: "agent-skills" },
+    headRepositoryOwner: { login: "1natsu-vacation" },
   };
 
   it("extracts host/owner/repo/number from github.com and GHES URLs", () => {
@@ -181,9 +183,57 @@ describe("PR URL & PullRequestFacts normalization", () => {
       { ...baseRaw, state: "UNKNOWN" },
       { ...baseRaw, number: 999 },
       { ...baseRaw, number: "76" },
+      { ...baseRaw, headRepository: 123 },
+      { ...baseRaw, headRepositoryOwner: "1natsu-vacation" },
     ]) {
       expect(() => parsePullRequest(mutated)).toThrow(WatcherQueryError);
     }
+  });
+
+  it("parses headRepo for same-repo, fork PRs, and deleted forks without altering upstream context", () => {
+    expect(parsePullRequest(baseRaw).headRepo).toEqual({
+      host: "github.com",
+      owner: "1natsu-vacation",
+      repo: "agent-skills",
+    });
+
+    const forkParsed = parsePullRequest({
+      ...baseRaw,
+      headRepository: { name: "my-fork-skills" },
+      headRepositoryOwner: { login: "contributor" },
+    });
+    expect(forkParsed.context).toMatchObject({
+      host: "github.com",
+      owner: "1natsu-vacation",
+      repo: "agent-skills",
+    });
+    expect(forkParsed.headRepo).toEqual({
+      host: "github.com",
+      owner: "contributor",
+      repo: "my-fork-skills",
+    });
+
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        headRepository: null,
+        headRepositoryOwner: null,
+      }).headRepo,
+    ).toBeNull();
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        headRepository: null,
+        headRepositoryOwner: { login: "contributor" },
+      }).headRepo,
+    ).toBeNull();
+    expect(
+      parsePullRequest({
+        ...baseRaw,
+        headRepository: { name: "" },
+        headRepositoryOwner: { login: "contributor" },
+      }).headRepo,
+    ).toBeNull();
   });
 });
 
@@ -504,6 +554,24 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
     const provider = new GhPrProvider({
       runJson: async (argv) => {
         seenArgvs.push(argv);
+        if (argv[0] === "gh" && argv[1] === "pr") {
+          return {
+            number: 76,
+            url: "https://github.com/owner/repo/pull/76",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            mergeStateStatus: "CLEAN",
+            reviewDecision: null,
+            headRefOid: "deadbeef",
+            headRefName: "feat/x",
+            baseRefName: "main",
+            author: { login: "alice" },
+            mergedAt: null,
+            headRepository: { name: "repo" },
+            headRepositoryOwner: { login: "owner" },
+          };
+        }
         if (argv[2] === "user") return { login: "alice" };
         if (argv.join(" ").includes("ReviewThreads")) {
           return {
@@ -532,11 +600,16 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
         };
       },
     });
+    await provider.pullRequest({ kind: "context", context: ctx });
     expect(await provider.viewerLogin("github.com")).toBe("alice");
     await provider.reviewThreads(ctx, "alice");
     await provider.checks(ctx, "deadbeef");
-    expect(seenArgvs).toHaveLength(3);
-    for (const argv of seenArgvs) {
+    expect(seenArgvs).toHaveLength(4);
+    expect(seenArgvs[0]).toContain("-R");
+    expect(seenArgvs[0]?.[seenArgvs[0].indexOf("-R") + 1]).toBe(
+      "github.com/owner/repo",
+    );
+    for (const argv of seenArgvs.slice(1)) {
       const idx = argv.indexOf("--hostname");
       expect(idx).toBeGreaterThan(-1);
       expect(argv[idx + 1]).toBe("github.com");

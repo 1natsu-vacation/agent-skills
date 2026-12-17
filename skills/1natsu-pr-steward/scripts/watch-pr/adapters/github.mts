@@ -10,7 +10,7 @@ import {
 export const DEFAULT_COMMAND_TIMEOUT_MS = DEFAULT_QUERY_TIMEOUT_MS;
 const KILL_GRACE_MS = 2_000;
 export const PR_VIEW_FIELDS =
-  "number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,author,mergedAt";
+  "number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,author,mergedAt,headRepository,headRepositoryOwner";
 
 export type GitHubMergeStateStatus =
   | "BEHIND"
@@ -449,11 +449,39 @@ function parsePullRequestWithRawState(value: unknown): ParsedPullRequest {
     "pull request.reviewDecision",
   );
   const mergedAt = optionalStr(object.mergedAt, "pull request.mergedAt");
+  const rawHeadRepo =
+    object.headRepository === null || object.headRepository === undefined
+      ? null
+      : record(object.headRepository, "pull request.headRepository");
+  const rawHeadOwner =
+    object.headRepositoryOwner === null ||
+    object.headRepositoryOwner === undefined
+      ? null
+      : record(object.headRepositoryOwner, "pull request.headRepositoryOwner");
+  const headRepoName =
+    rawHeadRepo === null
+      ? null
+      : optionalLogin(
+          rawHeadRepo.name ?? null,
+          "pull request.headRepository.name",
+        );
+  const headOwnerLogin =
+    rawHeadOwner === null
+      ? null
+      : optionalLogin(
+          rawHeadOwner.login ?? null,
+          "pull request.headRepositoryOwner.login",
+        );
+  const headRepo: T.PrRepoRef | null =
+    headOwnerLogin !== null && headRepoName !== null
+      ? { host: context.host, owner: headOwnerLogin, repo: headRepoName }
+      : null;
 
   return {
     mergeStateStatus,
     facts: {
       context,
+      headRepo,
       url,
       lifecycle: normalizeLifecycle(state, mergedAt),
       isDraft: object.isDraft,
@@ -818,18 +846,14 @@ export class GhPrProvider implements T.PrProvider {
   ): Promise<T.PullRequestFacts> {
     const argv: [string, ...string[]] = ["gh", "pr", "view"];
     if (target.kind === "context") {
-      argv.push(
-        String(target.context.number),
-        "-R",
-        repoSlug(target.context, "github.com"),
-      );
+      argv.push(String(target.context.number), "-R", repoSlug(target.context));
     } else {
       if (target.pr !== null) argv.push(String(target.pr));
       if (target.repo !== null) argv.push("-R", target.repo);
     }
     argv.push("--json", PR_VIEW_FIELDS);
     const parsed = parsePullRequestWithRawState(
-      await this.runJsonFn(argv, options?.timeoutMs),
+      await this.runJsonFn(argv, resolveTimeoutMs(options)),
     );
     this.mergeStateByPr.set(
       prCacheKey(parsed.facts.context),

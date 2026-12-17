@@ -45,6 +45,8 @@ if (args[0] === "pr" && args[1] === "view") {
     baseRefName: "main",
     author: { login: "alice", is_bot: false },
     mergedAt: scenario === "merged" ? "2026-12-08T00:00:00Z" : null,
+    headRepository: { name: "repo" },
+    headRepositoryOwner: { login: "owner" },
   };
   process.stdout.write(JSON.stringify(facts) + "\\n");
   process.exit(0);
@@ -198,13 +200,29 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
 
         const once = run(["--once", "--pr", "76"]);
         expect(once.status).toBe(0);
-        expect(JSON.parse(once.stdout)).toMatchObject({
+        const onceJson = JSON.parse(once.stdout);
+        expect(onceJson).toMatchObject({
           schemaVersion: 2,
-          kind: "SNAPSHOT",
+          kind: "READY",
           mode: "once",
+          terminal: true,
           exitCode: 0,
-          outcome: "READY",
+          pr: {
+            headRepo: { host: "github.com", owner: "owner", repo: "repo" },
+          },
           reasons: [],
+        });
+        expect("outcome" in onceJson).toBe(false);
+
+        const onceWaiting = run(["--once", "--pr", "76"], "always-pending");
+        expect(onceWaiting.status).toBe(6);
+        expect(JSON.parse(onceWaiting.stdout)).toMatchObject({
+          schemaVersion: 2,
+          kind: "WAITING",
+          mode: "once",
+          terminal: true,
+          exitCode: 6,
+          reasons: ["checks:pending"],
         });
         const onceCalls = readCalls(logFile);
         expect(

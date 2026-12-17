@@ -251,6 +251,7 @@ function openPrMetadata(
   }
   return {
     context: snapshot.context,
+    headRepo: snapshot.facts.headRepo,
     url: snapshot.facts.url,
     headRefOid: snapshot.facts.headRefOid,
     headRefName: snapshot.facts.headRefName,
@@ -333,8 +334,16 @@ export function evaluatePr(
 
   // 6. Post-check human gates
   const humanReasons: T.HumanReason[] = [];
-  if (comments.status === "awaiting-resolution")
-    humanReasons.push("comments:awaiting-resolution");
+  if (comments.status === "awaiting-resolution") {
+    const hasBotAwaiting = comments.awaitingResolution.some((t) => t.isBot);
+    const hasHumanAwaiting = comments.awaitingResolution.some((t) => !t.isBot);
+    if (hasBotAwaiting && checks.skipped.length > 0) {
+      if (hasHumanAwaiting) humanReasons.push("comments:awaiting-resolution");
+      humanReasons.push("comments:unverified-bot-threads");
+    } else {
+      humanReasons.push("comments:awaiting-resolution");
+    }
+  }
   if (approvals.status === "review-required")
     humanReasons.push("approvals:review-required");
   if (approvals.status === "changes-requested")
@@ -403,6 +412,101 @@ export function verdictFactory<M extends T.WatchMode>(
   };
 }
 
+type NonWaitingEvaluation = Exclude<
+  T.PrEvaluation,
+  { readonly outcome: "WAITING" }
+>;
+
+type NonWaitingPayload =
+  | {
+      readonly kind: "READY";
+      readonly terminal: true;
+      readonly exitCode: 0;
+      readonly pr: T.OpenPrMetadata;
+      readonly tracks: T.ReadyTracks;
+      readonly reasons: readonly [];
+    }
+  | {
+      readonly kind: "MERGED";
+      readonly terminal: true;
+      readonly exitCode: 0;
+      readonly pr: T.ClosedPrMetadata;
+      readonly reasons: readonly [];
+    }
+  | {
+      readonly kind: "CLOSED";
+      readonly terminal: true;
+      readonly exitCode: 4;
+      readonly pr: T.ClosedPrMetadata;
+      readonly reasons: readonly ["lifecycle:closed"];
+    }
+  | {
+      readonly kind: "ACTION_REQUIRED";
+      readonly terminal: true;
+      readonly exitCode: 2;
+      readonly pr: T.OpenPrMetadata;
+      readonly tracks: T.PrTracks;
+      readonly reasons: T.NonEmpty<T.ActionReason>;
+    }
+  | {
+      readonly kind: "NEEDS_HUMAN";
+      readonly terminal: true;
+      readonly exitCode: 3;
+      readonly pr: T.OpenPrMetadata;
+      readonly tracks: T.PrTracks;
+      readonly reasons: T.NonEmpty<T.HumanReason>;
+    };
+
+function toTerminalPayload(
+  evaluation: NonWaitingEvaluation,
+): NonWaitingPayload {
+  switch (evaluation.outcome) {
+    case "READY":
+      return {
+        kind: "READY",
+        terminal: true,
+        exitCode: 0,
+        pr: evaluation.pr,
+        tracks: evaluation.tracks,
+        reasons: evaluation.reasons,
+      };
+    case "MERGED":
+      return {
+        kind: "MERGED",
+        terminal: true,
+        exitCode: 0,
+        pr: evaluation.pr,
+        reasons: evaluation.reasons,
+      };
+    case "CLOSED":
+      return {
+        kind: "CLOSED",
+        terminal: true,
+        exitCode: 4,
+        pr: evaluation.pr,
+        reasons: evaluation.reasons,
+      };
+    case "ACTION_REQUIRED":
+      return {
+        kind: "ACTION_REQUIRED",
+        terminal: true,
+        exitCode: 2,
+        pr: evaluation.pr,
+        tracks: evaluation.tracks,
+        reasons: evaluation.reasons,
+      };
+    case "NEEDS_HUMAN":
+      return {
+        kind: "NEEDS_HUMAN",
+        terminal: true,
+        exitCode: 3,
+        pr: evaluation.pr,
+        tracks: evaluation.tracks,
+        reasons: evaluation.reasons,
+      };
+  }
+}
+
 export async function runOnce(args: {
   readonly provider: T.PrProvider;
   readonly clock: WatchClock;
@@ -423,12 +527,17 @@ export async function runOnce(args: {
       deadlineMs,
     });
     const evaluation = evaluatePr(snapshot, args.allowDraft);
-    return stamp({
-      kind: "SNAPSHOT",
-      terminal: true,
-      exitCode: 0,
-      ...evaluation,
-    });
+    if (evaluation.outcome === "WAITING") {
+      return stamp({
+        kind: "WAITING",
+        terminal: true,
+        exitCode: 6,
+        pr: evaluation.pr,
+        tracks: evaluation.tracks,
+        reasons: evaluation.reasons,
+      });
+    }
+    return stamp(toTerminalPayload(evaluation));
   } catch (error) {
     if (!(error instanceof WatcherQueryError)) throw error;
     return stamp({
@@ -555,83 +664,35 @@ export async function runWatch(args: {
     }
 
     const evaluation = evaluatePr(snapshot, args.options.allowDraft);
-    switch (evaluation.outcome) {
-      case "READY":
-        return stamp({
-          kind: "READY",
-          terminal: true,
-          exitCode: 0,
-          pr: evaluation.pr,
-          tracks: evaluation.tracks,
-          reasons: evaluation.reasons,
-        });
-      case "MERGED":
-        return stamp({
-          kind: "MERGED",
-          terminal: true,
-          exitCode: 0,
-          pr: evaluation.pr,
-          reasons: evaluation.reasons,
-        });
-      case "CLOSED":
-        return stamp({
-          kind: "CLOSED",
-          terminal: true,
-          exitCode: 4,
-          pr: evaluation.pr,
-          reasons: evaluation.reasons,
-        });
-      case "ACTION_REQUIRED":
-        return stamp({
-          kind: "ACTION_REQUIRED",
-          terminal: true,
-          exitCode: 2,
-          pr: evaluation.pr,
-          tracks: evaluation.tracks,
-          reasons: evaluation.reasons,
-        });
-      case "NEEDS_HUMAN":
-        return stamp({
-          kind: "NEEDS_HUMAN",
-          terminal: true,
-          exitCode: 3,
-          pr: evaluation.pr,
-          tracks: evaluation.tracks,
-          reasons: evaluation.reasons,
-        });
-      case "WAITING":
-        args.emit(
-          stamp({
-            kind: "WAITING",
-            terminal: false,
-            pr: evaluation.pr.context,
-            reasons: evaluation.reasons,
-          }),
-        );
-        if (deadlineExpired()) {
-          return stamp({
-            kind: "TIMEOUT",
-            terminal: true,
-            exitCode: 5,
-            pr: evaluation.pr.context,
-            reasons: evaluation.reasons,
-          });
-        }
-        await sleepCapped(args.options.interval);
-        if (deadlineExpired()) {
-          return stamp({
-            kind: "TIMEOUT",
-            terminal: true,
-            exitCode: 5,
-            pr: evaluation.pr.context,
-            reasons: evaluation.reasons,
-          });
-        }
-        break;
-      default: {
-        const exhaustive: never = evaluation;
-        return exhaustive;
-      }
+    if (evaluation.outcome !== "WAITING") {
+      return stamp(toTerminalPayload(evaluation));
+    }
+    args.emit(
+      stamp({
+        kind: "WAITING",
+        terminal: false,
+        pr: evaluation.pr.context,
+        reasons: evaluation.reasons,
+      }),
+    );
+    if (deadlineExpired()) {
+      return stamp({
+        kind: "TIMEOUT",
+        terminal: true,
+        exitCode: 5,
+        pr: evaluation.pr.context,
+        reasons: evaluation.reasons,
+      });
+    }
+    await sleepCapped(args.options.interval);
+    if (deadlineExpired()) {
+      return stamp({
+        kind: "TIMEOUT",
+        terminal: true,
+        exitCode: 5,
+        pr: evaluation.pr.context,
+        reasons: evaluation.reasons,
+      });
     }
   }
 }
