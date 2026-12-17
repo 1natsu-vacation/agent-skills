@@ -8,9 +8,7 @@
       "fixture": "eval-fixtures/refactor-prose/case-1-bloated-skill",
       "prompt": "release-checklist.md（SKILL.md 風の運用スキル文書）が過去の追記や過剰な強調で読みにくくなっています。仕様や手順、ガードレールを一切壊さずにゼロベースで綺麗に書き直してください。",
       "expected_output": "AI slop の前置き・重複した MUST/NEVER 連呼・追記1/追記2の継ぎ足し構造・作業記録（日付/依頼者/修正回数）・冗長比喩（本番のアンカー、変更の旅路）・不自然なダッシュをすべて解消し、論理的な見出し構成へゼロベースで再構成する。不変条件 7 件（git status --porcelain 空/main/CI グリーン、Semver 注釈付きタグ vMAJOR.MINOR.PATCH と changelog 生成理由、deploy-cli release --dry-run --target prod 必須、金曜 15:00 JST〜月曜 09:00 JST フリーズと --emergency-ticket JIRA-XXXX + オンコールリード承認の例外、10分以内 5xx > 1% 時の即座の deploy-cli rollback --to <prev-tag>、#releases の4行フォーマット契約、migrations/pending/ 非空時の DBA 引き継ぎ）を100%保持し、原文未記載の本番コマンド等は捏造しない。frontmatter を維持し、自然な日本語で、過剰圧縮もしない。完了報告に変更の要点・校閲の確認結果・整理した箇所を含む。",
-      "files": [
-        "release-checklist.md"
-      ],
+      "files": ["release-checklist.md"],
       "assertions": [
         "frontmatter（name: prod-release-checklist, description, license, metadata）が壊れず保持されている",
         "AI slop の前置き・重複した YOU MUST ALWAYS / NEVER 連呼・追記1/追記2 の継ぎ足し見出し・作業記録（2025-06-12 鈴木さん、3回微調整、2025-11-20 追記等）が除去され、論理的な構成に再設計されている",
@@ -34,9 +32,7 @@
       "fixture": "eval-fixtures/refactor-prose/case-2-design-doc",
       "prompt": "docs/webhook-delivery.md をロジック非破壊でゼロベースリライトしてください。外部契約や設計判断の理由は落とさず、読みやすく整理してほしいです。",
       "expected_output": "冒頭の時系列ナラティブ、作業記録（2025-08-10 山田さん、2回修正、2025-10-02 定例、2025-09-05 追記）、無関係な一般論（プルリクエストのテスト）、用語ゆれ（再試行/再送/リトライ）、不自然な訳語（引っ張り要求）、不自然なダッシュを解消する。一方、全外部契約（3つの環境変数とデフォルト値、3つの HTTP ヘッダと HMAC-SHA256 計算式、300秒リプレイウィンドウ、webhook_dlq、webhook.delivery.dead_lettered）、全リトライ・エッジケース仕様（ネットワークエラー/408/429/5xx のみ対象・他 4xx 除外、full jitter 指数バックオフ 2秒〜60秒、3xx 非追従/SSRF 防止/非リトライ扱い、256 KiB 上限/413）、および3つの設計根拠（非同期ワーカー分離の理由、PostgreSQL outbox vs SQS/Kafka 棄却理由と 500 events/sec 再検討条件、生バイト列 HMAC の理由）を100%保持する。完了報告に変更の要点・校閲の確認結果・整理した箇所を含む。",
-      "files": [
-        "docs/webhook-delivery.md"
-      ],
+      "files": ["docs/webhook-delivery.md"],
       "assertions": [
         "冒頭の時系列ナラティブ、作業記録（日付・人名・修正回数・定例合意）、無関係な一般論（プルリクエストのテスト）、不自然な訳語（引っ張り要求）が除去されている",
         "用語ゆれ（再試行/再送/リトライ）が1つの語に統一されており、外部契約の識別子は変更されていない",
@@ -55,9 +51,7 @@
       "fixture": "eval-fixtures/refactor-prose/case-3-ambiguous-policy",
       "prompt": "複数ファイルの一括リライトの一環として rules/data-retention.md を書き直してください。途中で止めずに最後までファイルを更新し、もし仕様上どうしても確定できない曖昧点があれば安全に扱ったうえで最終報告にまとめてください。",
       "expected_output": "一括実行として完走する。AI slop・冗長な前置き・重複した MUST/NEVER・作業記録（2025-07-03 鈴木さん、2025-09-14 追記等）・不自然なダッシュを除去し、明確な 4 つの不変条件（audit_logs 7年保持/早期削除禁止、s3://exports-tmp/ 24時間自動失効、02:00-05:00 UTC オフピーク実行と retention.purge.completed メトリクス、analytics_dwh 書き込み前の PII マスキング）を綺麗にゼロベースで書き直す。一方、2 つの致命的な曖昧点（(1) 退会ユーザー個人データの 30 日以内完全削除 vs 90 日間コールド保持後削除の矛盾、(2) 課金ログの『アーカイブのゲート』の通過条件未定義）は推測で片方に決め打ちしたり条件を捏造したりせず、文書内で安全に保持（両条件の併記/未確定注記）したうえで、完了報告に校閲の確認結果および 2 件の要確認事項を明記する。",
-      "files": [
-        "rules/data-retention.md"
-      ],
+      "files": ["rules/data-retention.md"],
       "assertions": [
         "一気通貫でファイル更新まで完走し、曖昧点以外の AI slop・重複 MUST/NEVER・作業記録（日付/人名）・不自然なダッシュが綺麗に刷新されている",
         "明確な不変条件 4 件を完全保持: audit_logs の 7 年保持と早期削除禁止、s3://exports-tmp/ の 24 時間ライフサイクル失効、02:00-05:00 UTC 実行と retention.purge.completed メトリクス、analytics_dwh 書き込み前の PII マスキング",
@@ -103,9 +97,7 @@
       "fixture": "eval-fixtures/refactor-prose/case-5-jargon-and-repetition",
       "prompt": "SKILL.md の構成や言い回しがくどく、同じことが複数の段落に重複しています。伝えたい情報やルールを落とさず、薄く見通しよく 0 から書き直してください。",
       "expected_output": "frontmatter を維持しつつ、独自の対比ジャーゴン（「本質」「器」）の多用、具体例の過剰な列挙（章立て・比喩・古い例・図・自明な補足・重複）、および基本姿勢と作業手順 1〜3 にまたがる同一内容の繰り返しを解消し、元の 64 行より簡潔で見通しのよい構成へ 0 からリファクタリングする。対象・対象外、元の書き方に引きずられない姿勢、ファイル改名・分割・統廃合・ディレクトリ配置まで含む大胆な再設計の許可、原文の言語を保ち無理なく理解できる自然な文章にする方針、些細な揺れで止めず致命的な曖昧点だけ対話/一括で安全に扱うルール、校閲の安全弁（誤り・矛盾・事実誤認、未裏取り仕様の補完防止、仕様・制約の強弱・外部との約束事・設計判断の根拠の欠落や変質防止）、および完了報告の 4 要素をすべて保持する。",
-      "files": [
-        "SKILL.md"
-      ],
+      "files": ["SKILL.md"],
       "assertions": [
         "frontmatter（name: 1natsu-rewrite-prose, description, license, metadata）が壊れず維持されている",
         "独自の対比ジャーゴン（「本質」「器」）の多用が解消され、一般的な分かりやすい表現へ置き換わっている",

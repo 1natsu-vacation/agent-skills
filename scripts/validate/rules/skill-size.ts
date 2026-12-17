@@ -14,7 +14,9 @@ export function checkSkillSize(
   const diagnostics: Diagnostic[] = [];
   const targets = [
     ...discovery.distributedSkills.map((name) => `skills/${name}/SKILL.md`),
-    ...discovery.internalSkills.map((name) => `.agents/skills/${name}/SKILL.md`),
+    ...discovery.internalSkills.map(
+      (name) => `.agents/skills/${name}/SKILL.md`,
+    ),
   ];
 
   for (const relFile of targets) {

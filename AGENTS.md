@@ -42,7 +42,7 @@ tests/
 - **ディレクトリ名との一致**: ディレクトリ名と `SKILL.md` の `name` フィールドを一致させる（例: `skills/1natsu-commit/SKILL.md` なら `name: 1natsu-commit`）。
 - **スコープと汎用性**: 1スキル1トピックに絞り、内容はエージェント非依存に保つ。Claude Code、Cursor、Cline、Codex などで横断的に使える構成とする。
 - **発動条件の明記**: `description` にはスキルの発動条件を具体的に書き、エージェントが利用可否を判断できるようにする。
-- **自動発動設定の同期**: 配布スキルを明示起動に限定するときは、`SKILL.md` の frontmatter 直下に `disable-model-invocation: true` を設定する。同じスキルの `agents/openai.yaml` の `policy` 配下に `allow_implicit_invocation: false` を設定する。自動発動を許可するときは両方を省略できる。`bun run validate` が既定値を含めて両者の整合性を検証する。
+- **自動発動設定の同期**: 配布スキルを明示起動に限定するときは、`SKILL.md` の frontmatter 直下に `disable-model-invocation: true` を設定する。同じスキルの `agents/openai.yaml` の `policy` 配下に `allow_implicit_invocation: false` を設定する。自動発動を許可するときは両方を省略できる。`bun run lint:skills` が既定値を含めて両者の整合性を検証する。
 - **必須 frontmatter**: `license: MIT` と `metadata`（`author`、`version`）を必ず含める。スキルを更新したら `metadata.version` をインクリメントする。
 - **Internal skill の隔離**: リポジトリ管理の Internal skill は `.agents/skills/<name>/SKILL.md` を正本とし、Claude Code 向けに `.claude/skills/<name>` へ相対 symlink を張る。frontmatter に `metadata.internal: true` を付け、配布チャネルから自動的に隠す。
 - **配布一覧の同期**: 配布対象スキルを追加・削除したら、`.claude-plugin/marketplace.json` の該当 plugin の `skills[]` と [README.md](./README.md) の一覧を必ず更新する。登録が漏れると Claude Code plugin チャネルに載らず、Vercel `skills` の UI では "Other" に落ちる（詳細は「marketplace.json の規約」を参照）。
@@ -62,9 +62,11 @@ metadata:
 # Skill Title
 
 ## When to Use
+
 - Activation criteria
 
 ## Content
+
 - Guidelines, rules, examples
 ```
 
@@ -80,7 +82,7 @@ metadata:
 
 品質検証は次の2層で役割分担する。
 
-- **常設の静的検査（Layer 1）**: `bun run check` が担う。`bun run validate`（`scripts/validate.ts` による構造・整合性検証）と `bun run lint:text`（textlint による en/ja 自然言語 Lint）を、トークン消費なし・決定論で実行する。`validate` は frontmatter、`marketplace.json`、`README.md`、相対リンク、配布スキルへの意図しない Claude Code 固有要素の混入などを検査する。
+- **常設の静的検査（Layer 1）**: `bun run preflight` がローカル品質を検証する。内訳は `lint`（`lint:skills` / `lint:code` / `lint:text`）・`typecheck`・`format:check`・`test` である。出荷可否の検証ゲートは `bun run verify <subcommand>`（`static` は `preflight` + `claude plugin validate .`）が担う。`lint:skills` は frontmatter、`marketplace.json`、`README.md`、相対リンク、配布スキルへの意図しない Claude Code 固有要素の混入などを検査する。
 - **動的 Eval（Layer 2）**: `anthropics/skills` の `skill-creator` を汎用スキルとして利用する。テスト実行・採点・比較・集計・HTML ビューアはエージェント非依存の手順と純粋 Python で動作する。`claude -p` に依存する Description Optimization（`scripts/run_loop.py`）のみ Claude Code 限定の任意ステップとして扱う。
   - **復元と更新**: 外部スキルは `skills-lock.json` で pin して管理する。復元は[開発環境のセットアップ](#開発環境のセットアップ)を参照する。更新時は配布対象 `skills/` への誤 symlink を防ぐため、対象エージェントを明示する。具体的には `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように実行する。
   - **実行**: スキル本体は `skills/<name>/SKILL.md`、eval 定義は `evals/<name>/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。

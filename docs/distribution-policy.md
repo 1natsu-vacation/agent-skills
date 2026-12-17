@@ -99,23 +99,23 @@ plugin まわりは公式ドキュメントで辿れる仕様と、実測でし�
 
 ### ドキュメントで確認できる仕様
 
-| 参照先 | 確定できること |
-|--------|--------------|
-| [plugin-marketplaces](https://code.claude.com/docs/en/plugin-marketplaces) | `marketplace.json` のスキーマ、`source: "./"` を共有する複数エントリを `skills[]` で振り分ける書き方、`strict` mode、`renames` による改名・廃止、version 解決順とリリースチャネル |
-| [plugins-reference](https://code.claude.com/docs/en/plugins-reference) | plugin エントリの全フィールド（`displayName`・`category`・`keywords`・`tags`・`defaultEnabled` など）、各コンポーネントの仕様、`claude plugin` CLI |
-| [discover-plugins](https://code.claude.com/docs/en/discover-plugins) | install・enable・disable・uninstall がすべて plugin 単位であること、install scope、`/reload-plugins`、auto-update の既定 |
-| [skills](https://code.claude.com/docs/en/skills) | plugin skill の namespace（`plugin-name:skill-name`）、`skillOverrides` による利用者側の可視性制御 |
-| [vercel-labs/skills README](https://github.com/vercel-labs/skills/blob/main/README.md) | skills CLI のディスカバリ順、Plugin Manifest Discovery、`metadata.internal` |
+| 参照先                                                                                 | 確定できること                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [plugin-marketplaces](https://code.claude.com/docs/en/plugin-marketplaces)             | `marketplace.json` のスキーマ、`source: "./"` を共有する複数エントリを `skills[]` で振り分ける書き方、`strict` mode、`renames` による改名・廃止、version 解決順とリリースチャネル |
+| [plugins-reference](https://code.claude.com/docs/en/plugins-reference)                 | plugin エントリの全フィールド（`displayName`・`category`・`keywords`・`tags`・`defaultEnabled` など）、各コンポーネントの仕様、`claude plugin` CLI                                |
+| [discover-plugins](https://code.claude.com/docs/en/discover-plugins)                   | install・enable・disable・uninstall がすべて plugin 単位であること、install scope、`/reload-plugins`、auto-update の既定                                                          |
+| [skills](https://code.claude.com/docs/en/skills)                                       | plugin skill の namespace（`plugin-name:skill-name`）、`skillOverrides` による利用者側の可視性制御                                                                                |
+| [vercel-labs/skills README](https://github.com/vercel-labs/skills/blob/main/README.md) | skills CLI のディスカバリ順、Plugin Manifest Discovery、`metadata.internal`                                                                                                       |
 
 ### 実測でしか確定できない挙動
 
 上流ドキュメントに記述がないため、変更されても告知を得られない。挙動に違和感があれば再現方法で確かめ直す。
 
-| 挙動 | 再現方法 |
-|------|---------|
+| 挙動                                                                                                                                                                                                | 再現方法                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `plugin.json` があると marketplace エントリの `description` や `version` が無視され、`plugin.json` の `name` が全 plugin 共通の表示名になる。`plugin.json` 側でそれらを省いてもフォールバックしない | 使い捨てツリーに両方を置いて `claude plugin details <name>@<marketplace>` |
-| skills CLI のグループ名は plugin 名の kebab → Title 変換。未登録スキルは "Other"（`--list` では "General"） | `bunx skills add <path> --list` |
-| 同じスキルを複数 plugin に登録でき、skills CLI のグループは marketplace 配列の後勝ちで、`plugin.json` がさらに上書きする | 同上 |
-| skills CLI の ref 解決は `HEAD`（デフォルトブランチ）→ `main` → `master` の順 | CLI のソース（ref 未指定時のブランチ解決） |
+| skills CLI のグループ名は plugin 名の kebab → Title 変換。未登録スキルは "Other"（`--list` では "General"）                                                                                         | `bunx skills add <path> --list`                                           |
+| 同じスキルを複数 plugin に登録でき、skills CLI のグループは marketplace 配列の後勝ちで、`plugin.json` がさらに上書きする                                                                            | 同上                                                                      |
+| skills CLI の ref 解決は `HEAD`（デフォルトブランチ）→ `main` → `master` の順                                                                                                                       | CLI のソース（ref 未指定時のブランチ解決）                                |
 
 検証は使い捨ての `CLAUDE_CONFIG_DIR` を切って進める。自分の `/plugin` 設定を汚さずに `claude plugin marketplace add`・`install`・`details` を試せる。

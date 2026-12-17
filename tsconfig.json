@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.scripts.json",
+  "compilerOptions": {
+    "types": ["bun", "node"]
+  },
+  "include": [
+    "scripts/**/*.ts",
+    "tests/**/*.ts",
+    "skills/*/scripts/**/*.ts",
+    "skills/*/scripts/**/*.mts"
+  ],
+  "exclude": [
+    "node_modules",
+    "eval-fixtures/**",
+    "playground/**",
+    "skills/*-workspace/**"
+  ]
+}

@@ -13,9 +13,7 @@
       "category": "engineering",
       "license": "MIT",
       "keywords": ["git", "commit", "conventional-commits"],
-      "skills": [
-        "./skills/1natsu-commit"
-      ]
+      "skills": ["./skills/1natsu-commit"]
     },
     {
       "name": "1natsu-pr",
@@ -48,9 +46,7 @@
       "category": "engineering",
       "license": "MIT",
       "keywords": ["documentation", "harness", "audit"],
-      "skills": [
-        "./skills/1natsu-document-harness"
-      ]
+      "skills": ["./skills/1natsu-document-harness"]
     },
     {
       "name": "1natsu-debug",
@@ -59,9 +55,7 @@
       "category": "engineering",
       "license": "MIT",
       "keywords": ["debugging", "pair-debugging"],
-      "skills": [
-        "./skills/1natsu-pair-debug"
-      ]
+      "skills": ["./skills/1natsu-pair-debug"]
     },
     {
       "name": "1natsu-refactor",
@@ -70,10 +64,7 @@
       "category": "engineering",
       "license": "MIT",
       "keywords": ["refactor", "rewrite", "prose", "documentation", "prompts"],
-      "skills": [
-        "./skills/1natsu-refactor-prose",
-        "./skills/1natsu-rethink"
-      ]
+      "skills": ["./skills/1natsu-refactor-prose", "./skills/1natsu-rethink"]
     },
     {
       "name": "1natsu-hunk",
@@ -82,9 +73,7 @@
       "category": "engineering",
       "license": "MIT",
       "keywords": ["hunk", "diff", "code-review", "experimental"],
-      "skills": [
-        "./skills/1natsu-hunk"
-      ]
+      "skills": ["./skills/1natsu-hunk"]
     },
     {
       "name": "1natsu-ship",
@@ -92,7 +81,16 @@
       "description": "Code review, verification, PR stewardship, and shipping skills for adversarial diff review, proving real application behavior, maintaining project-local verify harnesses, and driving open PRs to merge readiness.",
       "category": "engineering",
       "license": "MIT",
-      "keywords": ["review", "code-review", "verify", "verification", "testing", "pull-request", "pr-steward", "ship"],
+      "keywords": [
+        "review",
+        "code-review",
+        "verify",
+        "verification",
+        "testing",
+        "pull-request",
+        "pr-steward",
+        "ship"
+      ],
       "skills": [
         "./skills/1natsu-review",
         "./skills/1natsu-verify",

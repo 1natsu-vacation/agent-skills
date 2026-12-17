@@ -7,7 +7,11 @@ function normalizeLeadingSlash(pattern: string): string {
   return pattern.startsWith("/") ? pattern.slice(1) : pattern;
 }
 
-function isBroadNegationForDir(pattern: string, parentDir: string, skillsDir: string): boolean {
+function isBroadNegationForDir(
+  pattern: string,
+  parentDir: string,
+  skillsDir: string,
+): boolean {
   if (!pattern.startsWith("!")) return false;
   const inner = normalizeLeadingSlash(pattern.slice(1));
   return (
@@ -43,7 +47,10 @@ function evaluateIgnoreRule(
       everSawIgnore = true;
       effectiveIgnored = true;
       negatedBy = null;
-    } else if (everSawIgnore && isBroadNegationForDir(pattern, parentDir, skillsDir)) {
+    } else if (
+      everSawIgnore &&
+      isBroadNegationForDir(pattern, parentDir, skillsDir)
+    ) {
       effectiveIgnored = false;
       negatedBy = pattern;
     }
@@ -88,13 +95,19 @@ function matchesParentDirNegation(pattern: string, dirPath: string): boolean {
   return matchesParentDirIgnore(inner, dirPath);
 }
 
-function findEffectiveParentIgnore(patterns: readonly string[], dirPath: string): string | null {
+function findEffectiveParentIgnore(
+  patterns: readonly string[],
+  dirPath: string,
+): string | null {
   let ignoredBy: string | null = null;
 
   for (const pattern of patterns) {
     if (matchesParentDirIgnore(pattern, dirPath)) {
       ignoredBy = pattern;
-    } else if (ignoredBy !== null && matchesParentDirNegation(pattern, dirPath)) {
+    } else if (
+      ignoredBy !== null &&
+      matchesParentDirNegation(pattern, dirPath)
+    ) {
       ignoredBy = null;
     }
   }
@@ -147,7 +160,12 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
     return diagnostics;
   }
 
-  for (const parentDir of [".agents", ".agents/skills", ".claude", ".claude/skills"]) {
+  for (const parentDir of [
+    ".agents",
+    ".agents/skills",
+    ".claude",
+    ".claude/skills",
+  ]) {
     const ignoredBy = findEffectiveParentIgnore(patterns, parentDir);
     if (ignoredBy !== null) {
       diagnostics.push({
@@ -220,13 +238,19 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
     }
 
     for (const [name, reignoredBy] of agentsExemptions) {
-      if (reignoredBy === null && matchesPerSkillAgentsReignore(pattern, name)) {
+      if (
+        reignoredBy === null &&
+        matchesPerSkillAgentsReignore(pattern, name)
+      ) {
         agentsExemptions.set(name, pattern);
       }
     }
 
     for (const [name, reignoredBy] of claudeExemptions) {
-      if (reignoredBy === null && matchesPerSkillClaudeReignore(pattern, name)) {
+      if (
+        reignoredBy === null &&
+        matchesPerSkillClaudeReignore(pattern, name)
+      ) {
         claudeExemptions.set(name, pattern);
       }
     }
@@ -263,7 +287,10 @@ export function checkGitignore(rootDir: string): Diagnostic[] {
     });
   }
 
-  const allClaudeNames = new Set([...claudeExemptions.keys(), ...claudeTrailingSlashExemptions]);
+  const allClaudeNames = new Set([
+    ...claudeExemptions.keys(),
+    ...claudeTrailingSlashExemptions,
+  ]);
   for (const name of allClaudeNames) {
     if (!agentsExemptions.has(name)) {
       diagnostics.push({

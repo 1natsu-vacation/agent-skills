@@ -400,21 +400,21 @@ assert_claude_plugin_details() {
 
 usage() {
   cat <<'EOF'
-Usage: verify.sh <subcommand> [options]
+Usage: bun run verify <subcommand> [options]
 
 Subcommands:
   doctor
       Read-only environment, repository, CLI, and TMPDIR check.
   static
-      Run cheap deterministic checks: bun run check, bun test, claude plugin validate .
+      Run cheap deterministic checks: bun run preflight, claude plugin validate .
   gh-dry-run
       Run gh skill publish --dry-run . (may require unsandboxed execution for gh config).
   local-skills [--skill <name>]
-      Verify Vercel skills --list (no internal exposure) and isolated -p install (default: 1natsu-hunk).
+      Verify Vercel skills --list (no internal exposure) and isolated -p install (default: 1natsu-pr-steward).
   local-claude [--plugin <name>]
-      Verify Claude Code plugin marketplace add/install/details in isolated CLAUDE_CONFIG_DIR (default: 1natsu-hunk).
+      Verify Claude Code plugin marketplace add/install/details in isolated CLAUDE_CONFIG_DIR (default: 1natsu-ship).
   remote <ref> [--skill <name>] [--plugin <name>] [--channel all|skills|claude|apm] [--allow-head-mismatch]
-      Verify pushed branch/tag #<ref> across Vercel skills, Claude Code plugin, and apm.
+      Verify pushed branch/tag #<ref> across Vercel skills, Claude Code plugin, and apm (defaults: 1natsu-pr-steward / 1natsu-ship).
       Resolves remote ref SHA and enforces match with local HEAD unless --allow-head-mismatch is set.
   help
       Show this help message.
@@ -523,8 +523,7 @@ cmd_static() {
   ensure_evidence_dir "static"
   (
     cd "$REPO_ROOT"
-    run_step "static" "bun-check" bun run check
-    run_step "static" "bun-test" bun test
+    run_step "static" "preflight" bun run preflight
     run_step "static" "claude-plugin-validate" claude plugin validate .
   )
 }
@@ -538,7 +537,7 @@ cmd_gh_dry_run() {
 }
 
 cmd_local_skills() {
-  local skill="1natsu-hunk"
+  local skill="1natsu-pr-steward"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --skill)
@@ -573,7 +572,7 @@ cmd_local_skills() {
 }
 
 cmd_local_claude() {
-  local plugin="1natsu-hunk"
+  local plugin="1natsu-ship"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --plugin)
@@ -675,8 +674,8 @@ resolve_remote_ref_sha() {
 
 cmd_remote() {
   local ref=""
-  local skill="1natsu-hunk"
-  local plugin="1natsu-hunk"
+  local skill="1natsu-pr-steward"
+  local plugin="1natsu-ship"
   local channel="all"
   local allow_head_mismatch=0
 

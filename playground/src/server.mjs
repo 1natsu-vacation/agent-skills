@@ -25,7 +25,10 @@ class HttpError extends Error {
 function isMainModule(metaUrl) {
   if (!process.argv[1]) return false;
   try {
-    return realpathSync(fileURLToPath(metaUrl)) === realpathSync(path.resolve(process.argv[1]));
+    return (
+      realpathSync(fileURLToPath(metaUrl)) ===
+      realpathSync(path.resolve(process.argv[1]))
+    );
   } catch {
     return fileURLToPath(metaUrl) === path.resolve(process.argv[1]);
   }
@@ -49,7 +52,9 @@ function escapeHtml(value) {
 }
 
 function assertSameOrigin(req) {
-  const secFetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+  const secFetchSite = String(
+    req.headers["sec-fetch-site"] || "",
+  ).toLowerCase();
   if (secFetchSite === "cross-site") {
     throw new HttpError(403, "Cross-site requests are not allowed");
   }
@@ -145,7 +150,9 @@ function renderPage(notes, { query = "", status = "all", error = "" } = {}) {
       : `<ul role="list" aria-label="Notes list">${notes
           .map((note) => {
             const stateLabel = note.done ? "done" : "open";
-            const tagHtml = note.tag ? ` <span class="tag">[${escapeHtml(note.tag)}]</span>` : "";
+            const tagHtml = note.tag
+              ? ` <span class="tag">[${escapeHtml(note.tag)}]</span>`
+              : "";
             return `<li data-note-id="${escapeHtml(note.id)}" data-note-status="${stateLabel}">
   <span class="status">${stateLabel}</span>
   <span class="title">${escapeHtml(note.title)}</span>${tagHtml}
@@ -231,7 +238,10 @@ export function createRequestHandler({ dataDir } = {}) {
       if (method === "GET" && pathname === "/") {
         const query = searchParams.get("q") || "";
         const status = searchParams.get("status") || "all";
-        const notes = filterNotes(listNotes(resolvedDataDir), { query, status });
+        const notes = filterNotes(listNotes(resolvedDataDir), {
+          query,
+          status,
+        });
         sendHtml(res, 200, renderPage(notes, { query, status }));
         return;
       }
@@ -239,7 +249,10 @@ export function createRequestHandler({ dataDir } = {}) {
       if (method === "GET" && pathname === "/api/notes") {
         const query = searchParams.get("q") || "";
         const status = searchParams.get("status") || "all";
-        const notes = filterNotes(listNotes(resolvedDataDir), { query, status });
+        const notes = filterNotes(listNotes(resolvedDataDir), {
+          query,
+          status,
+        });
         sendJson(res, 200, { notes });
         return;
       }
@@ -247,7 +260,10 @@ export function createRequestHandler({ dataDir } = {}) {
       if (method === "POST" && pathname === "/api/notes") {
         const { format, data } = await parsePayload(req);
         try {
-          const note = addNote(resolvedDataDir, { title: data.title, tag: data.tag });
+          const note = addNote(resolvedDataDir, {
+            title: data.title,
+            tag: data.tag,
+          });
           if (format === "json") {
             sendJson(res, 201, { note });
           } else {
@@ -261,7 +277,11 @@ export function createRequestHandler({ dataDir } = {}) {
           if (format === "json") {
             sendJson(res, 400, { error: message });
           } else {
-            sendHtml(res, 400, renderPage(listNotes(resolvedDataDir), { error: message }));
+            sendHtml(
+              res,
+              400,
+              renderPage(listNotes(resolvedDataDir), { error: message }),
+            );
           }
         }
         return;
@@ -270,7 +290,9 @@ export function createRequestHandler({ dataDir } = {}) {
       const toggleMatch = pathname.match(/^\/api\/notes\/([^/]+)\/toggle$/);
       if (method === "POST" && toggleMatch) {
         const note = toggleNote(resolvedDataDir, decodeNoteId(toggleMatch[1]));
-        const wantsJson = (req.headers.accept || "").includes("application/json");
+        const wantsJson = (req.headers.accept || "").includes(
+          "application/json",
+        );
         if (!note) {
           sendJson(res, 404, { error: "Note not found" });
           return;
@@ -283,15 +305,21 @@ export function createRequestHandler({ dataDir } = {}) {
         return;
       }
 
-      const deleteMatch = pathname.match(/^\/api\/notes\/([^/]+)(?:\/delete)?$/);
+      const deleteMatch = pathname.match(
+        /^\/api\/notes\/([^/]+)(?:\/delete)?$/,
+      );
       if (
         deleteMatch &&
         ((method === "DELETE" && !pathname.endsWith("/delete")) ||
           (method === "POST" && pathname.endsWith("/delete")))
       ) {
-        const removed = deleteNote(resolvedDataDir, decodeNoteId(deleteMatch[1]));
+        const removed = deleteNote(
+          resolvedDataDir,
+          decodeNoteId(deleteMatch[1]),
+        );
         const wantsJson =
-          method === "DELETE" || (req.headers.accept || "").includes("application/json");
+          method === "DELETE" ||
+          (req.headers.accept || "").includes("application/json");
         if (!removed) {
           sendJson(res, 404, { error: "Note not found" });
           return;
@@ -355,7 +383,8 @@ if (isMainModule(import.meta.url)) {
 
   server.listen(port, "127.0.0.1", () => {
     const address = server.address();
-    const actualPort = typeof address === "object" && address ? address.port : port;
+    const actualPort =
+      typeof address === "object" && address ? address.port : port;
     process.stdout.write(
       `READY url=http://127.0.0.1:${actualPort} dataDir=${dataDir} pid=${process.pid}\n`,
     );

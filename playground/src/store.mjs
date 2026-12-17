@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 export class ValidationError extends Error {
@@ -42,7 +48,10 @@ export function listNotes(dataDir) {
 function saveNotes(dataDir, notes) {
   const dir = ensureDataDir(dataDir);
   const filePath = path.join(dir, "notes.json");
-  const tempPath = path.join(dir, `.notes.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
+  const tempPath = path.join(
+    dir,
+    `.notes.${process.pid}.${randomUUID().slice(0, 8)}.tmp`,
+  );
   writeFileSync(tempPath, `${JSON.stringify(notes, null, 2)}\n`, "utf8");
   renameSync(tempPath, filePath);
 }

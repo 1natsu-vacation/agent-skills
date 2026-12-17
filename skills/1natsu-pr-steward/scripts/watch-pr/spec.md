@@ -19,18 +19,18 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
                     [--max-query-errors <count>] [--allow-draft] [--pretty] [-h|--help]
 ```
 
-| オプション | 既定値 | 制約・挙動 |
-|---|---|---|
-| `--once` | `false` | 1 回だけ評価し、全モード共通の終端イベントと終了コード（待機時は `WAITING` / `6`）を出して終了する。`--watch` と併用不可。 |
-| `--watch` | `true`（省略時） | 終端イベントまで監視ループを実行する。`--once` と併用不可。 |
-| `--pr <number>` | 省略（現在ブランチから推論） | 正の整数（先頭 `#` 許容）。 |
-| `-R, --repo <[HOST/]OWNER/REPO>` | 省略 | 2 または 3 セグメント、先頭 `-`・空白・`.`/`..` セグメント不可。指定時は `--pr` 必須。 |
-| `--interval <seconds>` | `60` | 正の有限数（`> 0`、上限 `MAX_DURATION_SECONDS`）。ポーリング間隔。 |
-| `--timeout <seconds>` | `0` | 0 以上の有限数（`>= 0`、上限 `MAX_DURATION_SECONDS`）。`0` は無制限。 |
-| `--max-query-errors <count>` | `5` | 正の整数（`>= 1`）。`--watch` での連続一時エラー上限。 |
-| `--allow-draft` | `false` | `--once` と `--watch` の両方で Draft PR を `eligibility:draft` 停止の対象外にする。 |
-| `--pretty` | `false` | JSON ではなく人間向け要約を出力する（詳細項目を省くためエージェント実行では指定しない）。 |
-| `-h, --help` | `false` | ヘルプを標準出力へ出して接続せず終了コード `0` で終了する。 |
+| オプション                       | 既定値                       | 制約・挙動                                                                                                                 |
+| -------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `--once`                         | `false`                      | 1 回だけ評価し、全モード共通の終端イベントと終了コード（待機時は `WAITING` / `6`）を出して終了する。`--watch` と併用不可。 |
+| `--watch`                        | `true`（省略時）             | 終端イベントまで監視ループを実行する。`--once` と併用不可。                                                                |
+| `--pr <number>`                  | 省略（現在ブランチから推論） | 正の整数（先頭 `#` 許容）。                                                                                                |
+| `-R, --repo <[HOST/]OWNER/REPO>` | 省略                         | 2 または 3 セグメント、先頭 `-`・空白・`.`/`..` セグメント不可。指定時は `--pr` 必須。                                     |
+| `--interval <seconds>`           | `60`                         | 正の有限数（`> 0`、上限 `MAX_DURATION_SECONDS`）。ポーリング間隔。                                                         |
+| `--timeout <seconds>`            | `0`                          | 0 以上の有限数（`>= 0`、上限 `MAX_DURATION_SECONDS`）。`0` は無制限。                                                      |
+| `--max-query-errors <count>`     | `5`                          | 正の整数（`>= 1`）。`--watch` での連続一時エラー上限。                                                                     |
+| `--allow-draft`                  | `false`                      | `--once` と `--watch` の両方で Draft PR を `eligibility:draft` 停止の対象外にする。                                        |
+| `--pretty`                       | `false`                      | JSON ではなく人間向け要約を出力する（詳細項目を省くためエージェント実行では指定しない）。                                  |
+| `-h, --help`                     | `false`                      | ヘルプを標準出力へ出して接続せず終了コード `0` で終了する。                                                                |
 
 不正な引数、未知オプション、位置引数、`--once` と `--watch` の併用、`--repo` の `--pr` なし指定は標準出力へ何も書かず、標準エラーへ `error: <message>` を出して終了コード `64` で終了する。
 
@@ -62,15 +62,15 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 ### エラー分類（`QueryFailure`）
 
-| `kind` | `retryable` | 発生条件 |
-|---|---|---|
-| `command-spawn` | `false` | `gh` の起動失敗（`ENOENT` / `EACCES` 等） |
-| `invalid-context-url` | `false` | PR URL の形式不正 |
-| `command-timeout` | `true` | コマンド実行または共有デッドライン超過 |
-| `json-parse` | `true` | 標準出力の JSON パース失敗 |
-| `missing-key` | `true` | 必須フィールド欠落・型異常・重複カーソル |
-| `graphql-error` | 条件付き | GraphQL `errors` が返却（`NOT_FOUND` / `FORBIDDEN` / `INSUFFICIENT_SCOPES` かつレート制限でない場合や恒久 stderr 一致時は `false`） |
-| `command-exit` | 条件付き | 非 0 終了（未認証・401・403・404・PR/リポジトリ解決不可などの恒久エラー時は `false`、レート制限時は `true`） |
+| `kind`                | `retryable` | 発生条件                                                                                                                            |
+| --------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `command-spawn`       | `false`     | `gh` の起動失敗（`ENOENT` / `EACCES` 等）                                                                                           |
+| `invalid-context-url` | `false`     | PR URL の形式不正                                                                                                                   |
+| `command-timeout`     | `true`      | コマンド実行または共有デッドライン超過                                                                                              |
+| `json-parse`          | `true`      | 標準出力の JSON パース失敗                                                                                                          |
+| `missing-key`         | `true`      | 必須フィールド欠落・型異常・重複カーソル                                                                                            |
+| `graphql-error`       | 条件付き    | GraphQL `errors` が返却（`NOT_FOUND` / `FORBIDDEN` / `INSUFFICIENT_SCOPES` かつレート制限でない場合や恒久 stderr 一致時は `false`） |
+| `command-exit`        | 条件付き    | 非 0 終了（未認証・401・403・404・PR/リポジトリ解決不可などの恒久エラー時は `false`、レート制限時は `true`）                        |
 
 ## 4. スナップショット取得と 5 つの直交トラック
 
@@ -78,13 +78,13 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 `evaluatePr` はオープン PR の事実から互いに独立な 5 トラックを構築する。
 
-| トラック | フィールド / 状態値 |
-|---|---|
+| トラック      | フィールド / 状態値                                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `eligibility` | `ownership: "self" \| "other" \| "unknown"`、`viewerLogin: string \| null`、`draft: "ready" \| "draft" \| "draft-allowed"` |
-| `git` | `status: "clean" \| "conflicts" \| "behind" \| "computing" \| "blocked"` |
-| `checks` | `status: "clean" \| "pending" \| "failing" \| "rejected"`、`all`、`failed`、`pending`、`skipped` |
-| `comments` | `status: "clear" \| "actionable" \| "awaiting-resolution"`、`actionable`、`awaitingResolution` |
-| `approvals` | `status: "approved" \| "none" \| "review-required" \| "changes-requested"` |
+| `git`         | `status: "clean" \| "conflicts" \| "behind" \| "computing" \| "blocked"`                                                   |
+| `checks`      | `status: "clean" \| "pending" \| "failing" \| "rejected"`、`all`、`failed`、`pending`、`skipped`                           |
+| `comments`    | `status: "clear" \| "actionable" \| "awaiting-resolution"`、`actionable`、`awaitingResolution`                             |
+| `approvals`   | `status: "approved" \| "none" \| "review-required" \| "changes-requested"`                                                 |
 
 - `eligibility.ownership`: `authorLogin` と `viewerLogin` がともに非 `null` で大文字・小文字を区別せず一致すれば `"self"` とする。どちらかが `null` なら `"unknown"`、不一致なら `"other"` とする。
 - `checks.status`: `failed.length > 0` なら `"failing"`、`rollupState === "rejected"` なら `"rejected"`、`rollupState === "failed"` なら `"failing"` とする。さらに `pending.length > 0 || rollupState === "pending"` なら `"pending"`、それ以外は `"clean"` とする。
@@ -111,16 +111,16 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
   - 適格性・コメント: `eligibility:not-pr-author`・`eligibility:draft`・`comments:awaiting-resolution`・`comments:unverified-bot-threads`
   - 承認・Git: `approvals:review-required`・`approvals:changes-requested`・`git:blocked`
 
-| 終了コード | 終端イベント `kind` | 意味 |
-|---|---|---|
-| `0` | `READY` / `MERGED` | `--help`、または両モードでマージ準備完了・マージ済み |
-| `2` | `ACTION_REQUIRED` | 両モードで自律対応可能なブロッカーを検出 |
-| `3` | `NEEDS_HUMAN` | 両モードで適格性ゲートまたは人手判断ゲートにより停止 |
-| `4` | `CLOSED` | 両モードで未マージのまま Close 済みを確認 |
-| `5` | `TIMEOUT` | `--watch` で `--timeout` 超過（待機中または一時エラー継続中） |
-| `6` | `WAITING` | `--once` で計算中またはチェック進行中 |
-| `7` | `ERROR` | `--once` 取得失敗、`--watch` 恒久エラー、または連続一時エラー上限到達 |
-| `64` | なし（stderr のみ） | CLI 引数不正 |
+| 終了コード | 終端イベント `kind` | 意味                                                                  |
+| ---------- | ------------------- | --------------------------------------------------------------------- |
+| `0`        | `READY` / `MERGED`  | `--help`、または両モードでマージ準備完了・マージ済み                  |
+| `2`        | `ACTION_REQUIRED`   | 両モードで自律対応可能なブロッカーを検出                              |
+| `3`        | `NEEDS_HUMAN`       | 両モードで適格性ゲートまたは人手判断ゲートにより停止                  |
+| `4`        | `CLOSED`            | 両モードで未マージのまま Close 済みを確認                             |
+| `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過（待機中または一時エラー継続中）         |
+| `6`        | `WAITING`           | `--once` で計算中またはチェック進行中                                 |
+| `7`        | `ERROR`             | `--once` 取得失敗、`--watch` 恒久エラー、または連続一時エラー上限到達 |
+| `64`       | なし（stderr のみ） | CLI 引数不正                                                          |
 
 ## 6. ポーリング・タイムアウト・リトライ契約
 

@@ -12,10 +12,10 @@ metadata:
 
 `agent-skills` リポジトリ向けのローカル検証スキルである（以下を実表面とする）。
 
-- 静的検証 CLI（`bun run check`・`bun test`・`claude plugin validate .`・`gh skill publish --dry-run .`）
+- 静的検証 CLI（`bun run preflight`・`claude plugin validate .`・`gh skill publish --dry-run .`）
 - 3 つの互換配布チャネル（Vercel `skills`・Claude Code plugin・`apm`）
 
-操作レシピと制約は補助スクリプト [.agents/skills/verify/scripts/verify.sh](./scripts/verify.sh) に集約している。背景や 2 段階方針の詳細は [docs/local-verification.md](../../../docs/local-verification.md) を参照する。
+操作レシピと制約は補助スクリプト [.agents/skills/verify/scripts/verify.sh](./scripts/verify.sh) に集約し、`bun run verify <subcommand>` を統一入口としている。背景や 2 段階方針の詳細は [docs/local-verification.md](../../../docs/local-verification.md) を参照する。
 
 ## Launch
 
@@ -38,13 +38,13 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session
 駆動前に読み取り専用チェックを実行し、前提と一時領域の健全性を確かめる。
 
 ```bash
-.agents/skills/verify/scripts/verify.sh doctor
+bun run verify doctor
 ```
 
 次をすべて満たせば `DOCTOR_STATUS=OK` で終了コード 0 になる。
 
 - リポジトリルートに `package.json`・`.claude-plugin/marketplace.json`・`skills/`・`node_modules/` がある
-- 必須 CLI（`bun`・`claude`・`gh`・`apm`）が `PATH` に存在する
+- 必須 CLI（`bun`・`node`・`claude`・`gh`・`apm`）が `PATH` に存在する
 - `${TMPDIR:-/tmp}` に明示テンプレートの `mktemp -d` でディレクトリを作成できる
 
 サンドボックス内で `gh --version` や `git rev-parse` が失敗しても、`doctor` 自体は警告のみで失敗扱いにはしない。`gh-dry-run` 等でサンドボックス外実行が必要になる目安として利用する。
@@ -56,15 +56,15 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session
 1. **静的・単体検証（サンドボックス内で完結）**
 
 ```bash
-.agents/skills/verify/scripts/verify.sh static
+bun run verify static
 ```
 
-`bun run check`、`bun test`、`claude plugin validate .` を順に実行する。
+`bun run preflight`（`lint`・`typecheck`・`format:check`・`test`）と `claude plugin validate .` を順に実行する。
 
 2. **Agent Skills 仕様の dry-run 検証**
 
 ```bash
-.agents/skills/verify/scripts/verify.sh gh-dry-run
+bun run verify gh-dry-run
 ```
 
 `~/.config/gh/config.yml` を参照するため、サンドボックス内では失敗する場合がある。その場合はこのコマンドだけをサンドボックス外で実行する。
@@ -74,18 +74,18 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session
 3. **push 前ローカル配布検証（Vercel `skills`）**
 
 ```bash
-.agents/skills/verify/scripts/verify.sh local-skills --skill 1natsu-hunk
+bun run verify local-skills
 ```
 
-`bunx skills add . --list` で Internal skill（`publish-this-repo`・`verify`・`skill-creator`）が一覧に露出しないことを検証する。続けて使い捨てディレクトリへ `-p -a claude-code antigravity` で配置し、`.agents/skills/<skill>/SKILL.md` と `.claude/skills/<skill>` の symlink を確認する。さらに同梱 `scripts/` の配置、実行可否（`bun` / `node` の `--help`）、不要ファイル非混入も検証する。
+既定対象は同梱スクリプトを持つ `1natsu-pr-steward`（別スキルは `--skill <name>` で指定）。`bunx skills add . --list` で Internal skill（`publish-this-repo`・`verify`・`skill-creator`）が一覧に露出しないことを検証する。続けて使い捨てディレクトリへ `-p -a claude-code antigravity` で配置し、`.agents/skills/<skill>/SKILL.md` と `.claude/skills/<skill>` の symlink を確認する。さらに同梱 `scripts/` の配置、実行可否（`bun` / `node` の `--help`）、不要ファイル非混入も検証する。
 
 4. **push 前ローカル配布検証（Claude Code plugin）**
 
 ```bash
-.agents/skills/verify/scripts/verify.sh local-claude --plugin 1natsu-hunk
+bun run verify local-claude
 ```
 
-隔離した `CLAUDE_CONFIG_DIR` へ `marketplace add`・`install`・`details` を実行する。`details` 出力に plugin 名・`marketplace.json` の `description`・含まれる全スキル名が含まれることを検証する。
+既定対象は `1natsu-ship`（別プラグインは `--plugin <name>` で指定）。隔離した `CLAUDE_CONFIG_DIR` へ `marketplace add`・`install`・`details` を実行する。`details` 出力に plugin 名・`marketplace.json` の `description`・含まれる全スキル名が含まれることを検証する。
 
 ローカルパスからの `install` はリポジトリ全体を `scandir` するため、`EPERM` になる環境ではサンドボックス外で実行する。
 
@@ -94,10 +94,10 @@ export VERIFY_EVIDENCE_DIR="${TMPDIR:-/tmp}/agent-skills-verify-evidence/session
 対象ブランチを `origin` へ push した後、ブランチ名またはタグを指定して実行する。スラッシュを含むブランチ名もそのまま渡せる。ネットワークアクセスを伴うためサンドボックス外で実行する。
 
 ```bash
-.agents/skills/verify/scripts/verify.sh remote <branch-or-tag> --skill 1natsu-hunk --plugin 1natsu-hunk
+bun run verify remote <branch-or-tag>
 ```
 
-`git ls-remote` で `<ref>` の `remote_sha` を解決して `meta.txt` に記録し、ローカル `HEAD` と一致しない場合は既定で停止する。別 ref を意図して試すときは `--allow-head-mismatch` を付け、`--channel`（`all` / `skills` / `claude` / `apm`）で個別実行もできる。
+既定対象は `--skill 1natsu-pr-steward --plugin 1natsu-ship`。`git ls-remote` で `<ref>` の `remote_sha` を解決して `meta.txt` に記録し、ローカル `HEAD` と一致しない場合は既定で停止する。別 ref を意図して試すときは `--allow-head-mismatch` を付け、`--channel`（`all` / `skills` / `claude` / `apm`）で個別実行もできる。
 
 ## Evidence
 
@@ -126,17 +126,17 @@ ls -d "${TMPDIR:-/tmp}"/agent-skills-verify-* 2>/dev/null || true
 
 ## Targets
 
-| Subcommand | 対象表面 | 前提条件 | 隔離方式 | サンドボックス注意 |
-|---|---|---|---|---|
-| `doctor` | 依存・CLI・一時領域 | `node_modules` 復元済み | 読み取り専用（プローブ即削除） | `gh` / `git` は警告のみ |
-| `static` | `validate` / `textlint` / `test` / `marketplace` | `node_modules` 復元済み | リポジトリ内読み取り専用 | サンドボックス内で完結 |
-| `gh-dry-run` | `gh skill publish --dry-run .` | `gh` CLI 2.90.0 以上 | 読み取り専用 | 要サンドボックス外（gh 設定参照） |
-| `local-skills` | Vercel `skills`（`--list` / `-p` 配置） | `skills/`・`marketplace.json` | `$TMPDIR` 使い捨てディレクトリ | 初回のみキャッシュ/ネットワーク要確認 |
-| `local-claude` | Claude Code plugin（ローカル） | `claude` CLI・`marketplace.json` | 隔離 `CLAUDE_CONFIG_DIR` | 要サンドボックス外（`scandir` `EPERM` 回避） |
-| `remote <ref>` | Vercel `skills`・Claude plugin・`apm` | **`origin` へ `<ref>` を push 済み** | 隔離 `CLAUDE_CONFIG_DIR`・`$TMPDIR` | 要サンドボックス外（GitHub 通信） |
+| Subcommand     | 対象表面                                                                     | 前提条件                             | 隔離方式                            | サンドボックス注意                           |
+| -------------- | ---------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------- | -------------------------------------------- |
+| `doctor`       | 依存・CLI・一時領域                                                          | `node_modules` 復元済み              | 読み取り専用（プローブ即削除）      | `gh` / `git` は警告のみ                      |
+| `static`       | `preflight`（`lint` / `typecheck` / `format:check` / `test`）・`marketplace` | `node_modules` 復元済み              | リポジトリ内読み取り専用            | サンドボックス内で完結                       |
+| `gh-dry-run`   | `gh skill publish --dry-run .`                                               | `gh` CLI 2.90.0 以上                 | 読み取り専用                        | 要サンドボックス外（gh 設定参照）            |
+| `local-skills` | Vercel `skills`（`--list` / `-p` 配置・同梱スクリプト）                      | `skills/`・`marketplace.json`        | `$TMPDIR` 使い捨てディレクトリ      | 初回のみキャッシュ/ネットワーク要確認        |
+| `local-claude` | Claude Code plugin（ローカル、既定 `1natsu-ship`）                           | `claude` CLI・`marketplace.json`     | 隔離 `CLAUDE_CONFIG_DIR`            | 要サンドボックス外（`scandir` `EPERM` 回避） |
+| `remote <ref>` | Vercel `skills`・Claude plugin・`apm`                                        | **`origin` へ `<ref>` を push 済み** | 隔離 `CLAUDE_CONFIG_DIR`・`$TMPDIR` | 要サンドボックス外（GitHub 通信）            |
 
 `remote <ref>` は対象ブランチが `origin` に push 済みであることを前提とする。未 push 状態では失敗扱いや基準緩和をせず、「push 後前提のため未検証」と明記して止める。
 
 ## Sync commit
 
-- **Verified HEAD**: `ed7879b30470ee5ed3447650973e82cb528e030d`
+- **Verified HEAD**: `0732704798157fbf1fa4b41d2c38da0f21e90528`

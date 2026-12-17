@@ -63,7 +63,9 @@ function normalizeLeadingSlash(pattern: string): string {
  * Parse .gitignore to determine whether .agents/skills/* is ignored by default
  * and, if so, which subdirectories are effectively un-ignored via `!.agents/skills/<name>/`.
  */
-function parseInternalSkillsAllowFromGitignore(rootDir: string): Set<string> | null {
+function parseInternalSkillsAllowFromGitignore(
+  rootDir: string,
+): Set<string> | null {
   const patterns = readGitignorePatterns(rootDir);
   if (!patterns) return null;
 
@@ -92,7 +94,7 @@ function parseInternalSkillsAllowFromGitignore(rootDir: string): Set<string> | n
     }
 
     if (!line.startsWith("!")) {
-      for (const name of [...unignored]) {
+      for (const name of unignored) {
         if (
           normalized === `.agents/skills/${name}` ||
           normalized === `.agents/skills/${name}/` ||
@@ -147,7 +149,9 @@ export function discoverSkillDirs(rootDir: string): SkillDirDiscovery {
     }
   }
 
-  const allInternalDirs = listImmediateDirs(path.join(rootDir, ".agents", "skills"));
+  const allInternalDirs = listImmediateDirs(
+    path.join(rootDir, ".agents", "skills"),
+  );
   const unignoredInternal = parseInternalSkillsAllowFromGitignore(rootDir);
   const internalSkills = unignoredInternal
     ? allInternalDirs.filter((name) => unignoredInternal.has(name))
@@ -164,7 +168,10 @@ export function discoverSkillDirs(rootDir: string): SkillDirDiscovery {
  * Recursively collect all `.md` files under a repo-relative directory.
  * Returns sorted repo-relative POSIX paths.
  */
-export function collectMarkdownFiles(rootDir: string, relativeDir: string): string[] {
+export function collectMarkdownFiles(
+  rootDir: string,
+  relativeDir: string,
+): string[] {
   const startDir = path.join(rootDir, relativeDir);
   if (!existsSync(startDir)) return [];
 

@@ -10,13 +10,15 @@ export interface FrontmatterExtractionFailure {
 }
 
 export type FrontmatterExtraction =
-  | FrontmatterExtractionSuccess
-  | FrontmatterExtractionFailure;
+  FrontmatterExtractionSuccess | FrontmatterExtractionFailure;
 
 export function extractFrontmatter(content: string): FrontmatterExtraction {
   const lines = content.split(/\r?\n/);
   if (lines.length === 0 || !/^---[ \t]*$/.test(lines[0] ?? "")) {
-    return { ok: false, reason: "Missing opening YAML frontmatter delimiter '---' on line 1" };
+    return {
+      ok: false,
+      reason: "Missing opening YAML frontmatter delimiter '---' on line 1",
+    };
   }
 
   for (let i = 1; i < lines.length; i++) {
@@ -29,7 +31,10 @@ export function extractFrontmatter(content: string): FrontmatterExtraction {
     }
   }
 
-  return { ok: false, reason: "Missing closing YAML frontmatter delimiter '---'" };
+  return {
+    ok: false,
+    reason: "Missing closing YAML frontmatter delimiter '---'",
+  };
 }
 
 export interface UnfencedLine {
@@ -41,7 +46,9 @@ export interface UnfencedLine {
  * Iterate over lines outside Markdown fenced code blocks (``` or ~~~).
  * Per CommonMark, opening and closing fences allow 0 to 3 leading spaces.
  */
-export function* iterateUnfencedLines(content: string): Generator<UnfencedLine> {
+export function* iterateUnfencedLines(
+  content: string,
+): Generator<UnfencedLine> {
   const lines = content.split(/\r?\n/);
   let fenceChar: "`" | "~" | null = null;
   let fenceLen = 0;
@@ -116,7 +123,10 @@ export function stripInlineCode(text: string): string {
     while (searchIdx < text.length) {
       if (text[searchIdx] === "`") {
         let closeLen = 0;
-        while (searchIdx + closeLen < text.length && text[searchIdx + closeLen] === "`") {
+        while (
+          searchIdx + closeLen < text.length &&
+          text[searchIdx + closeLen] === "`"
+        ) {
           closeLen++;
         }
         if (closeLen === runLen) {
@@ -150,7 +160,9 @@ export function stripInlineCode(text: string): string {
  * Paragraphs are separated by blank lines or fenced code block gaps, matching CommonMark
  * where code spans can span line breaks within a paragraph but not across blank lines.
  */
-export function stripInlineCodeFromUnfencedLines(lines: UnfencedLine[]): UnfencedLine[] {
+export function stripInlineCodeFromUnfencedLines(
+  lines: UnfencedLine[],
+): UnfencedLine[] {
   const results: UnfencedLine[] = [];
   let paragraph: UnfencedLine[] = [];
 
@@ -172,7 +184,8 @@ export function stripInlineCodeFromUnfencedLines(lines: UnfencedLine[]): Unfence
   for (const item of lines) {
     const isBlank = item.text.trim().length === 0;
     const prev = paragraph[paragraph.length - 1];
-    const hasLineGap = prev !== undefined && item.lineNumber !== prev.lineNumber + 1;
+    const hasLineGap =
+      prev !== undefined && item.lineNumber !== prev.lineNumber + 1;
 
     if (isBlank) {
       flushParagraph();

@@ -23,13 +23,24 @@ function createBufferIo() {
   let stdout = "";
   let stderr = "";
   return {
-    stdout: { write: (chunk) => { stdout += String(chunk); } },
-    stderr: { write: (chunk) => { stderr += String(chunk); } },
+    stdout: {
+      write: (chunk) => {
+        stdout += String(chunk);
+      },
+    },
+    stderr: {
+      write: (chunk) => {
+        stderr += String(chunk);
+      },
+    },
     read: () => ({ stdout, stderr }),
   };
 }
 
-async function invoke(handler, { method = "GET", url = "/", headers = {}, body = "" } = {}) {
+async function invoke(
+  handler,
+  { method = "GET", url = "/", headers = {}, body = "" } = {},
+) {
   const req = Readable.from(body ? [Buffer.from(body)] : []);
   req.method = method;
   req.url = url;
@@ -65,8 +76,16 @@ describe("notebox CLI", () => {
     const dataDir = makeTempDir();
 
     const addIo = createBufferIo();
-    assert.equal(runCli(["--data-dir", dataDir, "add", "Buy milk", "--tag", "home"], addIo), 0);
-    const idMatch = addIo.read().stdout.match(/^ADDED ([a-f0-9-]+) Buy milk \[home\]\n$/);
+    assert.equal(
+      runCli(
+        ["--data-dir", dataDir, "add", "Buy milk", "--tag", "home"],
+        addIo,
+      ),
+      0,
+    );
+    const idMatch = addIo
+      .read()
+      .stdout.match(/^ADDED ([a-f0-9-]+) Buy milk \[home\]\n$/);
     assert.ok(idMatch, `unexpected add output: ${addIo.read().stdout}`);
     const noteId = idMatch[1];
 
@@ -77,11 +96,17 @@ describe("notebox CLI", () => {
     assert.equal(notes[0].done, false);
 
     const toggleIo = createBufferIo();
-    assert.equal(runCli(["--data-dir", dataDir, "toggle", noteId], toggleIo), 0);
+    assert.equal(
+      runCli(["--data-dir", dataDir, "toggle", noteId], toggleIo),
+      0,
+    );
     assert.match(toggleIo.read().stdout, /done=true/);
 
     const deleteIo = createBufferIo();
-    assert.equal(runCli(["--data-dir", dataDir, "delete", noteId], deleteIo), 0);
+    assert.equal(
+      runCli(["--data-dir", dataDir, "delete", noteId], deleteIo),
+      0,
+    );
     assert.match(deleteIo.read().stdout, new RegExp(`DELETED ${noteId}`));
   });
 
@@ -92,7 +117,10 @@ describe("notebox CLI", () => {
     assert.match(emptyIo.read().stderr, /title is required/i);
 
     const missingIo = createBufferIo();
-    assert.equal(runCli(["--data-dir", dataDir, "delete", "missing-id"], missingIo), 1);
+    assert.equal(
+      runCli(["--data-dir", dataDir, "delete", "missing-id"], missingIo),
+      1,
+    );
     assert.match(missingIo.read().stderr, /note not found/i);
 
     const missingValIo = createBufferIo();
@@ -100,21 +128,49 @@ describe("notebox CLI", () => {
     assert.match(missingValIo.read().stderr, /--data-dir requires a value/);
 
     const badStatusIo = createBufferIo();
-    assert.equal(runCli(["--data-dir", dataDir, "list", "--status=bogus"], badStatusIo), 1);
+    assert.equal(
+      runCli(["--data-dir", dataDir, "list", "--status=bogus"], badStatusIo),
+      1,
+    );
     assert.match(badStatusIo.read().stderr, /invalid status/i);
   });
 
   it("supports --status= and --query= flags and symlinked CLI invocation", () => {
     const dataDir = makeTempDir();
-    assert.equal(runCli(["--data-dir", dataDir, "add", "Open item", "--tag=alpha"], createBufferIo()), 0);
+    assert.equal(
+      runCli(
+        ["--data-dir", dataDir, "add", "Open item", "--tag=alpha"],
+        createBufferIo(),
+      ),
+      0,
+    );
     const doneAdd = createBufferIo();
-    assert.equal(runCli(["--data-dir", dataDir, "add", "Done item", "--tag=beta"], doneAdd), 0);
+    assert.equal(
+      runCli(
+        ["--data-dir", dataDir, "add", "Done item", "--tag=beta"],
+        doneAdd,
+      ),
+      0,
+    );
     const doneId = doneAdd.read().stdout.split(" ")[1];
-    assert.equal(runCli(["--data-dir", dataDir, "toggle", doneId], createBufferIo()), 0);
+    assert.equal(
+      runCli(["--data-dir", dataDir, "toggle", doneId], createBufferIo()),
+      0,
+    );
 
     const filteredIo = createBufferIo();
     assert.equal(
-      runCli(["--data-dir", dataDir, "list", "--status=open", "--query=alpha", "--json"], filteredIo),
+      runCli(
+        [
+          "--data-dir",
+          dataDir,
+          "list",
+          "--status=open",
+          "--query=alpha",
+          "--json",
+        ],
+        filteredIo,
+      ),
       0,
     );
     const filtered = JSON.parse(filteredIo.read().stdout);
@@ -124,7 +180,9 @@ describe("notebox CLI", () => {
     const linkDir = makeTempDir();
     const symlinkCli = path.join(linkDir, "cli-link.mjs");
     symlinkSync(CLI_ENTRY, symlinkCli);
-    const helpOut = execFileSync(process.execPath, [symlinkCli, "--help"], { encoding: "utf8" });
+    const helpOut = execFileSync(process.execPath, [symlinkCli, "--help"], {
+      encoding: "utf8",
+    });
     assert.match(helpOut, /Usage:/);
   });
 });
@@ -181,7 +239,10 @@ describe("notebox Web UI and HTTP API", () => {
     });
     assert.equal(deleteRes.statusCode, 200);
 
-    const listRes = await invoke(handler, { method: "GET", url: "/api/notes?status=open" });
+    const listRes = await invoke(handler, {
+      method: "GET",
+      url: "/api/notes?status=open",
+    });
     const list = JSON.parse(listRes.body);
     assert.equal(list.notes.length, 1);
     assert.equal(list.notes[0].title, "Form Note");
@@ -288,7 +349,12 @@ describe("notebox Web UI and HTTP API", () => {
   });
 
   it("parses --port and --data-dir CLI flags and rejects missing values", () => {
-    const parsed = parseServerArgs(["--port", "4123", "--data-dir", "/tmp/notebox-custom"]);
+    const parsed = parseServerArgs([
+      "--port",
+      "4123",
+      "--data-dir",
+      "/tmp/notebox-custom",
+    ]);
     assert.equal(parsed.port, 4123);
     assert.equal(parsed.dataDir, "/tmp/notebox-custom");
 
@@ -305,7 +371,13 @@ describe("notebox Web UI and HTTP API", () => {
     }
 
     assert.throws(() => parseServerArgs(["--port"]), /--port requires a value/);
-    assert.throws(() => parseServerArgs(["--port="]), /--port requires a value/);
-    assert.throws(() => parseServerArgs(["--data-dir"]), /--data-dir requires a value/);
+    assert.throws(
+      () => parseServerArgs(["--port="]),
+      /--port requires a value/,
+    );
+    assert.throws(
+      () => parseServerArgs(["--data-dir"]),
+      /--data-dir requires a value/,
+    );
   });
 });

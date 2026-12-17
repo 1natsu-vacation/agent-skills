@@ -156,7 +156,13 @@ function checkSkillFrontmatter(
   }
 
   if (kind === "distributed") {
-    diagnostics.push(...checkInvocationPolicy(rootDir, dirName, data["disable-model-invocation"]));
+    diagnostics.push(
+      ...checkInvocationPolicy(
+        rootDir,
+        dirName,
+        data["disable-model-invocation"],
+      ),
+    );
   }
 
   // metadata
@@ -165,7 +171,8 @@ function checkSkillFrontmatter(
       severity: "error",
       rule: "frontmatter/missing-metadata",
       file: relPath,
-      message: "Frontmatter 'metadata' must be a mapping containing author and version",
+      message:
+        "Frontmatter 'metadata' must be a mapping containing author and version",
     });
     return;
   }
@@ -184,7 +191,8 @@ function checkSkillFrontmatter(
       severity: "error",
       rule: "frontmatter/missing-version",
       file: relPath,
-      message: "Frontmatter 'metadata.version' must be a non-empty string (e.g. \"1.0.0\")",
+      message:
+        "Frontmatter 'metadata.version' must be a non-empty string (e.g. \"1.0.0\")",
     });
   }
 
@@ -202,7 +210,8 @@ function checkSkillFrontmatter(
       severity: "error",
       rule: "frontmatter/distributed-marked-internal",
       file: relPath,
-      message: "Distributed skill under skills/ must not set 'metadata.internal: true'",
+      message:
+        "Distributed skill under skills/ must not set 'metadata.internal: true'",
     });
   }
 }

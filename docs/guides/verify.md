@@ -4,11 +4,11 @@
 
 ## 3 スキルの使い分け
 
-| スキル | 起動ポリシー | 役割 |
-|---|---|---|
-| [1natsu-create-verify](../../skills/1natsu-create-verify/SKILL.md) | 明示起動のみ | リポジトリの実表面を調査し、`.agents/skills/verify/`（複数アプリは `verify-<app>/`）を生成して通し実行・破壊テストまで済ませる |
-| [1natsu-verify](../../skills/1natsu-verify/SKILL.md) | 自動発動可 | ローカル verify スキルを最優先で検出し、安い検査から重い検査へ実行して現 `HEAD` に紐づく生出力・証跡で完了判定する |
-| [1natsu-maintain-verify](../../skills/1natsu-maintain-verify/SKILL.md) | 明示起動のみ | 既存の verify スキルをソース照合とライブ実行で監査し、プロダクトコードに触れず検証スキルだけを最新状態に保つ |
+| スキル                                                                 | 起動ポリシー | 役割                                                                                                                           |
+| ---------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| [1natsu-create-verify](../../skills/1natsu-create-verify/SKILL.md)     | 明示起動のみ | リポジトリの実表面を調査し、`.agents/skills/verify/`（複数アプリは `verify-<app>/`）を生成して通し実行・破壊テストまで済ませる |
+| [1natsu-verify](../../skills/1natsu-verify/SKILL.md)                   | 自動発動可   | ローカル verify スキルを最優先で検出し、安い検査から重い検査へ実行して現 `HEAD` に紐づく生出力・証跡で完了判定する             |
+| [1natsu-maintain-verify](../../skills/1natsu-maintain-verify/SKILL.md) | 明示起動のみ | 既存の verify スキルをソース照合とライブ実行で監査し、プロダクトコードに触れず検証スキルだけを最新状態に保つ                   |
 
 ## 基本の運用サイクル
 
