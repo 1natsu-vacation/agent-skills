@@ -3,14 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "validate": "bun scripts/validate.ts",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "typecheck": "bun check -p tsconfig.json && bun check -p tsconfig.scripts.json",
+    "lint:skills": "bun scripts/validate.ts",
+    "lint:code": "oxlint",
     "lint:text": "textlint \"**/*.md\"",
-    "check": "bun run validate && bun run lint:text",
+    "lint": "bun run lint:skills && bun run lint:code && bun run lint:text",
     "test": "bun test",
-    "typecheck": "bun check --no-script -p tests/1natsu-pr-steward/tsconfig.watch-pr.json && bun check --no-script -p tests/1natsu-pr-steward/tsconfig.json",
-    "lint:ts": "oxlint skills/1natsu-pr-steward/scripts/watch-pr tests/1natsu-pr-steward",
-    "fmt": "bun fmt --no-script \"skills/1natsu-pr-steward/scripts/watch-pr/**/*.mts\" tests/1natsu-pr-steward",
-    "fmt:check": "bun fmt --no-script --check \"skills/1natsu-pr-steward/scripts/watch-pr/**/*.mts\" tests/1natsu-pr-steward",
+    "preflight": "bun run lint && bun run typecheck && bun run format:check && bun run test",
+    "verify": "bash .agents/skills/verify/scripts/verify.sh",
     "setup:skills": "bun x skills experimental_install -a claude-code antigravity codex"
   },
   "devDependencies": {

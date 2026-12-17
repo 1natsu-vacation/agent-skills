@@ -114,7 +114,8 @@ export function checkMarketplace(
 
       const targetDir = path.join(rootDir, normalized);
       const targetSkillMd = path.join(targetDir, "SKILL.md");
-      const dirExists = existsSync(targetDir) && statSync(targetDir).isDirectory();
+      const dirExists =
+        existsSync(targetDir) && statSync(targetDir).isDirectory();
       if (!dirExists || !existsSync(targetSkillMd)) {
         diagnostics.push({
           severity: "error",
@@ -146,7 +147,8 @@ export function checkMarketplace(
         severity: "error",
         rule: "marketplace/invalid-renames",
         file: MARKETPLACE_REL_PATH,
-        message: "'renames' must be an object mapping old plugin names to new names or null",
+        message:
+          "'renames' must be an object mapping old plugin names to new names or null",
       });
     } else {
       const renames = parsed.renames;

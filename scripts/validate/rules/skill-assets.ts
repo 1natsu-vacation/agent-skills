@@ -3,9 +3,7 @@ import path from "node:path";
 import { toPosixPath, type SkillDirDiscovery } from "../fs.ts";
 import type { Diagnostic } from "../types.ts";
 
-const FORBIDDEN_FILE_NAMES = new Set([
-  "tsconfig.json",
-]);
+const FORBIDDEN_FILE_NAMES = new Set(["tsconfig.json"]);
 
 const TEST_FILE_PATTERN = /\.(test|spec)\.[^.]+$/i;
 
@@ -31,8 +29,8 @@ function walkSkillDir(
   currentRel: string,
   diagnostics: Diagnostic[],
 ): void {
-  const entries = readdirSync(currentAbs, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
+  const entries = readdirSync(currentAbs, { withFileTypes: true }).sort(
+    (a, b) => a.name.localeCompare(b.name),
   );
 
   for (const entry of entries) {
@@ -57,7 +55,10 @@ function walkSkillDir(
 
     if (!entry.isFile()) continue;
 
-    if (FORBIDDEN_FILE_NAMES.has(entry.name) || TEST_FILE_PATTERN.test(entry.name)) {
+    if (
+      FORBIDDEN_FILE_NAMES.has(entry.name) ||
+      TEST_FILE_PATTERN.test(entry.name)
+    ) {
       diagnostics.push({
         severity: "error",
         rule: "skill-assets/forbidden-entry",

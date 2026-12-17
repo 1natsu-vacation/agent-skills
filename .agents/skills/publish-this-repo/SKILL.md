@@ -76,9 +76,9 @@ dry-run や本番公開では次の2件の警告が表示されるが、当リ�
 
 ### 3. 配布マニフェストと整合性を検証する
 
-公開前に必ず `bun run check` を実行する。Bun を使えない場合や検証に失敗した場合は公開を中断する。
+公開前に必ず `bun run preflight` を実行する。Bun を使えない場合や検証に失敗した場合は公開を中断する。
 
-`bun run check` は配布スキルの自動発動設定の整合性、frontmatter、配布一覧の登録漏れ、`renames` の循環・終端、相対リンク、自然言語を検証する。`claude` CLI が使える場合は `claude plugin validate .` も実行し、失敗したら公開を中断する。
+`bun run preflight` は `lint:skills`・`lint:code`・`lint:text`・`typecheck`・`format:check`・`test` を一括検証する。`claude` CLI が使える場合は `bun run verify static`（または `claude plugin validate .`）も実行し、失敗したら公開を中断する。
 
 未登録スキルは Claude Code plugin チャネルに掲載されず、Vercel `skills` の UI では `"Other"` へ落ちる。該当があれば `.claude-plugin/marketplace.json` の該当 plugin の `skills[]` と [README.md](../../../README.md) の一覧に追加してから公開する。
 
@@ -115,12 +115,12 @@ gh skill publish .
 
 プロンプトには次のとおり応答する。
 
-| プロンプト | 推奨応答 |
-|------------|----------|
-| ``Add `agent-skills` topic to the repository?`` | `Yes` |
-| `Tag strategy` | `Semver` |
-| `Version tag` | ステップ4で承認された値（例: `v0.2.0`） |
-| `Generate release notes automatically?` | `Yes` |
+| プロンプト                                      | 推奨応答                                |
+| ----------------------------------------------- | --------------------------------------- |
+| ``Add `agent-skills` topic to the repository?`` | `Yes`                                   |
+| `Tag strategy`                                  | `Semver`                                |
+| `Version tag`                                   | ステップ4で承認された値（例: `v0.2.0`） |
+| `Generate release notes automatically?`         | `Yes`                                   |
 
 #### 非対話モード（TTY を持たないエージェント環境などで実行する場合）
 
@@ -164,16 +164,16 @@ immutable release であっても削除自体はできる。ただし削除後�
 
 ## トラブルシューティング
 
-| エラー・事象 | 対処 |
-|--------------|------|
-| `skill name does not match directory name` | `skills/<dir>/SKILL.md` の `name:` フィールドと `<dir>` を一致させる |
-| `description is required` | frontmatter に `description:` を追加し、発動条件を具体的に書く |
-| `allowed-tools must be a string` | 配列で書いていたら `"Read, Write, Bash"` などの文字列へ変換する |
-| `gh: command not found` または旧バージョン | `brew upgrade gh` で 2.90.0 以上へ更新する |
-| `not authenticated` | `gh auth login` を実行する |
-| `immutable-releases` API が 404 | gh CLI または GitHub 側の機能未到達。`brew upgrade gh` 後に再試行し、解消しなければ GitHub Web UI で状態を確認する |
-| 公開後の Release が `isImmutable: false` | リポジトリ設定の immutability が Release 作成より後に有効化されたケース。「既存リリースを immutable 化する」手順で再公開する |
-| 利用者から「最新が反映されない」と報告された | (a) 最新 Release を作成済みか確認する（`gh skill install` は Release タグを取得）。(b) 利用経路が `npx skills add` / `apm install` / `/plugin` ならいずれもデフォルトブランチ追従で Release 不要のため、反映タイミングを確認する |
+| エラー・事象                                                        | 対処                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skill name does not match directory name`                          | `skills/<dir>/SKILL.md` の `name:` フィールドと `<dir>` を一致させる                                                                                                                                                                                                                                                         |
+| `description is required`                                           | frontmatter に `description:` を追加し、発動条件を具体的に書く                                                                                                                                                                                                                                                               |
+| `allowed-tools must be a string`                                    | 配列で書いていたら `"Read, Write, Bash"` などの文字列へ変換する                                                                                                                                                                                                                                                              |
+| `gh: command not found` または旧バージョン                          | `brew upgrade gh` で 2.90.0 以上へ更新する                                                                                                                                                                                                                                                                                   |
+| `not authenticated`                                                 | `gh auth login` を実行する                                                                                                                                                                                                                                                                                                   |
+| `immutable-releases` API が 404                                     | gh CLI または GitHub 側の機能未到達。`brew upgrade gh` 後に再試行し、解消しなければ GitHub Web UI で状態を確認する                                                                                                                                                                                                           |
+| 公開後の Release が `isImmutable: false`                            | リポジトリ設定の immutability が Release 作成より後に有効化されたケース。「既存リリースを immutable 化する」手順で再公開する                                                                                                                                                                                                 |
+| 利用者から「最新が反映されない」と報告された                        | (a) 最新 Release を作成済みか確認する（`gh skill install` は Release タグを取得）。(b) 利用経路が `npx skills add` / `apm install` / `/plugin` ならいずれもデフォルトブランチ追従で Release 不要のため、反映タイミングを確認する                                                                                             |
 | 利用者から「Claude Code plugin を更新しても変わらない」と報告された | (a) セッション中の変更反映には `/reload-plugins` が必要。(b) third-party marketplace の auto-update は既定オフのため `/plugin marketplace update 1natsu` を案内する。(c) `marketplace.json` に `version` を書いていないか確認する（書くと SHA 追従が止まる。[AGENTS.md](../../../AGENTS.md)「marketplace.json の規約」参照） |
 
 ## 参考資料

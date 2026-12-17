@@ -2,7 +2,7 @@
 
 互換チャネル（Vercel `skills`・`apm`・Claude Code plugin）はいずれもデフォルトブランチを追従するため、**`main` へのマージが実質の公開**になる。壊れた状態を配らないよう、配布物の実機確認はブランチのまま済ませる。
 
-実際のコマンド実行と隔離・後片付けの正本レシピは、リポジトリ固有の検証スキル [.agents/skills/verify/SKILL.md](../.agents/skills/verify/SKILL.md) と補助スクリプト [.agents/skills/verify/scripts/verify.sh](../.agents/skills/verify/scripts/verify.sh) に集約している。日常の変更検証は `1natsu-verify` がこれらを優先発見して実行し、仕様変更への追従保守は `/1natsu-maintain-verify` が担う。
+実際のコマンド実行と隔離・後片付けの正本レシピは、リポジトリ固有の検証スキル [.agents/skills/verify/SKILL.md](../.agents/skills/verify/SKILL.md) に集約し、`bun run verify <subcommand>` を統一入口としている。日常の変更検証は `1natsu-verify` がこれらを優先発見して実行し、仕様変更への追従保守は `/1natsu-maintain-verify` が担う。
 
 ## 2 段階検証の方針
 

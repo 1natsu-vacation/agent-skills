@@ -37,12 +37,12 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 `watch-pr` は PR の状態を 1 つの曖昧な状態に潰さず、互いに独立した見方（トラック）へ分けて出力します。GitHub の PR 画面とは次のように対応します。
 
-| `watch-pr` のトラック | GitHub PR 画面で対応する場所 | 主な状態の意味 |
-|---|---|---|
-| `Git` | マージボックスのコンフリクト・ベース遅れ・ルール保護表示 | `clean` / `conflicts` / `behind` / `computing` / `blocked` |
-| `Checks` | Checks タブ・ステータスチェックの成否と進行状況 | `clean` / `pending` / `failing` / `rejected`（ブランチ保護等による拒否） |
-| `Comments` | Files changed 等の未解決インラインレビュースレッド | `clear` / `actionable`（要対応あり）/ `awaiting-resolution`（PR 作成者が返信済みで解決待ち） |
-| `Approvals` | Reviewers 欄の承認ステータス | `approved` / `none` / `review-required` / `changes-requested` |
+| `watch-pr` のトラック | GitHub PR 画面で対応する場所                             | 主な状態の意味                                                                               |
+| --------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `Git`                 | マージボックスのコンフリクト・ベース遅れ・ルール保護表示 | `clean` / `conflicts` / `behind` / `computing` / `blocked`                                   |
+| `Checks`              | Checks タブ・ステータスチェックの成否と進行状況          | `clean` / `pending` / `failing` / `rejected`（ブランチ保護等による拒否）                     |
+| `Comments`            | Files changed 等の未解決インラインレビュースレッド       | `clear` / `actionable`（要対応あり）/ `awaiting-resolution`（PR 作成者が返信済みで解決待ち） |
+| `Approvals`           | Reviewers 欄の承認ステータス                             | `approved` / `none` / `review-required` / `changes-requested`                                |
 
 これに加えてオープン PR では実行適格性（`Eligibility`：実行ユーザーと PR 作成者の一致・Draft 有無）や `headRepo` を出力します。fork PR でも監視先は PR 側リポジトリのまま保持し、すでにマージ済みまたは閉じられている PR は即座に終了判定を返します。
 
@@ -58,13 +58,13 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 `--once` と `--watch` のどちらでも同じ JSON 判定と終了コードを返します（`WAITING` は `--once` 終了時のみ終了コード `6`、監視中は進捗イベント）。
 
-| 終了コード | 判定（`kind`） | 意味 |
-|---|---|---|
-| `0` | `READY` / `MERGED` | マージ準備完了またはマージ済み（`--help` 含む） |
-| `2` | `ACTION_REQUIRED` | コンフリクト、ベース遅れ、要対応インラインスレッド、チェック失敗あり |
-| `3` | `NEEDS_HUMAN` | 他者 PR、Draft、解決待ち・未検証 Bot スレッド、承認待ち / 修正要求、保護ルール |
-| `4` | `CLOSED` | 未マージのまま Close 済み |
-| `5` | `TIMEOUT` | `--watch` で `--timeout` 超過 |
-| `6` | `WAITING` | `--once` 実行時点で Git 計算中またはチェック進行中 |
-| `7` | `ERROR` | 恒久エラーまたは連続一時エラーの上限到達 |
-| `64` | なし（stderr のみ） | CLI 引数不正 |
+| 終了コード | 判定（`kind`）      | 意味                                                                           |
+| ---------- | ------------------- | ------------------------------------------------------------------------------ |
+| `0`        | `READY` / `MERGED`  | マージ準備完了またはマージ済み（`--help` 含む）                                |
+| `2`        | `ACTION_REQUIRED`   | コンフリクト、ベース遅れ、要対応インラインスレッド、チェック失敗あり           |
+| `3`        | `NEEDS_HUMAN`       | 他者 PR、Draft、解決待ち・未検証 Bot スレッド、承認待ち / 修正要求、保護ルール |
+| `4`        | `CLOSED`            | 未マージのまま Close 済み                                                      |
+| `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過                                                  |
+| `6`        | `WAITING`           | `--once` 実行時点で Git 計算中またはチェック進行中                             |
+| `7`        | `ERROR`             | 恒久エラーまたは連続一時エラーの上限到達                                       |
+| `64`       | なし（stderr のみ） | CLI 引数不正                                                                   |

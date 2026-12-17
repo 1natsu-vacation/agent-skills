@@ -15,7 +15,9 @@ export type {
 } from "./validate/types.ts";
 
 if (import.meta.main) {
-  const targetDir = process.argv[2] ? path.resolve(process.argv[2]) : process.cwd();
+  const targetDir = process.argv[2]
+    ? path.resolve(process.argv[2])
+    : process.cwd();
   const result = validateRepo(targetDir);
   console.log(formatDiagnostics(result));
   if (result.errors.length > 0) {

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_CLAUDE_TERMS_ALLOWLIST, validateRepo } from "./validate.ts";
@@ -37,9 +43,11 @@ function createTempRepo(
   return dir;
 }
 
-function makeMinimalValidRepo(overrides: Record<string, string | null> = {}): Record<string, string> {
+function makeMinimalValidRepo(
+  overrides: Record<string, string | null> = {},
+): Record<string, string> {
   const base: Record<string, string> = {
-    "LICENSE": "MIT\n",
+    LICENSE: "MIT\n",
     ".gitignore": [
       "skills/*-workspace/",
       ".agents/skills/*",
@@ -47,8 +55,10 @@ function makeMinimalValidRepo(overrides: Record<string, string | null> = {}): Re
       ".claude/skills/*",
       "!.claude/skills/internal-tool",
     ].join("\n"),
-    "AGENTS.md": "# Agent Skills\n\nガイドは [docs/guide.md](./docs/guide.md) を参照。\n",
-    "docs/guide.md": "# ガイド\n\nルートの規約は [AGENTS.md](../AGENTS.md) を参照。\n",
+    "AGENTS.md":
+      "# Agent Skills\n\nガイドは [docs/guide.md](./docs/guide.md) を参照。\n",
+    "docs/guide.md":
+      "# ガイド\n\nルートの規約は [AGENTS.md](../AGENTS.md) を参照。\n",
     "README.md": [
       "# agent-skills",
       "",
@@ -192,7 +202,9 @@ describe("Rule 1: frontmatter integrity", () => {
     );
 
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "frontmatter/invalid-yaml")).toBe(true);
+    expect(
+      result.errors.some((e) => e.rule === "frontmatter/invalid-yaml"),
+    ).toBe(true);
   });
 
   it("handles unresolved YAML alias and circular reference in license without crashing", () => {
@@ -214,9 +226,15 @@ describe("Rule 1: frontmatter integrity", () => {
     );
 
     const aliasResult = validateRepo(rootAlias);
-    expect(aliasResult.errors.some((e) => e.rule === "frontmatter/invalid-yaml")).toBe(true);
+    expect(
+      aliasResult.errors.some((e) => e.rule === "frontmatter/invalid-yaml"),
+    ).toBe(true);
     // Continues checking subsequent rules instead of aborting
-    expect(aliasResult.errors.some((e) => e.rule === "readme/missing-skills-section")).toBe(true);
+    expect(
+      aliasResult.errors.some(
+        (e) => e.rule === "readme/missing-skills-section",
+      ),
+    ).toBe(true);
 
     const rootCircular = createTempRepo(
       makeMinimalValidRepo({
@@ -235,7 +253,11 @@ describe("Rule 1: frontmatter integrity", () => {
     );
 
     const circularResult = validateRepo(rootCircular);
-    expect(circularResult.errors.some((e) => e.rule === "frontmatter/invalid-license")).toBe(true);
+    expect(
+      circularResult.errors.some(
+        (e) => e.rule === "frontmatter/invalid-license",
+      ),
+    ).toBe(true);
   });
 
   it("detects internal skill missing metadata.internal: true", () => {
@@ -256,7 +278,9 @@ describe("Rule 1: frontmatter integrity", () => {
     );
 
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "frontmatter/missing-internal-flag")).toBe(true);
+    expect(
+      result.errors.some((e) => e.rule === "frontmatter/missing-internal-flag"),
+    ).toBe(true);
   });
 
   it("detects distributed skill accidentally marked metadata.internal: true", () => {
@@ -278,7 +302,11 @@ describe("Rule 1: frontmatter integrity", () => {
     );
 
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "frontmatter/distributed-marked-internal")).toBe(true);
+    expect(
+      result.errors.some(
+        (e) => e.rule === "frontmatter/distributed-marked-internal",
+      ),
+    ).toBe(true);
   });
 
   it("detects unexpected directory without 1natsu- prefix under skills/", () => {
@@ -298,9 +326,13 @@ describe("Rule 1: frontmatter integrity", () => {
     );
 
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "frontmatter/missing-prefix" && e.file === "skills/no-prefix")).toBe(
-      true,
-    );
+    expect(
+      result.errors.some(
+        (e) =>
+          e.rule === "frontmatter/missing-prefix" &&
+          e.file === "skills/no-prefix",
+      ),
+    ).toBe(true);
   });
 
   it("ignores *-workspace directories under skills/ and gitignored .agents/skills/* directories", () => {
@@ -313,8 +345,10 @@ describe("Rule 1: frontmatter integrity", () => {
           ".claude/skills/*",
           "!.claude/skills/internal-tool",
         ].join("\n"),
-        "skills/sample-workspace/iteration-1/notes.md": "日本語 — ダッシュと CLAUDE.md と [壊れ](missing.md)",
-        ".agents/skills/third-party-skill/SKILL.md": "---\nname: third-party-skill\ndescription: third party\n---\n",
+        "skills/sample-workspace/iteration-1/notes.md":
+          "日本語 — ダッシュと CLAUDE.md と [壊れ](missing.md)",
+        ".agents/skills/third-party-skill/SKILL.md":
+          "---\nname: third-party-skill\ndescription: third party\n---\n",
       }),
     );
 
@@ -351,7 +385,9 @@ describe("Rule 2: marketplace.json integrity", () => {
     );
 
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "marketplace/unregistered-skill")).toBe(true);
+    expect(
+      result.errors.some((e) => e.rule === "marketplace/unregistered-skill"),
+    ).toBe(true);
   });
 
   it("detects non-existent skill path and forbidden version field", () => {
@@ -393,7 +429,7 @@ describe("Rule 2: marketplace.json integrity", () => {
             "self-ref": "self-ref",
             "cycle-a": "cycle-b",
             "cycle-b": "cycle-a",
-            "dangling": "does-not-exist",
+            dangling: "does-not-exist",
             "proto-dangling": "constructor",
           },
         }),
@@ -407,7 +443,9 @@ describe("Rule 2: marketplace.json integrity", () => {
     expect(rules).toContain("marketplace/rename-dangling-target");
     expect(
       result.errors.some(
-        (e) => e.rule === "marketplace/rename-dangling-target" && e.message.includes("constructor"),
+        (e) =>
+          e.rule === "marketplace/rename-dangling-target" &&
+          e.message.includes("constructor"),
       ),
     ).toBe(true);
   });
@@ -470,7 +508,9 @@ describe("Rule 4: Markdown relative links", () => {
     );
 
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "links/broken-relative-link")).toBe(true);
+    expect(
+      result.errors.some((e) => e.rule === "links/broken-relative-link"),
+    ).toBe(true);
   });
 
   it("ignores external URLs, anchors, code blocks, inline code, and template placeholder paths", () => {
@@ -535,11 +575,15 @@ describe("Rule 4: Markdown relative links", () => {
     );
 
     const result = validateRepo(root);
-    const linkErrors = result.errors.filter((e) => e.rule === "links/broken-relative-link");
+    const linkErrors = result.errors.filter(
+      (e) => e.rule === "links/broken-relative-link",
+    );
     const messages = linkErrors.map((e) => e.message);
     expect(messages.some((m) => m.includes("missing-escaped.md"))).toBe(true);
     expect(messages.some((m) => m.includes("missing.png"))).toBe(true);
-    expect(messages.some((m) => m.includes("missing-ref-target.md"))).toBe(true);
+    expect(messages.some((m) => m.includes("missing-ref-target.md"))).toBe(
+      true,
+    );
     expect(messages.some((m) => m.includes("missing-collapsed.md"))).toBe(true);
     expect(messages.some((m) => m.includes("a(b).md"))).toBe(false);
     expect(linkErrors.length).toBe(4);
@@ -572,7 +616,9 @@ describe("Rule 5: Claude Code specific terms", () => {
     );
 
     const result = validateRepo(root);
-    const claudeErrors = result.errors.filter((e) => e.rule === "claude-terms/disallowed-term");
+    const claudeErrors = result.errors.filter(
+      (e) => e.rule === "claude-terms/disallowed-term",
+    );
     expect(claudeErrors.length).toBe(3);
   });
 
@@ -593,13 +639,17 @@ describe("Rule 5: Claude Code specific terms", () => {
           "cat ~/.claude/settings.json CLAUDE.md # AskUserQuestion TodoList Claude Code",
           "```",
         ].join("\n"),
-        "skills/1natsu-sample/references/detail.md": "CLAUDE.md と .claude/rules/ を意図的に扱うアダプタ。\n",
-        "eval-fixtures/sample/CLAUDE.md": "Claude Code と AskUserQuestion と ~/.claude/ のフィクスチャ。\n",
+        "skills/1natsu-sample/references/detail.md":
+          "CLAUDE.md と .claude/rules/ を意図的に扱うアダプタ。\n",
+        "eval-fixtures/sample/CLAUDE.md":
+          "Claude Code と AskUserQuestion と ~/.claude/ のフィクスチャ。\n",
       }),
     );
 
     const result = validateRepo(root, {
-      claudeTermsAllowlist: new Set(["skills/1natsu-sample/references/detail.md"]),
+      claudeTermsAllowlist: new Set([
+        "skills/1natsu-sample/references/detail.md",
+      ]),
     });
     expect(result.errors).toEqual([]);
   });
@@ -609,7 +659,9 @@ describe("Rule 6: .gitignore external skill isolation", () => {
   it("errors when .gitignore is missing", () => {
     const root = createTempRepo(makeMinimalValidRepo({ ".gitignore": null }));
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "gitignore/missing-file")).toBe(true);
+    expect(result.errors.some((e) => e.rule === "gitignore/missing-file")).toBe(
+      true,
+    );
   });
 
   it("errors when .agents/skills/* or .claude/skills/* is missing, commented out, or has leading whitespace", () => {
@@ -780,7 +832,9 @@ describe("Rule 7: internal skill Claude Code symlinks", () => {
     });
     const result = validateRepo(root);
     expect(
-      result.errors.some((e) => e.rule === "internal-symlinks/missing-claude-symlink"),
+      result.errors.some(
+        (e) => e.rule === "internal-symlinks/missing-claude-symlink",
+      ),
     ).toBe(true);
   });
 
@@ -792,7 +846,9 @@ describe("Rule 7: internal skill Claude Code symlinks", () => {
       { ".claude/skills/internal-tool": null },
     );
     const result = validateRepo(root);
-    expect(result.errors.some((e) => e.rule === "internal-symlinks/not-a-symlink")).toBe(true);
+    expect(
+      result.errors.some((e) => e.rule === "internal-symlinks/not-a-symlink"),
+    ).toBe(true);
   });
 
   it("errors when Claude Code symlink is broken or points to a different directory", () => {
@@ -800,14 +856,18 @@ describe("Rule 7: internal skill Claude Code symlinks", () => {
       ".claude/skills/internal-tool": "../../.agents/skills/does-not-exist",
     });
     expect(
-      validateRepo(brokenRoot).errors.some((e) => e.rule === "internal-symlinks/broken-symlink"),
+      validateRepo(brokenRoot).errors.some(
+        (e) => e.rule === "internal-symlinks/broken-symlink",
+      ),
     ).toBe(true);
 
     const wrongTargetRoot = createTempRepo(makeMinimalValidRepo(), {
       ".claude/skills/internal-tool": "../../skills/1natsu-sample",
     });
     expect(
-      validateRepo(wrongTargetRoot).errors.some((e) => e.rule === "internal-symlinks/wrong-target"),
+      validateRepo(wrongTargetRoot).errors.some(
+        (e) => e.rule === "internal-symlinks/wrong-target",
+      ),
     ).toBe(true);
   });
 });
@@ -824,16 +884,36 @@ describe("Warn: SKILL.md size threshold", () => {
       '  version: "1.0.0"',
       "---",
     ];
-    const body500 = [...header, ...Array.from({ length: 500 - header.length }, (_, i) => `line ${i + 1}`)].join("\n") + "\n";
-    const body501 = [...header, ...Array.from({ length: 501 - header.length }, (_, i) => `line ${i + 1}`)].join("\n") + "\n";
+    const body500 =
+      [
+        ...header,
+        ...Array.from(
+          { length: 500 - header.length },
+          (_, i) => `line ${i + 1}`,
+        ),
+      ].join("\n") + "\n";
+    const body501 =
+      [
+        ...header,
+        ...Array.from(
+          { length: 501 - header.length },
+          (_, i) => `line ${i + 1}`,
+        ),
+      ].join("\n") + "\n";
 
-    const root500 = createTempRepo(makeMinimalValidRepo({ "skills/1natsu-sample/SKILL.md": body500 }));
+    const root500 = createTempRepo(
+      makeMinimalValidRepo({ "skills/1natsu-sample/SKILL.md": body500 }),
+    );
     expect(validateRepo(root500).warnings).toEqual([]);
 
-    const root501 = createTempRepo(makeMinimalValidRepo({ "skills/1natsu-sample/SKILL.md": body501 }));
+    const root501 = createTempRepo(
+      makeMinimalValidRepo({ "skills/1natsu-sample/SKILL.md": body501 }),
+    );
     const res501 = validateRepo(root501);
     expect(res501.errors).toEqual([]);
-    expect(res501.warnings.some((w) => w.rule === "skill-size/too-many-lines")).toBe(true);
+    expect(
+      res501.warnings.some((w) => w.rule === "skill-size/too-many-lines"),
+    ).toBe(true);
   });
 });
 
@@ -850,15 +930,24 @@ describe("CLI exit code behavior", () => {
       "---",
     ];
     const oversizedSkill =
-      [...header, ...Array.from({ length: 501 - header.length }, (_, i) => `line ${i + 1}`)].join("\n") + "\n";
+      [
+        ...header,
+        ...Array.from(
+          { length: 501 - header.length },
+          (_, i) => `line ${i + 1}`,
+        ),
+      ].join("\n") + "\n";
     const warnOnlyRoot = createTempRepo(
       makeMinimalValidRepo({
         "skills/1natsu-sample/SKILL.md": oversizedSkill,
       }),
     );
-    const warnProc = Bun.spawnSync(["bun", "scripts/validate.ts", warnOnlyRoot], {
-      cwd: path.resolve(import.meta.dir, ".."),
-    });
+    const warnProc = Bun.spawnSync(
+      ["bun", "scripts/validate.ts", warnOnlyRoot],
+      {
+        cwd: path.resolve(import.meta.dir, ".."),
+      },
+    );
     expect(warnProc.exitCode).toBe(0);
     expect(warnProc.stdout.toString()).toContain("skill-size/too-many-lines");
 
@@ -879,53 +968,79 @@ describe("invocation policy", () => {
     const files = makeMinimalValidRepo();
     const skill = "skills/1natsu-sample/SKILL.md";
     if (disabled !== undefined) {
-      files[skill] = files[skill].replace("license:", `disable-model-invocation: ${disabled}\nlicense:`);
+      files[skill] = files[skill].replace(
+        "license:",
+        `disable-model-invocation: ${disabled}\nlicense:`,
+      );
     }
-    if (config !== undefined) files["skills/1natsu-sample/agents/openai.yaml"] = config;
+    if (config !== undefined)
+      files["skills/1natsu-sample/agents/openai.yaml"] = config;
     return validateRepo(createTempRepo(files)).errors;
   }
 
   for (const disabled of [undefined, "false", "true"]) {
     for (const allowed of [undefined, "true", "false"]) {
       it(`disable-model-invocation=${disabled}, allow_implicit_invocation=${allowed}`, () => {
-        const config = allowed && `policy:\n  allow_implicit_invocation: ${allowed}`;
+        const config =
+          allowed && `policy:\n  allow_implicit_invocation: ${allowed}`;
         const errors = validate(disabled, config);
         const consistent = (disabled === "true") === (allowed === "false");
-        expect(errors.map(e => e.rule)).toEqual(consistent ? [] : ["invocation-policy/mismatch"]);
+        expect(errors.map((e) => e.rule)).toEqual(
+          consistent ? [] : ["invocation-policy/mismatch"],
+        );
       });
     }
   }
 
   it("uses defaults when only unrelated settings are present", () => {
-    expect(validate(undefined, "interface: {display_name: Sample}")).toEqual([]);
-    expect(validate("true", "policy: {future: true}")[0].rule).toBe("invocation-policy/mismatch");
+    expect(validate(undefined, "interface: {display_name: Sample}")).toEqual(
+      [],
+    );
+    expect(validate("true", "policy: {future: true}")[0].rule).toBe(
+      "invocation-policy/mismatch",
+    );
   });
 
   for (const value of ['"false"', "null", "1"]) {
     it(`rejects ${value} on either side`, () => {
-      const errors = validate(value, `policy: {allow_implicit_invocation: ${value}}`);
-      expect(errors.map(e => e.rule)).toEqual(["invocation-policy/invalid-type", "invocation-policy/invalid-type"]);
+      const errors = validate(
+        value,
+        `policy: {allow_implicit_invocation: ${value}}`,
+      );
+      expect(errors.map((e) => e.rule)).toEqual([
+        "invocation-policy/invalid-type",
+        "invocation-policy/invalid-type",
+      ]);
     });
   }
 
   for (const config of ["policy: [", "policy: {}\npolicy: {}"]) {
     it(`rejects malformed YAML ${config}`, () => {
-      expect(validate(undefined, config)[0].rule).toBe("invocation-policy/invalid-yaml");
+      expect(validate(undefined, config)[0].rule).toBe(
+        "invocation-policy/invalid-yaml",
+      );
     });
   }
 
   for (const config of ["[]", "policy: null", "policy: []", "policy: true"]) {
     it(`rejects invalid mappings ${config}`, () => {
-      expect(validate(undefined, config)[0].rule).toBe("invocation-policy/invalid-structure");
+      expect(validate(undefined, config)[0].rule).toBe(
+        "invocation-policy/invalid-structure",
+      );
     });
   }
 
   it("ignores unknown fields, arbitrary metadata and internal skill policies", () => {
     const files = makeMinimalValidRepo();
     const skill = "skills/1natsu-sample/SKILL.md";
-    files[skill] = files[skill].replace("metadata:", "metadata:\n  disable-model-invocation: true");
-    files["skills/1natsu-sample/agents/openai.yaml"] = "disable-model-invocation: true";
-    files[".agents/skills/internal-tool/agents/openai.yaml"] = "policy: {allow_implicit_invocation: false}";
+    files[skill] = files[skill].replace(
+      "metadata:",
+      "metadata:\n  disable-model-invocation: true",
+    );
+    files["skills/1natsu-sample/agents/openai.yaml"] =
+      "disable-model-invocation: true";
+    files[".agents/skills/internal-tool/agents/openai.yaml"] =
+      "policy: {allow_implicit_invocation: false}";
     expect(validateRepo(createTempRepo(files)).errors).toEqual([]);
   });
 });
@@ -934,8 +1049,10 @@ describe("Rule 8: distributed skill asset hygiene", () => {
   it("allows normal helper scripts and dependency manifests inside a distributed skill directory", () => {
     const root = createTempRepo(
       makeMinimalValidRepo({
-        "skills/1natsu-sample/scripts/helper.ts": "#!/usr/bin/env node\nconsole.log('ok');\n",
-        "skills/1natsu-sample/scripts/package.json": '{"name":"helper","private":true}\n',
+        "skills/1natsu-sample/scripts/helper.ts":
+          "#!/usr/bin/env node\nconsole.log('ok');\n",
+        "skills/1natsu-sample/scripts/package.json":
+          '{"name":"helper","private":true}\n',
         "skills/1natsu-sample/scripts/bun.lock": "{}\n",
       }),
     );
@@ -949,10 +1066,13 @@ describe("Rule 8: distributed skill asset hygiene", () => {
         "skills/1natsu-sample/scripts/helper.test.ts": "export {};\n",
         "skills/1natsu-sample/.tests/helper.test.ts": "export {};\n",
         "skills/1natsu-sample/scripts/helper.spec.mjs": "export {};\n",
-        "skills/1natsu-sample/node_modules/pkg/index.js": "module.exports = {};\n",
+        "skills/1natsu-sample/node_modules/pkg/index.js":
+          "module.exports = {};\n",
       }),
     );
-    const errors = validateRepo(root).errors.filter((e) => e.rule === "skill-assets/forbidden-entry");
+    const errors = validateRepo(root).errors.filter(
+      (e) => e.rule === "skill-assets/forbidden-entry",
+    );
     expect(errors.map((e) => e.file).sort()).toEqual([
       "skills/1natsu-sample/.tests/helper.test.ts",
       "skills/1natsu-sample/node_modules",

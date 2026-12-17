@@ -10,7 +10,8 @@ import type { Diagnostic } from "../types.ts";
  *
  * All distributed skills are agent-agnostic (#31), so the default allowlist is empty.
  */
-export const DEFAULT_CLAUDE_TERMS_ALLOWLIST: ReadonlyMap<string, string> = new Map();
+export const DEFAULT_CLAUDE_TERMS_ALLOWLIST: ReadonlyMap<string, string> =
+  new Map();
 
 interface TermPattern {
   label: string;
@@ -21,7 +22,8 @@ const CLAUDE_TERM_PATTERNS: readonly TermPattern[] = [
   { label: "~/.claude/", regex: /~\/\.claude(?:\/|\b)/ },
   {
     label: ".claude/ config path",
-    regex: /\.claude\/(?:rules|plans|settings|commands|agents|hooks|CLAUDE\.md)\b/,
+    regex:
+      /\.claude\/(?:rules|plans|settings|commands|agents|hooks|CLAUDE\.md)\b/,
   },
   { label: "CLAUDE.md", regex: /\bCLAUDE\.md\b/ },
   { label: "AskUserQuestion", regex: /\bAskUserQuestion\b/ },
@@ -43,7 +45,9 @@ function isAllowlisted(
 export function checkClaudeTerms(
   rootDir: string,
   discovery: SkillDirDiscovery,
-  allowlist: ReadonlyMap<string, string> | ReadonlySet<string> = DEFAULT_CLAUDE_TERMS_ALLOWLIST,
+  allowlist:
+    | ReadonlyMap<string, string>
+    | ReadonlySet<string> = DEFAULT_CLAUDE_TERMS_ALLOWLIST,
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
 

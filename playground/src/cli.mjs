@@ -1,7 +1,14 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { addNote, deleteNote, filterNotes, listNotes, resolveDataDir, toggleNote } from "./store.mjs";
+import {
+  addNote,
+  deleteNote,
+  filterNotes,
+  listNotes,
+  resolveDataDir,
+  toggleNote,
+} from "./store.mjs";
 
 const USAGE = `Usage:
   node src/cli.mjs [--data-dir <dir>] add <title> [--tag <tag>]
@@ -15,13 +22,19 @@ const VALID_STATUSES = new Set(["all", "open", "done"]);
 function isMainModule(metaUrl) {
   if (!process.argv[1]) return false;
   try {
-    return realpathSync(fileURLToPath(metaUrl)) === realpathSync(path.resolve(process.argv[1]));
+    return (
+      realpathSync(fileURLToPath(metaUrl)) ===
+      realpathSync(path.resolve(process.argv[1]))
+    );
   } catch {
     return fileURLToPath(metaUrl) === path.resolve(process.argv[1]);
   }
 }
 
-export function runCli(argv, io = { stdout: process.stdout, stderr: process.stderr }) {
+export function runCli(
+  argv,
+  io = { stdout: process.stdout, stderr: process.stderr },
+) {
   const args = [...argv];
   let dataDir = process.env.DATA_DIR || "";
   const rest = [];
@@ -44,7 +57,12 @@ export function runCli(argv, io = { stdout: process.stdout, stderr: process.stde
   const resolvedDataDir = resolveDataDir(dataDir);
   const [command, ...cmdArgs] = rest;
 
-  if (!command || command === "help" || command === "--help" || command === "-h") {
+  if (
+    !command ||
+    command === "help" ||
+    command === "--help" ||
+    command === "-h"
+  ) {
     io.stdout.write(USAGE);
     return 0;
   }
@@ -66,8 +84,13 @@ export function runCli(argv, io = { stdout: process.stdout, stderr: process.stde
           titleParts.push(cmdArgs[i]);
         }
       }
-      const note = addNote(resolvedDataDir, { title: titleParts.join(" "), tag });
-      io.stdout.write(`ADDED ${note.id} ${note.title}${note.tag ? ` [${note.tag}]` : ""}\n`);
+      const note = addNote(resolvedDataDir, {
+        title: titleParts.join(" "),
+        tag,
+      });
+      io.stdout.write(
+        `ADDED ${note.id} ${note.title}${note.tag ? ` [${note.tag}]` : ""}\n`,
+      );
       return 0;
     }
 
@@ -101,7 +124,9 @@ export function runCli(argv, io = { stdout: process.stdout, stderr: process.stde
         }
       }
       if (!VALID_STATUSES.has(status)) {
-        io.stderr.write(`Error: invalid status: ${status} (expected all, open, or done)\n`);
+        io.stderr.write(
+          `Error: invalid status: ${status} (expected all, open, or done)\n`,
+        );
         return 1;
       }
       const notes = filterNotes(listNotes(resolvedDataDir), { query, status });
@@ -154,7 +179,9 @@ export function runCli(argv, io = { stdout: process.stdout, stderr: process.stde
     io.stderr.write(`Error: unknown command: ${command}\n`);
     return 1;
   } catch (err) {
-    io.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+    io.stderr.write(
+      `Error: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
     return 1;
   }
 }

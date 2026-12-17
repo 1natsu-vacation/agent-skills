@@ -1,0 +1,17 @@
+[fmt]
+ignorePatterns = [
+  "eval-fixtures/**",
+  "skills/*-workspace/**",
+  ".claude/**",
+  "skills-lock.json",
+  "skills/**/*.md",
+]
+
+[test]
+pathIgnorePatterns = [
+  "skills/*-workspace/**",
+  "eval-fixtures/**",
+  "playground/**",
+  ".agents/skills/**",
+  ".claude/**",
+]

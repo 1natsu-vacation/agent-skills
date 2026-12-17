@@ -126,14 +126,14 @@ ls -d "${TMPDIR:-/tmp}"/agent-skills-verify-* 2>/dev/null || true
 
 ## Targets
 
-| Subcommand | 対象表面 | 前提条件 | 隔離方式 | サンドボックス注意 |
-|---|---|---|---|---|
-| `doctor` | 依存・CLI・一時領域 | `node_modules` 復元済み | 読み取り専用（プローブ即削除） | `gh` / `git` は警告のみ |
-| `static` | `validate` / `textlint` / `test` / `marketplace` | `node_modules` 復元済み | リポジトリ内読み取り専用 | サンドボックス内で完結 |
-| `gh-dry-run` | `gh skill publish --dry-run .` | `gh` CLI 2.90.0 以上 | 読み取り専用 | 要サンドボックス外（gh 設定参照） |
-| `local-skills` | Vercel `skills`（`--list` / `-p` 配置） | `skills/`・`marketplace.json` | `$TMPDIR` 使い捨てディレクトリ | 初回のみキャッシュ/ネットワーク要確認 |
-| `local-claude` | Claude Code plugin（ローカル） | `claude` CLI・`marketplace.json` | 隔離 `CLAUDE_CONFIG_DIR` | 要サンドボックス外（`scandir` `EPERM` 回避） |
-| `remote <ref>` | Vercel `skills`・Claude plugin・`apm` | **`origin` へ `<ref>` を push 済み** | 隔離 `CLAUDE_CONFIG_DIR`・`$TMPDIR` | 要サンドボックス外（GitHub 通信） |
+| Subcommand     | 対象表面                                         | 前提条件                             | 隔離方式                            | サンドボックス注意                           |
+| -------------- | ------------------------------------------------ | ------------------------------------ | ----------------------------------- | -------------------------------------------- |
+| `doctor`       | 依存・CLI・一時領域                              | `node_modules` 復元済み              | 読み取り専用（プローブ即削除）      | `gh` / `git` は警告のみ                      |
+| `static`       | `validate` / `textlint` / `test` / `marketplace` | `node_modules` 復元済み              | リポジトリ内読み取り専用            | サンドボックス内で完結                       |
+| `gh-dry-run`   | `gh skill publish --dry-run .`                   | `gh` CLI 2.90.0 以上                 | 読み取り専用                        | 要サンドボックス外（gh 設定参照）            |
+| `local-skills` | Vercel `skills`（`--list` / `-p` 配置）          | `skills/`・`marketplace.json`        | `$TMPDIR` 使い捨てディレクトリ      | 初回のみキャッシュ/ネットワーク要確認        |
+| `local-claude` | Claude Code plugin（ローカル）                   | `claude` CLI・`marketplace.json`     | 隔離 `CLAUDE_CONFIG_DIR`            | 要サンドボックス外（`scandir` `EPERM` 回避） |
+| `remote <ref>` | Vercel `skills`・Claude plugin・`apm`            | **`origin` へ `<ref>` を push 済み** | 隔離 `CLAUDE_CONFIG_DIR`・`$TMPDIR` | 要サンドボックス外（GitHub 通信）            |
 
 `remote <ref>` は対象ブランチが `origin` に push 済みであることを前提とする。未 push 状態では失敗扱いや基準緩和をせず、「push 後前提のため未検証」と明記して止める。
 

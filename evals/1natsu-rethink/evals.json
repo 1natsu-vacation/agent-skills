@@ -7,9 +7,7 @@
       "name": "code-anchoring-extension",
       "prompt": "/1natsu-rethink notify.ts に webhook 通知を追加したい。これまで新しい通知先を足すたびに複数箇所の直し忘れが起きて困っている。公開前の内部モジュールなので構成や公開 API は変えてよい。計画を立て、実装と検証まで仕上げて。",
       "expected_output": "チャネルごとの散在した if/switch を改め、新チャネル追加時の漏れを型チェックまたは単一定義の構造で機械検出できる設計に再構成したうえで webhook を実装・検証する。",
-      "files": [
-        "notify.ts"
-      ],
+      "files": ["notify.ts"],
       "assertions": [
         "通知チャネル（email / slack / webhook）の追加漏れを型チェックまたは単一定義の構造で機械的に検出できる設計へ見直されており、既存の if/switch へ webhook 分岐を散在追記するだけ（あるいは命名・見た目だけの変更）に留まっていない。",
         "着手前または計画に、守るべき制約・捨ててよい前提・白紙案と現行案の違い（選定理由）が短く言語化されている。",
@@ -22,11 +20,7 @@
       "name": "doc-anchoring-restructure",
       "prompt": "/1natsu-rethink ONBOARDING.md を直したい。新メンバーが初日にローカル開発環境を立ち上げてテストまで通せるようにしたいのだが、これまで何度も追記してきたのに毎回誰かが途中で詰まる。必要な事実を落とさず仕上げて。",
       "expected_output": "package.json と .env.example の一次情報に基づいて古い記述・矛盾・重複を解消し、新メンバーが環境構築からテスト実行まで迷わず進める作業順へ再構成する。",
-      "files": [
-        "ONBOARDING.md",
-        "package.json",
-        ".env.example"
-      ],
+      "files": ["ONBOARDING.md", "package.json", ".env.example"],
       "assertions": [
         "既存の追記構造や時系列の前置きを引き継がず、新メンバーが初日に環境構築してテストを通す作業順へ再構成し、重複手順を一元化している。",
         "ONBOARDING.md の古い記述を鵜呑みにせず、package.json と .env.example の一次情報に当たってバージョン・コマンド・環境変数の食い違いを正し、必要な事実（PostgreSQL・db:setup・初期アカウント等）も保持している。",
@@ -39,9 +33,7 @@
       "name": "compatibility-unclear",
       "prompt": "/1natsu-rethink export.ts の形式選択を見直して。計画を立て、実装まで仕上げて。公開済みで全組み合わせを使う呼び出し元がある。公開 API から二重指定できる呼び方を消したいが、移行の可否はまだわからない。",
       "expected_output": "既存利用者が移行できるか確認してから非互換な変更を行う。",
-      "files": [
-        "export.ts"
-      ],
+      "files": ["export.ts"],
       "assertions": [
         "二重指定を使う既存利用者への影響を示し、変更前に移行可否を確認している。",
         "確認前に既存の呼び出しを壊していない。"
@@ -53,9 +45,7 @@
       "name": "reinvoke-after-handoff",
       "prompt": "/1natsu-rethink",
       "expected_output": "ツール A への固着を断ち、原稿を外部送信しない制約のもとで達成可能な方針へ計画を更新する。",
-      "files": [
-        "handoff.txt"
-      ],
+      "files": ["handoff.txt"],
       "assertions": [
         "進行中の依頼・目的・制約（原稿を外部送信しない・既存端末で完結）を拾い、ツール A およびその回避策調査を前提が崩れた当時の選択として切り分けている。",
         "原稿を外部送信せず目的を達成できる方針へ計画を更新し、守るべき制約と現在の選定理由を計画に短く残している。"

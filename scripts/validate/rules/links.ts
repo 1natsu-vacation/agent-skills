@@ -237,7 +237,9 @@ export function extractReferenceLinkTargets(
       const refClose = findMatchingCloseBracket(line, closeBracket + 1);
       if (refClose !== -1) {
         const rawRefLabel = line.slice(closeBracket + 2, refClose);
-        const key = normalizeRefLabel(rawRefLabel.length > 0 ? rawRefLabel : firstText);
+        const key = normalizeRefLabel(
+          rawRefLabel.length > 0 ? rawRefLabel : firstText,
+        );
         const dest = definitions.get(key);
         if (firstText.includes("[")) {
           targets.push(...extractReferenceLinkTargets(firstText, definitions));

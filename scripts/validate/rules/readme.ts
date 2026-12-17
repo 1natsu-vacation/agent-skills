@@ -1,7 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { SkillDirDiscovery } from "../fs.ts";
-import { iterateUnfencedLines, stripInlineCodeFromUnfencedLines } from "../markdown.ts";
+import {
+  iterateUnfencedLines,
+  stripInlineCodeFromUnfencedLines,
+} from "../markdown.ts";
 import type { Diagnostic } from "../types.ts";
 import {
   extractInlineLinkTargets,
