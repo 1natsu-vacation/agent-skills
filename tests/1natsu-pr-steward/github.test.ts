@@ -398,7 +398,7 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
     const cachedProvider = new GhPrProvider({
       runJson: async (argv) => {
         calls += 1;
-        expect(argv).toEqual(["gh", "api", "user"]);
+        expect(argv).toEqual(["gh", "api", "user", "--hostname", "github.com"]);
         return { login: "alice" };
       },
     });
@@ -496,6 +496,125 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
     expect(facts.mergeability).toBe("blocked");
     const checks = await provider.checks(ctx, "deadbeef");
     expect(checks.rollupState).toBe("rejected");
+  });
+
+  it("passes --hostname to all gh api calls including github.com", async () => {
+    const seenArgvs: (readonly string[])[] = [];
+    const ctx = defaultContext(76, "github.com");
+    const provider = new GhPrProvider({
+      runJson: async (argv) => {
+        seenArgvs.push(argv);
+        if (argv[2] === "user") return { login: "alice" };
+        if (argv.join(" ").includes("ReviewThreads")) {
+          return {
+            data: {
+              repository: {
+                pullRequest: {
+                  reviews: { totalCount: 0 },
+                  comments: { totalCount: 0 },
+                  reviewThreads: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [],
+                  },
+                },
+              },
+            },
+          };
+        }
+        return {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: null,
+              },
+            },
+          },
+        };
+      },
+    });
+    expect(await provider.viewerLogin("github.com")).toBe("alice");
+    await provider.reviewThreads(ctx, "alice");
+    await provider.checks(ctx, "deadbeef");
+    expect(seenArgvs).toHaveLength(3);
+    for (const argv of seenArgvs) {
+      const idx = argv.indexOf("--hostname");
+      expect(idx).toBeGreaterThan(-1);
+      expect(argv[idx + 1]).toBe("github.com");
+    }
+  });
+
+  it("evaluates getTimeoutMs before each paginated page and aborts page 2 on deadline", async () => {
+    const ctx = defaultContext(76);
+    const seenTimeouts: (number | undefined)[] = [];
+    let now = 0;
+    const deadlineMs = 4_000;
+    const getTimeoutMs = (): number => {
+      const rem = deadlineMs - now;
+      if (rem <= 0) {
+        throw new WatcherQueryError({
+          kind: "command-timeout",
+          retryable: true,
+          detail: "deadline exceeded",
+        });
+      }
+      return rem;
+    };
+
+    const threadProvider = new GhPrProvider({
+      runJson: async (_argv, timeoutMs) => {
+        seenTimeouts.push(timeoutMs);
+        now += 3_000;
+        return {
+          data: {
+            repository: {
+              pullRequest: {
+                reviews: { totalCount: 0 },
+                comments: { totalCount: 0 },
+                reviewThreads: {
+                  pageInfo: {
+                    hasNextPage: seenTimeouts.length === 1,
+                    endCursor: seenTimeouts.length === 1 ? "c1" : null,
+                  },
+                  nodes: [],
+                },
+              },
+            },
+          },
+        };
+      },
+    });
+    await threadProvider.reviewThreads(ctx, "alice", { getTimeoutMs });
+    expect(seenTimeouts).toEqual([4_000, 1_000]);
+
+    seenTimeouts.length = 0;
+    now = 0;
+    const checkProvider = new GhPrProvider({
+      runJson: async (_argv, timeoutMs) => {
+        seenTimeouts.push(timeoutMs);
+        now += 4_500;
+        return {
+          data: {
+            repository: {
+              object: {
+                statusCheckRollup: {
+                  state: "SUCCESS",
+                  contexts: {
+                    pageInfo: { hasNextPage: true, endCursor: "c1" },
+                    nodes: [],
+                  },
+                },
+              },
+            },
+          },
+        };
+      },
+    });
+    await expect(
+      checkProvider.checks(ctx, "deadbeef", { getTimeoutMs }),
+    ).rejects.toMatchObject({
+      failure: { kind: "command-timeout", retryable: true },
+    });
+    expect(seenTimeouts).toEqual([4_000]);
   });
 });
 

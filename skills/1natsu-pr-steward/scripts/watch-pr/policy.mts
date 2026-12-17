@@ -160,14 +160,39 @@ export async function readSnapshot(args: {
     });
   }
 
-  const viewerResolver = args.resolveViewerLogin
-    ? () => args.resolveViewerLogin!(facts.context.host, getOptions())
-    : () => readViewerLogin(args.provider, facts.context.host, getOptions());
+  const nextCallOptions = (): T.ReadOptions | undefined => {
+    const current = getOptions();
+    if (current === undefined) return undefined;
+    return args.clock !== undefined &&
+      args.deadlineMs !== undefined &&
+      args.deadlineMs !== null
+      ? {
+          timeoutMs: current.timeoutMs,
+          getTimeoutMs: () => getOptions()?.timeoutMs,
+        }
+      : current;
+  };
+
+  const resolveViewer = args.resolveViewerLogin
+    ? (host: string, opts?: T.ReadOptions) =>
+        args.resolveViewerLogin!(host, opts)
+    : (host: string, opts?: T.ReadOptions) =>
+        readViewerLogin(args.provider, host, opts);
 
   const [threadsRes, checksRes, viewerRes] = await Promise.allSettled([
-    args.provider.reviewThreads(facts.context, facts.authorLogin, getOptions()),
-    args.provider.checks(facts.context, facts.headRefOid, getOptions()),
-    viewerResolver(),
+    (async () =>
+      args.provider.reviewThreads(
+        facts.context,
+        facts.authorLogin,
+        nextCallOptions(),
+      ))(),
+    (async () =>
+      args.provider.checks(
+        facts.context,
+        facts.headRefOid!,
+        nextCallOptions(),
+      ))(),
+    (async () => resolveViewer(facts.context.host, nextCallOptions()))(),
   ]);
 
   const rejected = [threadsRes, checksRes, viewerRes]

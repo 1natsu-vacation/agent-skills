@@ -210,7 +210,10 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         expect(
           onceCalls
             .filter((a) => a[0] === "api")
-            .every((a) => !a.includes("--hostname")),
+            .every((a) => {
+              const hostFlagIdx = a.indexOf("--hostname");
+              return hostFlagIdx !== -1 && a[hostFlagIdx + 1] === "github.com";
+            }),
         ).toBe(true);
         expect(
           onceCalls.filter((a) => a[0] === "api" && a[1] === "user"),

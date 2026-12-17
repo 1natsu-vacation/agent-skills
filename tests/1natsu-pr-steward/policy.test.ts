@@ -950,4 +950,50 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
     expect(viewerCalls).toBe(2);
   });
+
+  it("handles synchronous deadline exhaustion across parallel allSettled branches without unhandled rejection", async () => {
+    const { clock, advance } = fakeClock(0);
+    const base = fakeProvider();
+    let checksCalled = false;
+    let viewerCalled = false;
+    const provider: PrProvider = {
+      ...base,
+      async pullRequest(t, opts) {
+        const facts = await base.pullRequest(t, opts);
+        advance(5_000);
+        return facts;
+      },
+      async reviewThreads() {
+        await Promise.resolve();
+        throw new WatcherQueryError({
+          kind: "command-exit",
+          retryable: true,
+          code: 1,
+          detail: "HTTP 502",
+        });
+      },
+      async checks() {
+        checksCalled = true;
+        return base.checks(defaultContext(42), "abc1234");
+      },
+      async viewerLogin() {
+        viewerCalled = true;
+        return "pr-author";
+      },
+    };
+    const onceRes = await runOnce({
+      provider,
+      clock,
+      target,
+      allowDraft: false,
+      timeout: 5,
+    });
+    expect(onceRes).toMatchObject({
+      kind: "ERROR",
+      exitCode: 7,
+      failure: { kind: "command-timeout", retryable: true },
+    });
+    expect(checksCalled).toBe(false);
+    expect(viewerCalled).toBe(false);
+  });
 });

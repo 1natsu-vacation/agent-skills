@@ -111,6 +111,7 @@ export interface ChecksSnapshot {
 
 export interface ReadOptions {
   readonly timeoutMs?: number;
+  readonly getTimeoutMs?: () => number | undefined;
 }
 
 export interface PrProvider {

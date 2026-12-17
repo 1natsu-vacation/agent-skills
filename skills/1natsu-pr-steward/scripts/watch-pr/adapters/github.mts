@@ -747,8 +747,13 @@ function graphqlArgs(
   query: string,
   extra: readonly string[],
 ): [string, ...string[]] {
-  const argv: [string, ...string[]] = ["gh", "api", "graphql"];
-  if (context.host !== "github.com") argv.push("--hostname", context.host);
+  const argv: [string, ...string[]] = [
+    "gh",
+    "api",
+    "graphql",
+    "--hostname",
+    context.host,
+  ];
   argv.push(
     "-f",
     `query=${query}`,
@@ -760,6 +765,11 @@ function graphqlArgs(
   );
   return argv;
 }
+
+const resolveTimeoutMs = (options?: T.ReadOptions): number | undefined =>
+  options?.getTimeoutMs !== undefined
+    ? options.getTimeoutMs()
+    : options?.timeoutMs;
 
 async function paginate<P extends { readonly endCursor: string | null }>(
   fetchPage: (after: string | null) => Promise<P>,
@@ -836,10 +846,11 @@ export class GhPrProvider implements T.PrProvider {
     const pages = await paginate(async (after) => {
       const extra = ["-F", `pr=${context.number}`];
       if (after !== null) extra.push("-f", `after=${after}`);
+      const timeoutMs = resolveTimeoutMs(options);
       return parseReviewThreadPage(
         await this.runJsonFn(
           graphqlArgs(context, REVIEW_THREADS_QUERY, extra),
-          options?.timeoutMs,
+          timeoutMs,
         ),
       );
     }, "reviewThreads.pageInfo.endCursor");
@@ -860,10 +871,11 @@ export class GhPrProvider implements T.PrProvider {
     const pages = await paginate(async (after) => {
       const extra = ["-f", `oid=${headRefOid}`];
       if (after !== null) extra.push("-f", `after=${after}`);
+      const timeoutMs = resolveTimeoutMs(options);
       return parseCheckRollupPage(
         await this.runJsonFn(
           graphqlArgs(context, CHECK_ROLLUP_QUERY, extra),
-          options?.timeoutMs,
+          timeoutMs,
         ),
         after === null,
       );
@@ -884,11 +896,16 @@ export class GhPrProvider implements T.PrProvider {
     options?: T.ReadOptions,
   ): Promise<string | null> {
     if (this.viewerCache.has(host)) return this.viewerCache.get(host) ?? null;
-    const argv: [string, ...string[]] = ["gh", "api", "user"];
-    if (host !== "github.com") argv.push("--hostname", host);
+    const argv: [string, ...string[]] = [
+      "gh",
+      "api",
+      "user",
+      "--hostname",
+      host,
+    ];
     try {
       const login = parseViewerLogin(
-        await this.runJsonFn(argv, options?.timeoutMs),
+        await this.runJsonFn(argv, resolveTimeoutMs(options)),
       );
       this.viewerCache.set(host, login);
       return login;
