@@ -1098,17 +1098,20 @@ describe("runOnce, runWatch, retries, and deadline", () => {
   it("handles synchronous deadline exhaustion across parallel allSettled branches without unhandled rejection", async () => {
     const { clock, advance } = fakeClock(0);
     const base = fakeProvider();
+    let reviewThreadsCalled = false;
+    let reviewThreadsRejected = false;
     let checksCalled = false;
     let viewerCalled = false;
     const provider: PrProvider = {
       ...base,
       async pullRequest(t, opts) {
-        const facts = await base.pullRequest(t, opts);
-        advance(5_000);
-        return facts;
+        return base.pullRequest(t, opts);
       },
       async reviewThreads() {
+        reviewThreadsCalled = true;
+        advance(5_000);
         await Promise.resolve();
+        reviewThreadsRejected = true;
         throw new WatcherQueryError({
           kind: "command-exit",
           retryable: true,
@@ -1135,8 +1138,10 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     expect(onceRes).toMatchObject({
       kind: "ERROR",
       exitCode: 7,
-      failure: { kind: "command-timeout", retryable: true },
+      failure: { kind: "command-exit", retryable: true },
     });
+    expect(reviewThreadsCalled).toBe(true);
+    expect(reviewThreadsRejected).toBe(true);
     expect(checksCalled).toBe(false);
     expect(viewerCalled).toBe(false);
   });
