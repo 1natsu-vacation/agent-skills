@@ -19,7 +19,8 @@ docs/
 ├── distribution-policy.md  # 配布チャネル選定の判断・経緯と上流仕様の参照先
 ├── guides/                 # 利用者向けガイド（入口と 1 ページ 1 テーマの手順）
 ├── local-verification.md   # マージ前のローカル実機検証の方針・注意点
-└── skill-design.md         # 配布スキルの設計方針・守るべき制約・実装と検証の目安
+├── skill-design.md         # 配布スキルの共通設計原則・制約・実装と検証の目安
+└── skill-patterns/         # スキル種別ごとの設計パターン（必要時のみ参照）
 evals/
 └── <skill-name>/           # Eval 定義
 eval-fixtures/
