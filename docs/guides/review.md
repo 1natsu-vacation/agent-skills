@@ -106,3 +106,7 @@ GitHub の Issue コメント取得 API には投稿者や降順ソートのパ�
 
 - 修正コミット SHA を返信済みの Bot スレッドは、該当 Bot チェックが `SKIPPED` のときに限り強制 Resolve してよい
 ```
+
+## `1natsu-ship` の auto-merge 方針を書く
+
+出荷オーケストレーターの `1natsu-ship` も、作業前に確認済みベースブランチの `REVIEW.md` を読み込みます。Merge-Readiness Gate が `READY` のときに `gh pr merge --auto` を許可したい場合は、ベース側の `REVIEW.md` へ方針を書きます（詳細と記述例は [ship.md](./ship.md#gh-pr-merge---auto-の有効化条件) を参照してください）。
