@@ -85,7 +85,7 @@ install されるスキルの中身は marketplace エントリが決めるた�
 
 version の解決順は `plugin.json` → marketplace エントリ → コミット SHA の順になる。`version` を書くとその文字列が変わるまで利用者に更新が届かず、バンプ忘れで新版が配られなくなる。
 
-複数スキルを束ねる plugin（`1natsu-pr` や `1natsu-conflicts` など）では、1スキルの更新に対して plugin の version をどう振るかという判断が毎回発生し、しかもスキル単位の履歴と対応しない。スキルの版は frontmatter の `metadata.version`、リリースの版は `gh skill publish` のタグ、plugin は配布の束（版はコミット SHA）と役割を分ける。
+複数スキルを束ねる plugin（`1natsu-ship` や `1natsu-conflicts` など）では、1スキルの更新に対して plugin の version をどう振るかという判断が毎回発生し、しかもスキル単位の履歴と対応しない。スキルの版は frontmatter の `metadata.version`、リリースの版は `gh skill publish` のタグ、plugin は配布の束（版はコミット SHA）と役割を分ける。
 
 ### experimental を plugin 名に含めない
 

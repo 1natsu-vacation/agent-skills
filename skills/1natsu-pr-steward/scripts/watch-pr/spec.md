@@ -28,7 +28,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 | `--interval <seconds>`           | `60`                         | 正の有限数（`> 0`、上限 `MAX_DURATION_SECONDS`）。ポーリング間隔。                                                         |
 | `--timeout <seconds>`            | `0`                          | 0 以上の有限数（`>= 0`、上限 `MAX_DURATION_SECONDS`）。`0` は無制限。                                                      |
 | `--max-query-errors <count>`     | `5`                          | 正の整数（`>= 1`）。`--watch` での連続一時エラー上限。                                                                     |
-| `--allow-draft`                  | `false`                      | `--once` と `--watch` の両方で Draft PR を `eligibility:draft` 停止の対象外にする。                                        |
+| `--allow-draft`                  | `false`                      | `--once` と `--watch` の両方で `Draft PR` を `eligibility:draft` 停止の対象外にする。                                      |
 | `--pretty`                       | `false`                      | JSON ではなく人間向け要約を出力する（詳細項目を省くためエージェント実行では指定しない）。                                  |
 | `-h, --help`                     | `false`                      | ヘルプを標準出力へ出して接続せず終了コード `0` で終了する。                                                                |
 
@@ -74,9 +74,9 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 ## 4. スナップショット取得と 5 つの直交トラック
 
-`readSnapshot` は `provider.pullRequest` 実行後に `onContext` でコンテキストを確定し、`merged` または `closed` なら残りの呼び出しを省略して短絡する。オープン PR では `headRefOid !== null` を検証したうえで `reviewThreads`・`checks`・`viewerLogin` を `Promise.allSettled` で並列取得する。複数失敗時は **予期しない例外 > 恒久 `WatcherQueryError` > 一時 `WatcherQueryError`** の順で代表エラーを送出する。
+`readSnapshot` は `provider.pullRequest` 実行後に `onContext` でコンテキストを確定し、`merged` または `closed` なら残りの呼び出しを省略して短絡する。`Open PR` / `Draft PR` では `headRefOid !== null` を検証したうえで `reviewThreads`・`checks`・`viewerLogin` を `Promise.allSettled` で並列取得する。複数失敗時は **予期しない例外 > 恒久 `WatcherQueryError` > 一時 `WatcherQueryError`** の順で代表エラーを送出する。
 
-`evaluatePr` はオープン PR の事実から互いに独立な 5 トラックを構築する。
+`evaluatePr` は `Open PR` / `Draft PR` の事実から互いに独立な 5 トラックを構築する。
 
 | トラック      | フィールド / 状態値                                                                                                        |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -92,7 +92,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 ## 5. 7 段階評価（`evaluatePr`）と終了コード
 
-`evaluatePr(snapshot, allowDraft)` は次の 7 ステップを上から順に評価する。オープン PR では 5 トラックすべてを評価結果の `tracks` へ保持する。
+`evaluatePr(snapshot, allowDraft)` は次の 7 ステップを上から順に評価する。`Open PR` / `Draft PR` では 5 トラックすべてを評価結果の `tracks` へ保持する。
 
 1. **ライフサイクル短絡**: `merged` → `MERGED`（`reasons: []`）、`closed` → `CLOSED`（`reasons: ["lifecycle:closed"]`）。
 2. **適格性ゲート**: `ownership !== "self"` なら `"eligibility:not-pr-author"`、`draft === "draft"` なら `"eligibility:draft"` を収集し、1 つ以上あれば `NEEDS_HUMAN`。
@@ -113,10 +113,10 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 | 終了コード | 終端イベント `kind` | 意味                                                                  |
 | ---------- | ------------------- | --------------------------------------------------------------------- |
-| `0`        | `READY` / `MERGED`  | `--help`、または両モードでマージ準備完了・マージ済み                  |
+| `0`        | `READY` / `MERGED`  | `--help`、または両モードでマージ準備完了・`Merged PR`                 |
 | `2`        | `ACTION_REQUIRED`   | 両モードで自律対応可能なブロッカーを検出                              |
 | `3`        | `NEEDS_HUMAN`       | 両モードで適格性ゲートまたは人手判断ゲートにより停止                  |
-| `4`        | `CLOSED`            | 両モードで未マージのまま Close 済みを確認                             |
+| `4`        | `CLOSED`            | 両モードで未マージの `Closed PR` を確認                               |
 | `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過（待機中または一時エラー継続中）         |
 | `6`        | `WAITING`           | `--once` で計算中またはチェック進行中                                 |
 | `7`        | `ERROR`             | `--once` 取得失敗、`--watch` 恒久エラー、または連続一時エラー上限到達 |

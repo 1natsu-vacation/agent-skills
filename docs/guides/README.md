@@ -24,7 +24,7 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 
 ### スキル名を指定して呼び出す
 
-進行中のやり方や計画を前提から問い直したいときや、明示起動限定のスキル（`1natsu-hunk` など）を使いたいときは、スキルを指定して呼び出します。
+進行中のやり方や計画を前提から問い直したいときや、明示起動限定のスキル（`1natsu-ship` や `1natsu-hunk` など）を使いたいときは、スキルを指定して呼び出します。
 
 ```text
 /1natsu-rethink いま進めているエラーハンドリング案を前提から考え直して。
@@ -36,8 +36,8 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | 変更を論理単位で整理し、規約に沿ってコミットする                                                          | [1natsu-commit](../../skills/1natsu-commit/SKILL.md)                                 |
 | ベースブランチを解決し、ローカル拡張・`PR.md`・現 `HEAD` の証跡を踏まえて GitHub PR を作成する            | [1natsu-create-pr](../../skills/1natsu-create-pr/SKILL.md)                           |
-| PR に付いたレビュー指摘を確認し、修正や返信まで対応する                                                   | [1natsu-pr-review-handler](../../skills/1natsu-pr-review-handler/SKILL.md)           |
-| 作成済みの PR（Draft 含む）を見守り、衝突解消・レビュー対応・CI 修正・マージ可否判断を行う                | [1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md)                         |
+| 作成済みの `Open PR` / `Draft PR` を見守り、衝突解消・レビュー対応・CI 修正・状態報告を行う               | [1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md)                         |
+| 実装完了から検証・レビュー・PR 作成・見守り・マージ準備完了まで一気通貫で進める（明示起動のみ）           | [1natsu-ship](../../skills/1natsu-ship/SKILL.md)                                     |
 | コンフリクト解消から検証・`--continue` などの完了処理まで自律で進める                                     | [1natsu-auto-resolve-conflicts](../../skills/1natsu-auto-resolve-conflicts/SKILL.md) |
 | 変更の経緯を確認しながら、1 ファイルずつ承認してコンフリクトを解消する                                    | [1natsu-pair-resolve-conflicts](../../skills/1natsu-pair-resolve-conflicts/SKILL.md) |
 | 静的解析で絞れない不具合を、実行結果のやり取りで原因特定する                                              | [1natsu-pair-debug](../../skills/1natsu-pair-debug/SKILL.md)                         |
@@ -50,8 +50,23 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 | リポジトリ固有の検証スキル（`.agents/skills/verify/` 等）を調査・生成し、実機証明まで行う（明示起動のみ） | [1natsu-create-verify](../../skills/1natsu-create-verify/SKILL.md)                   |
 | 既存の検証スキルをソース照合とライブ実行で監査し、乖離やハーネス不備を保守する（明示起動のみ）            | [1natsu-maintain-verify](../../skills/1natsu-maintain-verify/SKILL.md)               |
 
+## `1natsu-ship` スイートの全体像（7 スキルの使い分け）
+
+`1natsu-ship` プラグインは、検証・レビュー・PR 作成・PR 見守りを担う 6 つの単一責務スキルと、それらを束ねるオーケストレーター `1natsu-ship` の計 7 スキルで構成しています。工程ごとに個別に使うことも、実装完了後に `/1natsu-ship` でまとめて走らせることもできます。
+
+| 役割                            | スキル                                                                 | 起動ポリシー | 使い分けの目安                                                                  |
+| ------------------------------- | ---------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------- |
+| 一気通貫オーケストレーター      | [1natsu-ship](../../skills/1natsu-ship/SKILL.md)                       | 明示起動のみ | 実装完了後の検証〜レビュー〜PR 作成〜見守り〜報告をまとめて実行                 |
+| 変更の検証・証跡採取            | [1natsu-verify](../../skills/1natsu-verify/SKILL.md)                   | 自動発動可   | 日々の変更検証や修正後の実測確認                                                |
+| プロジェクト固有 verify 生成    | [1natsu-create-verify](../../skills/1natsu-create-verify/SKILL.md)     | 明示起動のみ | リポジトリ固有の検証スキルを新規に作って実機証明する                            |
+| プロジェクト固有 verify 保守    | [1natsu-maintain-verify](../../skills/1natsu-maintain-verify/SKILL.md) | 明示起動のみ | 既存 verify スキルの乖離監査と追従保守（アプリコード無編集）                    |
+| 独立コンテキストレビュー        | [1natsu-review](../../skills/1natsu-review/SKILL.md)                   | 自動発動可   | PR 作成前の敵対的差分レビューと修正後の再レビュー                               |
+| GitHub PR 作成                  | [1natsu-create-pr](../../skills/1natsu-create-pr/SKILL.md)             | 自動発動可   | `PR.md`・ローカル `create-pr` スキル対応、証跡付きの PR 作成（既定 `Draft PR`） |
+| `Open PR` / `Draft PR` の見守り | [1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md)           | 自動発動可   | 作成済み `Open PR` / `Draft PR` の衝突解消・レビュー対応・CI 修正・状態報告     |
+
 ## トピック別ガイド
 
+- [実装完了からマージ準備までを一気通貫で運ぶ（ship.md）](./ship.md)
 - [PR 作成をリポジトリに合わせる（`PR.md` とローカル `create-pr` スキル）（create-pr.md）](./create-pr.md)
 - [プロジェクト固有の検証スキルを作る・使う・保つ（verify.md）](./verify.md)
 - [独立コンテキストでレビューする・`REVIEW.md` を育てる（review.md）](./review.md)

@@ -4,19 +4,19 @@
 
 ## 基本的な使い方
 
-会話で PR 作成を頼めば自動で起動します。明示的に呼ぶときは `/1natsu-create-pr`（plugin 導入時は `/1natsu-pr:1natsu-create-pr`）を使います。
+会話で PR 作成を頼めば自動で起動します。明示的に呼ぶときは `/1natsu-create-pr`（plugin 導入時は `/1natsu-ship:1natsu-create-pr`）を使います。
 
 ```text
 このブランチの PR を作って。
 ```
 
 ```text
-/1natsu-create-pr Draft ではなく通常の PR として、日本語で作って。
+/1natsu-create-pr Draft PR ではなく Open PR として、日本語で作って。
 ```
 
 設定のないリポジトリでは、次の既定動作で PR を作ります。
 
-- **Draft**: 指示や規約がなければ Draft PR として開く。
+- **Draft**: 指示や規約がなければ `Draft PR` として開く。
 - **ベースブランチと差分**: 自ブランチ以外を指す tracking 先があればそこをマージ先にし、なければリモートの既定ブランチを使う。merge-base から `HEAD` までの全コミットと差分を確認する。
 - **言語とタイトル**: 依頼・規約・テンプレートや既存慣習に合わせる。手掛かりがなければ英語と Conventional Commits 1.0.0 を使う。
 - **本文と証跡**: PR テンプレートがあれば見出しや構成を変えず全項目を埋める（該当なしは `N/A`）。なければ `Summary` と `Test plan` にまとめ、現 `HEAD` の検証結果と、戻し方が自明でない場合の Undo 要点を添える。
@@ -73,7 +73,7 @@ v2 系まで `1natsu-create-pr` に内蔵していた Epic 親ブランチの解
 
 ## Draft とラベル
 
-- 既定では Draft にせず通常の PR を作り、作業途中のときだけ Draft にする。
+- 既定では `Draft PR` にせず `Open PR` を作り、作業途中のときだけ `Draft PR` にする。
 - 変更領域に応じて `frontend` / `backend` ラベルを付ける。
 ```
 
