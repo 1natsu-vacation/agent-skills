@@ -35,7 +35,7 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 | やりたいこと                                                                                              | 使うスキル                                                                           |
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | 変更を論理単位で整理し、規約に沿ってコミットする                                                          | [1natsu-commit](../../skills/1natsu-commit/SKILL.md)                                 |
-| ベースブランチを解決し、整った説明付きで GitHub PR を作成する                                             | [1natsu-create-pr](../../skills/1natsu-create-pr/SKILL.md)                           |
+| ベースブランチを解決し、ローカル拡張・`PR.md`・現 `HEAD` の証跡を踏まえて GitHub PR を作成する            | [1natsu-create-pr](../../skills/1natsu-create-pr/SKILL.md)                           |
 | PR に付いたレビュー指摘を確認し、修正や返信まで対応する                                                   | [1natsu-pr-review-handler](../../skills/1natsu-pr-review-handler/SKILL.md)           |
 | 作成済みの PR（Draft 含む）を見守り、衝突解消・レビュー対応・CI 修正・マージ可否判断を行う                | [1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md)                         |
 | コンフリクト解消から検証・`--continue` などの完了処理まで自律で進める                                     | [1natsu-auto-resolve-conflicts](../../skills/1natsu-auto-resolve-conflicts/SKILL.md) |
@@ -52,6 +52,7 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 
 ## トピック別ガイド
 
+- [PR 作成のカスタマイズ（`PR.md` とローカル `create-pr` スキル）（create-pr.md）](./create-pr.md)
 - [プロジェクト固有の検証スキルを作る・使う・保つ（verify.md）](./verify.md)
 - [独立コンテキストでレビューする・`REVIEW.md` を育てる（review.md）](./review.md)
 - [PR の見守りとマージ可否判断（pr-steward.md）](./pr-steward.md)
