@@ -18,4 +18,5 @@
 
 ## 具体例
 
-`REVIEW.md` によるレビュー基準や PR 見守り方針の注入例、および攻撃面・運用に応じた具体ルール（参照先の選び方、昇格・整理の基準など）は [docs/guides/review.md](../guides/review.md) を参照する。
+- **`REVIEW.md`**（改ざん耐性のためベース参照側から読む例）: レビュー基準や PR 見守り方針の注入、および攻撃面・運用に応じた具体ルール（参照先の選び方、昇格・整理の基準など）は [docs/guides/review.md](../guides/review.md) を参照する。
+- **`PR.md` / `.github/PR.md`**（ローカル作業ツリーの信頼境界に揃えて読む例）: 開発中のチェックアウトから PR 作成規約を注入し、独自手順はローカル `create-pr` スキルへ委譲する構成は [docs/guides/create-pr.md](../guides/create-pr.md) を参照する。
