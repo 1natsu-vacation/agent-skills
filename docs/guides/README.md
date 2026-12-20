@@ -52,7 +52,7 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 
 ## トピック別ガイド
 
-- [PR 作成のカスタマイズ（`PR.md` とローカル `create-pr` スキル）（create-pr.md）](./create-pr.md)
+- [PR 作成をリポジトリに合わせる（`PR.md` とローカル `create-pr` スキル）（create-pr.md）](./create-pr.md)
 - [プロジェクト固有の検証スキルを作る・使う・保つ（verify.md）](./verify.md)
 - [独立コンテキストでレビューする・`REVIEW.md` を育てる（review.md）](./review.md)
 - [PR の見守りとマージ可否判断（pr-steward.md）](./pr-steward.md)
