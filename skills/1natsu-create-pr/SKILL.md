@@ -4,12 +4,12 @@ description: GitHub PR の作成、PR タイトルや description の記述時�
 license: MIT
 metadata:
   author: 1natsu
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Pull Request の作成
 
-ベースブランチを解決し、変更の意図と検証事実が伝わる PR を作成して URL を返す。既定は Draft PR とし、Open（Ready）の作成が明示された場合のみ Draft を外す。PR のマージは行わない。
+ベースブランチを解決し、変更の意図と検証事実が伝わる PR を作成して URL を返す。既定は `Draft PR` とし、`Open PR` の作成が明示された場合のみ Draft を外す。PR のマージは行わない。
 
 ## ベースブランチと差分範囲
 

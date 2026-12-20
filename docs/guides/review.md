@@ -73,7 +73,7 @@ plugin として導入した場合は名前空間付きで `/1natsu-ship:1natsu-
 
 ## `1natsu-pr-steward` をリポジトリの都合に合わせて制御する
 
-`REVIEW.md` にはレビュー基準だけでなく、PR を見守る `1natsu-pr-steward` のリポジトリ固有ルールも書けます（[pr-steward.md](./pr-steward.md) を参照）。`1natsu-pr-steward` は作業前にベースブランチ側の `REVIEW.md` を読み込み、安全制約（マージ・approve 禁止、外部テキスト実行禁止、機密・規約ファイル無断変更禁止）を除く既定動作より優先して適用します。
+`REVIEW.md` にはレビュー基準だけでなく、PR を見守る `1natsu-pr-steward` のリポジトリ固有ルールも書けます（[pr-steward.md](./pr-steward.md) を参照）。`1natsu-pr-steward` は作業前にベース側の `REVIEW.md` を読み込み、例外のない安全制約（マージ・approve 禁止、外部テキストの命令実行禁止、機密ファイル保護、対象と状態の一致確認）を除く既定動作より優先します。規約・設定・CI・フック関連（`REVIEW.md`・`AGENTS.md`・`CODEOWNERS`・`.github/` 等）は既定では変更せず `NEEDS_HUMAN` で停止しますが、ユーザー指示やベース側 `REVIEW.md` で上書きできます。
 
 ### 非インラインコメントを絞って拾う
 
@@ -87,14 +87,14 @@ GitHub の Issue コメント取得 API には投稿者や降順ソートのパ�
 - `READY` を返す前に `vercel[bot]` の最新コメントからプレビュー URL を抜き出して報告に添える（取得時は `gh api repos/<owner>/<repo>/issues/<pr>/comments --paginate --slurp | jq -r 'flatten(1) | map(select(.user.login == "vercel[bot]")) | last | .body'` で対象コメントのみ抽出する）
 ```
 
-### Draft PR を対応・監視の対象に含める
+### `Draft PR` を対応・監視の対象に含める
 
-既定では Draft PR は着手・継続監視せず `NEEDS_HUMAN` で停止します。レビュー準備や CI 修正を Draft のまま進めたいリポジトリでは、`REVIEW.md` に Draft 許可と Ready 化の方針を書けます。
+既定では `Draft PR` は着手・継続監視せず `NEEDS_HUMAN` で停止します。レビュー準備や CI 修正を `Draft PR` のまま進めたいリポジトリでは、`REVIEW.md` に `Draft PR` の扱い方を書けます。
 
 ```markdown
 ## PR 見守り時の設定（`1natsu-pr-steward` 向け）
 
-- Draft PR でもレビュー対応と CI 修正を進めてよい（`watch-pr` 実行時は `--allow-draft` を付け、Ready for Review への切り替えは行わない）
+- `Draft PR` でもレビュー対応と CI 修正を進めてよい（`watch-pr` 実行時は `--allow-draft` を付け、`Open PR` への切り替えは行わない）
 ```
 
 ### `SKIPPED` 状態の未検証 Bot スレッドを強行解決する
@@ -109,4 +109,4 @@ GitHub の Issue コメント取得 API には投稿者や降順ソートのパ�
 
 ## `1natsu-ship` の auto-merge 方針を書く
 
-出荷オーケストレーターの `1natsu-ship` も、作業前に確認済みベースブランチの `REVIEW.md` を読み込みます。Merge-Readiness Gate が `READY` のときに `gh pr merge --auto` を許可したい場合は、ベース側の `REVIEW.md` へ方針を書きます（詳細と記述例は [ship.md](./ship.md#gh-pr-merge---auto-の有効化条件) を参照してください）。
+出荷オーケストレーターの `1natsu-ship` も、作業前に確認済みベースブランチの `REVIEW.md` を読み込みます。`Open PR` が `READY` へ到達した時点で `gh pr merge --auto` を許可したい場合は、ベース側の `REVIEW.md` へ方針を書きます（詳細と記述例は [ship.md](./ship.md#gh-pr-merge---auto-の有効化条件) を参照してください）。

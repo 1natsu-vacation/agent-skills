@@ -30,7 +30,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 - `--once` / `--watch`: 1 回だけ評価して終了するか、終端まで監視し続けるかを切り替える（省略時は `--watch`）。
 - `--pr <number>` / `-R, --repo <[HOST/]OWNER/REPO>`: 対象 PR とリポジトリを指定する（`-R` 指定時は `--pr` 必須）。
 - `--interval <seconds>` / `--timeout <seconds>`: 監視時のポーリング間隔（既定 `60` 秒）と全体の制限時間（既定 `0` = 無制限）。
-- `--allow-draft`: Draft 状態を停止理由にせず、チェックやコメントを評価・監視する。
+- `--allow-draft`: `Draft PR` であることを停止理由にせず、チェックやコメントを評価・監視する。
 - `--pretty`: JSON の代わりに人間が見やすい要約表を表示する（エージェント実行では省略する）。
 
 ## GitHub PR 画面と各トラックの対応
@@ -44,11 +44,11 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 | `Comments`            | Files changed 等の未解決インラインレビュースレッド       | `clear` / `actionable`（要対応あり）/ `awaiting-resolution`（PR 作成者が返信済みで解決待ち） |
 | `Approvals`           | Reviewers 欄の承認ステータス                             | `approved` / `none` / `review-required` / `changes-requested`                                |
 
-これに加えてオープン PR では実行適格性（`Eligibility`：実行ユーザーと PR 作成者の一致・Draft 有無）や `headRepo` を出力します。fork PR でも監視先は PR 側リポジトリのまま保持し、すでにマージ済みまたは閉じられている PR は即座に終了判定を返します。
+これに加えて `Open PR` / `Draft PR` では実行適格性（`Eligibility`：実行ユーザーと PR 作成者の一致・`Draft PR` かどうか）や `headRepo` を出力します。fork PR でも監視先は PR 側リポジトリのまま保持し、すでに `Merged PR` または `Closed PR` になっている場合は即座に終了判定を返します。
 
 ## 押さえておきたい動き
 
-1. **対象適格性のチェック**: 他者作成 PR や `--allow-draft` なしの Draft PR は、`NEEDS_HUMAN` を返して自律編集を止める（各トラックの現状はそのまま同梱して出力する）。
+1. **対象適格性のチェック**: 他者作成 PR や `--allow-draft` なしの `Draft PR` は、`NEEDS_HUMAN` を返して自律編集を止める（各トラックの現状はそのまま同梱して出力する）。
 2. **計算中の誤報防止**: プッシュ直後などで GitHub 側のマージ可否計算が終わっていない間は、チェックが 0 件でも `READY` にせず待機する。
 3. **失敗の即時報告**: コンフリクト・ベース遅れ・要対応コメント・チェック失敗が見つかれば、他のチェックが実行中でも待たずに `ACTION_REQUIRED` を返す。
 4. **未解決 Bot スレッドの安全停止**: PR 作成者が返信済みの Bot スレッドは要対応から外し、チェック完了後も未解決なら `NEEDS_HUMAN` で終了する。このとき `SKIPPED` / `NEUTRAL` のチェック（Bot 以外を含む）が 1 件以上あれば `comments:unverified-bot-threads`、なければ `comments:awaiting-resolution` を返す。
@@ -58,13 +58,13 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 `--once` と `--watch` のどちらでも同じ JSON 判定と終了コードを返します（`WAITING` は `--once` 終了時のみ終了コード `6`、監視中は進捗イベント）。
 
-| 終了コード | 判定（`kind`）      | 意味                                                                           |
-| ---------- | ------------------- | ------------------------------------------------------------------------------ |
-| `0`        | `READY` / `MERGED`  | マージ準備完了またはマージ済み（`--help` 含む）                                |
-| `2`        | `ACTION_REQUIRED`   | コンフリクト、ベース遅れ、要対応インラインスレッド、チェック失敗あり           |
-| `3`        | `NEEDS_HUMAN`       | 他者 PR、Draft、解決待ち・未検証 Bot スレッド、承認待ち / 修正要求、保護ルール |
-| `4`        | `CLOSED`            | 未マージのまま Close 済み                                                      |
-| `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過                                                  |
-| `6`        | `WAITING`           | `--once` 実行時点で Git 計算中またはチェック進行中                             |
-| `7`        | `ERROR`             | 恒久エラーまたは連続一時エラーの上限到達                                       |
-| `64`       | なし（stderr のみ） | CLI 引数不正                                                                   |
+| 終了コード | 判定（`kind`）      | 意味                                                                                |
+| ---------- | ------------------- | ----------------------------------------------------------------------------------- |
+| `0`        | `READY` / `MERGED`  | マージ準備完了または `Merged PR`（`--help` 含む）                                   |
+| `2`        | `ACTION_REQUIRED`   | コンフリクト、ベース遅れ、要対応インラインスレッド、チェック失敗あり                |
+| `3`        | `NEEDS_HUMAN`       | 他者 PR、`Draft PR`、解決待ち・未検証 Bot スレッド、承認待ち / 修正要求、保護ルール |
+| `4`        | `CLOSED`            | 未マージの `Closed PR`                                                              |
+| `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過                                                       |
+| `6`        | `WAITING`           | `--once` 実行時点で Git 計算中またはチェック進行中                                  |
+| `7`        | `ERROR`             | 恒久エラーまたは連続一時エラーの上限到達                                            |
+| `64`       | なし（stderr のみ） | CLI 引数不正                                                                        |
