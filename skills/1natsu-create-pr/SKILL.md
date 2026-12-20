@@ -4,7 +4,7 @@ description: GitHub PR を作成するときや、タイトル・本文を書く
 license: MIT
 metadata:
   author: 1natsu
-  version: "3.0.0"
+  version: "3.0.1"
 ---
 
 # Pull Request を作る
