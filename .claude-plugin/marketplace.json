@@ -28,15 +28,6 @@
       ]
     },
     {
-      "name": "1natsu-document-harness",
-      "source": "./",
-      "description": "Agent-agnostic harness documentation generation, sync, and audit with consistent placement and granularity.",
-      "category": "engineering",
-      "license": "MIT",
-      "keywords": ["documentation", "harness", "audit"],
-      "skills": ["./skills/1natsu-document-harness"]
-    },
-    {
       "name": "1natsu-debug",
       "source": "./",
       "description": "Collaborative debugging with human-in-the-loop observation.",
@@ -92,6 +83,7 @@
   ],
   "renames": {
     "1natsu-error-handling": null,
-    "1natsu-pr": "1natsu-ship"
+    "1natsu-pr": "1natsu-ship",
+    "1natsu-document-harness": null
   }
 }
