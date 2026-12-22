@@ -42,7 +42,6 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 | 変更の経緯を確認しながら、1 ファイルずつ承認してコンフリクトを解消する                                    | [1natsu-pair-resolve-conflicts](../../skills/1natsu-pair-resolve-conflicts/SKILL.md) |
 | 静的解析で絞れない不具合を、実行結果のやり取りで原因特定する                                              | [1natsu-pair-debug](../../skills/1natsu-pair-debug/SKILL.md)                         |
 | 稼働中の Hunk セッションへ接続し、ローカル差分をレビューする（experimental・明示起動のみ）                | [1natsu-hunk](../../skills/1natsu-hunk/SKILL.md)                                     |
-| 実装に合わせたドキュメント整備や、既存文書・永続メモリの監査を行う                                        | [1natsu-document-harness](../../skills/1natsu-document-harness/SKILL.md)             |
 | 長くなったり読みにくくなったりした文書を、意図を保ったまま 0 から書き直す                                 | [1natsu-refactor-prose](../../skills/1natsu-refactor-prose/SKILL.md)                 |
 | 成果物や設計案を前提から見直し、白紙の案と比べる                                                          | [1natsu-rethink](../../skills/1natsu-rethink/SKILL.md)                               |
 | 変更後のテスト・実機確認・証跡収集を、現 `HEAD` の実測結果で裏取りする                                    | [1natsu-verify](../../skills/1natsu-verify/SKILL.md)                                 |
