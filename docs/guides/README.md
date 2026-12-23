@@ -32,22 +32,22 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 
 ## 場面からスキルを選ぶ
 
-| やりたいこと                                                                                              | 使うスキル                                                                           |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 変更を論理単位で整理し、規約に沿ってコミットする                                                          | [1natsu-commit](../../skills/1natsu-commit/SKILL.md)                                 |
-| ベースブランチを解決し、ローカル拡張・`PR.md`・現 `HEAD` の証跡を踏まえて GitHub PR を作成する            | [1natsu-create-pr](../../skills/1natsu-create-pr/SKILL.md)                           |
-| 作成済みの `Open PR` / `Draft PR` を見守り、衝突解消・レビュー対応・CI 修正・状態報告を行う               | [1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md)                         |
-| 実装完了から検証・レビュー・PR 作成・見守り・マージ準備完了まで一気通貫で進める（明示起動のみ）           | [1natsu-ship](../../skills/1natsu-ship/SKILL.md)                                     |
-| コンフリクト解消から検証・`--continue` などの完了処理まで自律で進める                                     | [1natsu-auto-resolve-conflicts](../../skills/1natsu-auto-resolve-conflicts/SKILL.md) |
-| 変更の経緯を確認しながら、1 ファイルずつ承認してコンフリクトを解消する                                    | [1natsu-pair-resolve-conflicts](../../skills/1natsu-pair-resolve-conflicts/SKILL.md) |
-| 静的解析で絞れない不具合を、実行結果のやり取りで原因特定する                                              | [1natsu-pair-debug](../../skills/1natsu-pair-debug/SKILL.md)                         |
-| 稼働中の Hunk セッションへ接続し、ローカル差分をレビューする（experimental・明示起動のみ）                | [1natsu-hunk](../../skills/1natsu-hunk/SKILL.md)                                     |
-| 長くなったり読みにくくなったりした文書を、意図を保ったまま 0 から書き直す                                 | [1natsu-refactor-prose](../../skills/1natsu-refactor-prose/SKILL.md)                 |
-| 成果物や設計案を前提から見直し、白紙の案と比べる                                                          | [1natsu-rethink](../../skills/1natsu-rethink/SKILL.md)                               |
-| 変更後のテスト・実機確認・証跡収集を、現 `HEAD` の実測結果で裏取りする                                    | [1natsu-verify](../../skills/1natsu-verify/SKILL.md)                                 |
-| PR 作成前の差分や修正コミットを、独立コンテキストの敵対的レビューで審査する                               | [1natsu-review](../../skills/1natsu-review/SKILL.md)                                 |
-| リポジトリ固有の検証スキル（`.agents/skills/verify/` 等）を調査・生成し、実機証明まで行う（明示起動のみ） | [1natsu-create-verify](../../skills/1natsu-create-verify/SKILL.md)                   |
-| 既存の検証スキルをソース照合とライブ実行で監査し、乖離やハーネス不備を保守する（明示起動のみ）            | [1natsu-maintain-verify](../../skills/1natsu-maintain-verify/SKILL.md)               |
+| やりたいこと                                                                                                                     | 使うスキル                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 変更を論理単位で整理し、規約に沿ってコミットする                                                                                 | [1natsu-commit](../../skills/1natsu-commit/SKILL.md)                                 |
+| ベースブランチを解決し、ローカル拡張・`PR.md`・現 `HEAD` の証跡を踏まえて GitHub PR を作成する                                   | [1natsu-create-pr](../../skills/1natsu-create-pr/SKILL.md)                           |
+| 作成済みの `Open PR` / `Draft PR` を見守り、衝突解消・レビュー対応・CI 修正・状態報告を行う                                      | [1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md)                         |
+| 実装完了から検証・レビュー・PR 作成・見守り・マージ準備完了まで一気通貫で進める（明示起動のみ）                                  | [1natsu-ship](../../skills/1natsu-ship/SKILL.md)                                     |
+| コンフリクト解消から検証・`--continue` などの完了処理まで自律で進める                                                            | [1natsu-auto-resolve-conflicts](../../skills/1natsu-auto-resolve-conflicts/SKILL.md) |
+| 変更の経緯を確認しながら、1 ファイルずつ承認してコンフリクトを解消する                                                           | [1natsu-pair-resolve-conflicts](../../skills/1natsu-pair-resolve-conflicts/SKILL.md) |
+| 静的解析で絞れない不具合を、実行結果のやり取りで原因特定する                                                                     | [1natsu-pair-debug](../../skills/1natsu-pair-debug/SKILL.md)                         |
+| 稼働中の Hunk セッションへ接続し、ローカル差分をレビューする（experimental・明示起動のみ）                                       | [1natsu-hunk](../../skills/1natsu-hunk/SKILL.md)                                     |
+| 長くなったり読みにくくなったりした文書を、意図を保ったまま 0 から書き直す                                                        | [1natsu-refactor-prose](../../skills/1natsu-refactor-prose/SKILL.md)                 |
+| 成果物や設計案・議論を前提から見直し、白紙の案と比べる（会話の経緯を切り離して考え直したいときは、サブエージェントの利用を明示） | [1natsu-rethink](../../skills/1natsu-rethink/SKILL.md)                               |
+| 変更後のテスト・実機確認・証跡収集を、現 `HEAD` の実測結果で裏取りする                                                           | [1natsu-verify](../../skills/1natsu-verify/SKILL.md)                                 |
+| PR 作成前の差分や修正コミットを、独立コンテキストの敵対的レビューで審査する                                                      | [1natsu-review](../../skills/1natsu-review/SKILL.md)                                 |
+| リポジトリ固有の検証スキル（`.agents/skills/verify/` 等）を調査・生成し、実機証明まで行う（明示起動のみ）                        | [1natsu-create-verify](../../skills/1natsu-create-verify/SKILL.md)                   |
+| 既存の検証スキルをソース照合とライブ実行で監査し、乖離やハーネス不備を保守する（明示起動のみ）                                   | [1natsu-maintain-verify](../../skills/1natsu-maintain-verify/SKILL.md)               |
 
 ## `1natsu-ship` スイートの全体像（7 スキルの使い分け）
 
