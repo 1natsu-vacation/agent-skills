@@ -32,7 +32,6 @@ The file checks verify that `skill-creator` is available in `.agents/skills/` an
 | [1natsu-commit](./skills/1natsu-commit/SKILL.md)                                 | Git commit best practices built around Conventional Commits                                                                                |
 | [1natsu-create-pr](./skills/1natsu-create-pr/SKILL.md)                           | GitHub pull request creation with local create-pr skill delegation, PR.md rule injection, draft defaults, and evidence-backed descriptions |
 | [1natsu-create-verify](./skills/1natsu-create-verify/SKILL.md)                   | Generates, proves, and delivers a project-local verification skill tailored to the repository's real surfaces                              |
-| [1natsu-document-harness](./skills/1natsu-document-harness/SKILL.md)             | Agent-agnostic harness documentation generation, sync, and audit (including read-only memory audit)                                        |
 | [1natsu-hunk](./skills/1natsu-hunk/SKILL.md)                                     | (experimental) Connects an agent to a live Hunk review session for local diff review                                                       |
 | [1natsu-maintain-verify](./skills/1natsu-maintain-verify/SKILL.md)               | Audits and maintains a project-local verification skill via source checks and live drives without editing product code                     |
 | [1natsu-pair-debug](./skills/1natsu-pair-debug/SKILL.md)                         | Collaborative debugging with human-in-the-loop observation                                                                                 |
@@ -106,15 +105,14 @@ Fetches from `main`. Skills are grouped into plugins so you can install only wha
 
 Plugin skills are namespaced by their plugin name. For example, `1natsu-commit` is invoked as `/1natsu-commit:1natsu-commit`, while the other channels keep the plain `/1natsu-commit` form.
 
-| Plugin                    | Skills                                                                                                                                     |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `1natsu-commit`           | `1natsu-commit`                                                                                                                            |
-| `1natsu-conflicts`        | `1natsu-auto-resolve-conflicts`, `1natsu-pair-resolve-conflicts`                                                                           |
-| `1natsu-document-harness` | `1natsu-document-harness`                                                                                                                  |
-| `1natsu-debug`            | `1natsu-pair-debug`                                                                                                                        |
-| `1natsu-refactor`         | `1natsu-refactor-prose`, `1natsu-rethink`                                                                                                  |
-| `1natsu-hunk`             | `1natsu-hunk` (experimental)                                                                                                               |
-| `1natsu-ship`             | `1natsu-ship`, `1natsu-review`, `1natsu-verify`, `1natsu-create-verify`, `1natsu-maintain-verify`, `1natsu-create-pr`, `1natsu-pr-steward` |
+| Plugin             | Skills                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `1natsu-commit`    | `1natsu-commit`                                                                                                                            |
+| `1natsu-conflicts` | `1natsu-auto-resolve-conflicts`, `1natsu-pair-resolve-conflicts`                                                                           |
+| `1natsu-debug`     | `1natsu-pair-debug`                                                                                                                        |
+| `1natsu-refactor`  | `1natsu-refactor-prose`, `1natsu-rethink`                                                                                                  |
+| `1natsu-hunk`      | `1natsu-hunk` (experimental)                                                                                                               |
+| `1natsu-ship`      | `1natsu-ship`, `1natsu-review`, `1natsu-verify`, `1natsu-create-verify`, `1natsu-maintain-verify`, `1natsu-create-pr`, `1natsu-pr-steward` |
 
 ## Structure
 
