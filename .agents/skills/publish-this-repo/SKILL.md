@@ -4,7 +4,7 @@ description: agent-skills リポジトリの公開・デプロイ・リリース
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.4.1"
+  version: "1.4.2"
   internal: true
 ---
 
@@ -122,12 +122,12 @@ gh skill publish .
 | `Version tag`                                   | ステップ4で承認された値（例: `v0.2.0`） |
 | `Generate release notes automatically?`         | `Yes`                                   |
 
-#### 非対話モード（TTY を持たないエージェント環境などで実行する場合）
+#### 非対話モード（エージェント環境や自動化で実行する場合）
 
-ステップ4でユーザーの承認を得たタグを指定して実行する。
+ステップ4でユーザーの承認を得たタグを指定し、`GH_PROMPT_DISABLED=1` を付けて実行する。PTY を割り当てるエージェント環境では、`--tag` だけでは確認プロンプトが出て待機状態になる場合があるためである（gh v2.108.0 で確認）。
 
 ```bash
-gh skill publish --tag vX.Y.Z .
+GH_PROMPT_DISABLED=1 gh skill publish --tag vX.Y.Z .
 ```
 
 ### 6. 公開結果を確認する
@@ -159,7 +159,7 @@ immutable release であっても削除自体はできる。ただし削除後�
 
 1. ステップ1と同様にリポジトリ設定の immutability が有効か確認する（無効なら有効化する）。
 2. 該当 Release とタグを削除する: `gh release delete vX.Y.Z --cleanup-tag --yes`
-3. 同バージョンで再公開する: `gh skill publish --tag vX.Y.Z .`
+3. 同バージョンで再公開する: `GH_PROMPT_DISABLED=1 gh skill publish --tag vX.Y.Z .`
 4. ステップ6と同様に `gh release view vX.Y.Z --json isImmutable --jq '.isImmutable'` が `true` を返すことを確認する。
 
 ## トラブルシューティング
@@ -175,6 +175,7 @@ immutable release であっても削除自体はできる。ただし削除後�
 | 公開後の Release が `isImmutable: false`                            | リポジトリ設定の immutability が Release 作成より後に有効化されたケース。「既存リリースを immutable 化する」手順で再公開する                                                                                                                                                                                                 |
 | 利用者から「最新が反映されない」と報告された                        | (a) 最新 Release を作成済みか確認する（`gh skill install` は Release タグを取得）。(b) 利用経路が `npx skills add` / `apm install` / `/plugin` ならいずれもデフォルトブランチ追従で Release 不要のため、反映タイミングを確認する                                                                                             |
 | 利用者から「Claude Code plugin を更新しても変わらない」と報告された | (a) セッション中の変更反映には `/reload-plugins` が必要。(b) third-party marketplace の auto-update は既定オフのため `/plugin marketplace update 1natsu` を案内する。(c) `marketplace.json` に `version` を書いていないか確認する（書くと SHA 追従が止まる。[AGENTS.md](../../../AGENTS.md)「marketplace.json の規約」参照） |
+| `--tag` 指定でも確認プロンプトで止まる                              | PTY が割り当てられる環境では `gh` が対話確認を出す場合がある。`GH_PROMPT_DISABLED=1 gh skill publish --tag vX.Y.Z .` でプロンプトを無効化して実行する                                                                                                                                                                        |
 
 ## 参考資料
 
