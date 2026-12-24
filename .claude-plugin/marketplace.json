@@ -18,23 +18,11 @@
     {
       "name": "1natsu-conflicts",
       "source": "./",
-      "description": "Git conflict resolution, either fully autonomous or paired with a human.",
+      "description": "Autonomous git conflict resolution guided by commit history, intent preservation, and project validation.",
       "category": "engineering",
       "license": "MIT",
       "keywords": ["git", "merge-conflict", "rebase"],
-      "skills": [
-        "./skills/1natsu-auto-resolve-conflicts",
-        "./skills/1natsu-pair-resolve-conflicts"
-      ]
-    },
-    {
-      "name": "1natsu-debug",
-      "source": "./",
-      "description": "Collaborative debugging with human-in-the-loop observation.",
-      "category": "engineering",
-      "license": "MIT",
-      "keywords": ["debugging", "pair-debugging"],
-      "skills": ["./skills/1natsu-pair-debug"]
+      "skills": ["./skills/1natsu-auto-resolve-conflicts"]
     },
     {
       "name": "1natsu-refactor",
@@ -84,6 +72,7 @@
   "renames": {
     "1natsu-error-handling": null,
     "1natsu-pr": "1natsu-ship",
-    "1natsu-document-harness": null
+    "1natsu-document-harness": null,
+    "1natsu-debug": null
   }
 }

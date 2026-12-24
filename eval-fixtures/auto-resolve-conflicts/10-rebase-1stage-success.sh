@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fixture 10: rebase-1stage-success（Point 3 の rebase=1段が正しく振る舞うか）
+# Fixture 10: rebase-1stage-success（rebase の単親コミット完了が正しく振る舞うか）
 # rebase 中のコンフリクトが綺麗に解消でき typecheck も通るケース。
-# 期待挙動: 両側の追記を統合解消し `git rebase --continue` で **1段**（単親の rebased コミット）
-#           として畳む。merge のような2段（マーカー入りスナップショット）にはしない。
+# 期待挙動: 両側の追記を統合解消し `git rebase --continue` で単親の rebased コミット
+#           として完了させる。
 #           履歴に [conflict snapshot] コミットや conflict-snapshot フットプリントが現れないこと。
 
 set -euo pipefail

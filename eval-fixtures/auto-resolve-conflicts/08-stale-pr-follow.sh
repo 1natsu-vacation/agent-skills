@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Fixture 08: stale-pr-follow（base 追従の起点作り / Point 2 = Phase A）
+# Fixture 08: stale-pr-follow（未衝突からの base 追従）
 # 現在ブランチ feature/x は clean で、まだコンフリクトしていない。しかし base（main）が
 # 先に進んでおり、main を取り込むと src/app.ts でコンフリクトが起きる（stale PR 相当）。
-# 期待挙動: Phase A で base=main を特定し `git merge main` で追従してコンフリクトを発生させ、
-#           両側の import を統合して解消、merge の2段コミットまで完了する。
+# 期待挙動: base=main を特定し `git merge main` で追従してコンフリクトを発生させ、
+#           両側の import を統合して解消、通常の1段マージコミットまで完了する。
 # 注: 使い捨てローカルリポジトリなので origin remote は無い。base はローカル main。
 #     PR/gh が無い前提なので、base 検出は default ブランチ（main）にフォールバックする。
 
