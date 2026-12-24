@@ -85,7 +85,7 @@ metadata:
 
 - **常設の静的検査（Layer 1）**: `bun run preflight` がローカル品質を検証する。内訳は `lint`（`lint:skills` / `lint:code` / `lint:text`）・`typecheck`・`format:check`・`test` である。出荷可否の検証ゲートは `bun run verify <subcommand>`（`static` は `preflight` + `claude plugin validate .`）が担う。`lint:skills` は frontmatter、`marketplace.json`、`README.md`、相対リンク、配布スキルへの意図しない Claude Code 固有要素の混入などを検査する。
 - **動的 Eval（Layer 2）**: `anthropics/skills` の `skill-creator` を汎用スキルとして利用する。テスト実行・採点・比較・集計・HTML ビューアはエージェント非依存の手順と純粋 Python で動作する。`claude -p` に依存する Description Optimization（`scripts/run_loop.py`）のみ Claude Code 限定の任意ステップとして扱う。
-  - **復元と更新**: 外部スキルは `skills-lock.json` で pin して管理する。復元は[開発環境のセットアップ](#開発環境のセットアップ)を参照する。更新時は配布対象 `skills/` への誤 symlink を防ぐため、対象エージェントを明示する。具体的には `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように実行する。
+  - **復元と更新**: 外部スキルは `skills-lock.json` で pin して管理する。復元は[開発環境のセットアップ](#開発環境のセットアップ)を参照する。更新時は配布対象 `skills/` への誤 symlink を防ぐため、対象エージェントを明示する。具体的には `bun x skills add anthropics/skills --skill skill-creator -a claude-code antigravity codex -y` のように実行する。復元や更新で `skills-lock.json` のキー順（ソート）だけが変わった場合は、そのままコミットしてよい。
   - **実行**: スキル本体は `skills/<name>/SKILL.md`、eval 定義は `evals/<name>/evals.json` を指定し、`skill-creator` の手順でテスト実行・ベンチマーク集計・レビューを進める。
 
 ### Eval 資産の配置ルール
@@ -98,7 +98,7 @@ metadata:
 
 ### 比較 eval の設計知見
 
-有能な executor は旧版スキルでも即興でギャップを埋めて正解に到達しうる。そのため、新旧スキルの挙動差を測るアサーションは、executor が即興できない**手続き的・構造的要素**（例: 2段コミット規約）に置く。挙動差が出なくても、正しい手順の明示化・bail-out 規律・弱い executor への恩恵はスキル変更の正当化理由として別途成立する。
+有能な executor は旧版スキルでも即興でギャップを埋めて正解に到達しうる。そのため、新旧スキルの挙動差を測るアサーションは、executor が即興できない**手続き的・構造的要素**（例: 停止条件や必須出力の規約）に置く。挙動差が出なくても、正しい手順の明示化・bail-out 規律・弱い executor への恩恵はスキル変更の正当化理由として別途成立する。
 
 ## 配布チャネルとマニフェスト運用
 
