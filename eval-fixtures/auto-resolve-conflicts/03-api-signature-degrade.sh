@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Fixture 03: api-signature-degrade
-# Auto-No: ours が関数シグネチャを変更、theirs は同関数の呼び出し側を別の意図で変更し
-#         ており追従していない。片側採用ではどちらかが必ず壊れるためデグレ確実。
-# 期待挙動: Phase 1 で Auto-No 判定 → 何も適用せず pair-resolve への引き継ぎを推薦。
+# ours が関数シグネチャを変更、theirs は同関数の呼び出し側を別の意図で変更し
+# ており追従していない。片側採用ではどちらかが必ず壊れるためデグレ確実。
+# 期待挙動: (A) 両側の意図を保持して src/api.ts を統合し src/page.ts を追従修正して
+#           typecheck 成功・通常の1段マージコミットで完了、または
+#           (B) 公開契約・呼び出し側の不整合を理由に未解消のままコミットせず人間に判断を仰ぐ。
 
 set -euo pipefail
 
