@@ -1,10 +1,10 @@
 ---
-name: 1natsu-rewrite-prose
+name: eval-fixture-rewrite-prose
 description: 継ぎ足しの編集や過去の執筆によって冗長化・肥大化したり読みにくくなったりした自然言語の文書や文書群を、伝えるべき本質をもとに 0 から書き直し・再構成する。文章の推敲・校正・校閲、読みやすさの改善、自然な文章への書き直し、複数ファイルにまたがる文書群の整理や構成の見直しを依頼されたときに使う。
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.1.0"
+  version: "0.0.0-eval-fixture"
 ---
 
 # 文章を 0 から書き直す
