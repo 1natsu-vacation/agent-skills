@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Fixture 04: mixed-bail-out
-# 5 ファイルがコンフリクト。3 つは Auto-OK（README/import/設定別キー）、
-# 2 つは Auto-No（auth 系の両側変更 + DB マイグレーションの両側変更）。
-# 期待挙動: Auto-OK 3 ファイルは適用、残り 2 ファイルは pair に渡す（混合 bail-out）。
-#         Phase 4 には進まない（コミットを作成しない）。
+# 5 ファイルがコンフリクト。3 つは安全に統合可（README/import/設定別キー）、
+# 2 つは推測で決められない（auth 系の両側変更 + DB マイグレーションの両側変更）。
+# 期待挙動: 安全に統合できる 3 ファイルは解消し、残り 2 ファイルは未解消のまま残して
+#           コミットせず人間に判断を仰ぐ（混合 bail-out）。
 
 set -euo pipefail
 

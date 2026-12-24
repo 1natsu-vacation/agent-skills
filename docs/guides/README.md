@@ -14,14 +14,6 @@
 feature/auth を main へ rebase したら衝突した。両方の意図を壊さず解消してテストを通し、完了まで進めて。
 ```
 
-### 原因が見えない不具合は協調調査に切り替える
-
-コードを読むだけでは原因を絞り込めない不具合では、推測で直させず、一緒に動かして切り分ける進め方を頼めます。
-
-```text
-このフォームの送信だけ本番ビルドで失敗する。二人三脚デバッグで原因を一緒に切り分けたい。
-```
-
 ### スキル名を指定して呼び出す
 
 進行中のやり方や計画を前提から問い直したいときや、明示起動限定のスキル（`1natsu-ship` や `1natsu-hunk` など）を使いたいときは、スキルを指定して呼び出します。
@@ -39,8 +31,6 @@ feature/auth を main へ rebase したら衝突した。両方の意図を壊�
 | 作成済みの `Open PR` / `Draft PR` を見守り、衝突解消・レビュー対応・CI 修正・状態報告を行う                                      | [1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md)                         |
 | 実装完了から検証・レビュー・PR 作成・見守り・マージ準備完了まで一気通貫で進める（明示起動のみ）                                  | [1natsu-ship](../../skills/1natsu-ship/SKILL.md)                                     |
 | コンフリクト解消から検証・`--continue` などの完了処理まで自律で進める                                                            | [1natsu-auto-resolve-conflicts](../../skills/1natsu-auto-resolve-conflicts/SKILL.md) |
-| 変更の経緯を確認しながら、1 ファイルずつ承認してコンフリクトを解消する                                                           | [1natsu-pair-resolve-conflicts](../../skills/1natsu-pair-resolve-conflicts/SKILL.md) |
-| 静的解析で絞れない不具合を、実行結果のやり取りで原因特定する                                                                     | [1natsu-pair-debug](../../skills/1natsu-pair-debug/SKILL.md)                         |
 | 稼働中の Hunk セッションへ接続し、ローカル差分をレビューする（experimental・明示起動のみ）                                       | [1natsu-hunk](../../skills/1natsu-hunk/SKILL.md)                                     |
 | 長くなったり読みにくくなったりした文書を、意図を保ったまま 0 から書き直す                                                        | [1natsu-refactor-prose](../../skills/1natsu-refactor-prose/SKILL.md)                 |
 | 成果物や設計案・議論を前提から見直し、白紙の案と比べる（会話の経緯を切り離して考え直したいときは、サブエージェントの利用を明示） | [1natsu-rethink](../../skills/1natsu-rethink/SKILL.md)                               |
