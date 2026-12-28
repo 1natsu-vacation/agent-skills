@@ -13,6 +13,7 @@ import path from "node:path";
 import type { PrepareResult } from "../../skills/1natsu-review/scripts/prepare-review/types.mts";
 import { TEMP_FILE_PREFIX } from "../../skills/1natsu-review/scripts/prepare-review/types.mts";
 import { main } from "../../skills/1natsu-review/scripts/prepare-review/cli.mts";
+import { buildReviewContext } from "../../skills/1natsu-review/scripts/prepare-review/review-md.mts";
 
 const SCRIPT_PATH = path.resolve(
   import.meta.dir,
@@ -269,22 +270,33 @@ describe("ReportNotice[] ordering and edge cases", () => {
   it("excludes untracked review-md notices on no-changes, keeping only untracked-ignored", () => {
     const stubSections = makeStubSectionsDir();
     const outDir = makeTempDir("review-out-");
+    const bare = makeTempDir("review-untrusted-bare-");
+    git(bare, "init", "--bare", "-b", "main");
+    const seed = initRepoWithFeature({ "REVIEW.md": "rule\n", "a.ts": "1\n" });
+    git(seed, "checkout", "main");
+    git(seed, "remote", "add", "origin", bare);
+    git(seed, "push", "-u", "origin", "main");
+
     const repo = makeTempDir("review-untrusted-empty-");
-    git(repo, "init", "-b", "develop");
+    git(repo, "clone", bare, ".");
     git(repo, "config", "user.name", "Test User");
     git(repo, "config", "user.email", "test@example.com");
     git(repo, "config", "commit.gpgsign", "false");
-    writeFiles(repo, { "REVIEW.md": "rule\n", "a.ts": "1\n" });
-    git(repo, "add", ".");
-    git(repo, "commit", "-m", "init");
+    git(repo, "remote", "set-head", "origin", "--delete");
     git(repo, "checkout", "-b", "feature");
 
+    // Precondition check: diffBaseRef resolves to origin/main while trustSource is untrusted (contained)
+    const ctx = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: null,
+      targetSpec: null,
+    });
+    expect(ctx.trustSource).toBe("untrusted");
+    expect(ctx.diffBaseRef).toBe("origin/main");
+    expect(ctx.reviewMdStatus).toBe("contained");
+
     // 0 untracked -> notices: []
-    const res0 = runCliInProc(
-      ["--base", "develop", "--out-dir", outDir],
-      repo,
-      stubSections,
-    );
+    const res0 = runCliInProc(["--out-dir", outDir], repo, stubSections);
     expect(res0.exitCode).toBe(0);
     const p0 = JSON.parse(res0.stdout) as PrepareResult;
     expect(p0).toEqual({
@@ -295,11 +307,7 @@ describe("ReportNotice[] ordering and edge cases", () => {
 
     // 2 untracked -> only untracked-ignored
     writeFiles(repo, { "u1.ts": "1\n", "nested/u2.ts": "2\n" });
-    const res2 = runCliInProc(
-      ["--base", "develop", "--out-dir", outDir],
-      repo,
-      stubSections,
-    );
+    const res2 = runCliInProc(["--out-dir", outDir], repo, stubSections);
     expect(res2.exitCode).toBe(0);
     const p2 = JSON.parse(res2.stdout) as PrepareResult;
     expect(p2.status).toBe("no-changes");
@@ -496,17 +504,28 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
     ]);
     cleanupResultPaths(pStdFc);
 
+    const repoWithReviewMd = initRepoWithFeature(
+      { "REVIEW.md": "# rules\n", "src/a.ts": "1\n" },
+      { "src/a.ts": "2\n" },
+    );
     const deepNoFc = runCliInProc(
       ["--effort", "deep", "--no-fact-check", "--out-dir", outDir],
-      repo,
-      stubSections,
+      repoWithReviewMd,
     );
     expect(deepNoFc.exitCode).toBe(0);
     const pDeepNoFc = JSON.parse(deepNoFc.stdout) as PrepareResult;
     expect(pDeepNoFc.status).toBe("ready");
     if (pDeepNoFc.status !== "ready") throw new Error("expected ready");
     expect(pDeepNoFc.meta.effort).toBe("deep");
+    expect(pDeepNoFc.meta.reviewMdStatus).toBe("applied");
     expect(pDeepNoFc.execution.hops).toBe(1);
+    const deepNoFcPrompt = readFileSync(
+      pDeepNoFc.execution.finderPromptPath,
+      "utf8",
+    );
+    expect(deepNoFcPrompt).toContain("最終選別段階");
+    expect(deepNoFcPrompt).toContain("--include-pre-existing / --include-nits");
+    expect(deepNoFcPrompt).toContain("最終レポート出力契約");
     cleanupResultPaths(pDeepNoFc);
 
     const rrDeep = runCliInProc(
@@ -622,6 +641,61 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
     expect(prompt).toContain("未解消");
     expect(prompt).not.toContain("git diff HEAD..HEAD");
     cleanupResultPaths(parsed);
+  });
+
+  it("wires all 4 combinations of --include-nits and --include-pre-existing through main()", () => {
+    const outDir = makeTempDir("review-out-");
+    const repo = initRepoWithFeature(
+      { "src/a.ts": "1\n" },
+      { "src/a.ts": "2\n" },
+    );
+
+    const combos: Array<{
+      args: string[];
+      mustContain: string;
+      mustNotContain: string[];
+    }> = [
+      {
+        args: [],
+        mustContain:
+          "（通常の Pre-existing / Nit は既定で非表示。含める場合は --include-pre-existing / --include-nits）",
+        mustNotContain: [],
+      },
+      {
+        args: ["--include-nits"],
+        mustContain:
+          "（通常の Pre-existing は既定で非表示。含める場合は --include-pre-existing）",
+        mustNotContain: ["Pre-existing / Nit", "通常の Nit は既定で非表示"],
+      },
+      {
+        args: ["--include-pre-existing"],
+        mustContain:
+          "（通常の Nit は既定で非表示。含める場合は --include-nits）",
+        mustNotContain: [
+          "Pre-existing / Nit",
+          "通常の Pre-existing は既定で非表示",
+        ],
+      },
+      {
+        args: ["--include-nits", "--include-pre-existing"],
+        mustContain: "フィルタ注記行は出力しない",
+        mustNotContain: ["既定で非表示。含める場合は"],
+      },
+    ];
+
+    for (const combo of combos) {
+      const res = runCliInProc([...combo.args, "--out-dir", outDir], repo);
+      expect(res.exitCode).toBe(0);
+      const parsed = JSON.parse(res.stdout) as PrepareResult;
+      expect(parsed.status).toBe("ready");
+      if (parsed.status !== "ready") throw new Error("expected ready");
+      const prompt = readFileSync(parsed.execution.finderPromptPath, "utf8");
+      expect(prompt).toContain(combo.mustContain);
+      for (const forbidden of combo.mustNotContain) {
+        expect(prompt).not.toContain(forbidden);
+      }
+      cleanupResultPaths(parsed);
+    }
   });
 });
 

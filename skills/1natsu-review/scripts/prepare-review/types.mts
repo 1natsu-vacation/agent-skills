@@ -91,13 +91,29 @@ export interface ReviewContext {
 export interface EffortConfig {
   readonly pass1Cap: number;
   readonly finalCap: number;
+  readonly perAngleCap: number | null;
   readonly defaultFactCheck: boolean;
 }
 
 export const EFFORT_CONFIGS: Readonly<Record<EffortLevel, EffortConfig>> = {
-  quick: { pass1Cap: 4, finalCap: 4, defaultFactCheck: false },
-  standard: { pass1Cap: 10, finalCap: 25, defaultFactCheck: false },
-  deep: { pass1Cap: 15, finalCap: 25, defaultFactCheck: true },
+  quick: {
+    pass1Cap: 4,
+    finalCap: 4,
+    perAngleCap: null,
+    defaultFactCheck: false,
+  },
+  standard: {
+    pass1Cap: 10,
+    finalCap: 25,
+    perAngleCap: 6,
+    defaultFactCheck: false,
+  },
+  deep: {
+    pass1Cap: 15,
+    finalCap: 25,
+    perAngleCap: 8,
+    defaultFactCheck: true,
+  },
 };
 
 export const EFFORT_ALIASES: Readonly<Record<string, EffortLevel>> = {
