@@ -11,14 +11,14 @@
 
 `skills/1natsu-review/scripts/prepare-review/` 配下を責務別の `.mts` モジュールへ分割する。
 
-| ファイル             | 責務                                                                                                                                                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prepare-review.mts` | CLI エントリポイント。各解決ステップを呼び出し、`PrepareResult` を単一 JSON として stdout へ出力する                                                                                                       |
-| `cli.mts`            | CLI 引数のパース、排他・範囲バリデーション、`--help` 正本テキストの出力                                                                                                                                    |
-| `types.mts`          | `ReviewContext`、`PrepareResult`、`ExecutionPlan`、`ReportNotice`、`UntrackedFilesState`、`PrepareMeta`、`SkippedReviewFile` 等の型定義                                                                    |
-| `git.mts`            | リモート・カレントブランチ検出、`diffBaseRef` / `trustedBaseSha` 解決、`--target` 判定と PR 番号/URL 拒否（P3）、変更ファイル一覧取得、未追跡ファイル計測                                                  |
-| `review-md.mts`      | `trustedBaseSha` ツリーの `git ls-tree` / `git cat-file` 検査、ルート `REVIEW.md` と `@include` 解析、サブディレクトリ `REVIEW.md` 解決・除外 31 語判定、プロジェクト指示ファイルの列挙と symlink 重複排除 |
-| `compose.mts`        | `sections/*.md` の読み込み、条件に応じた配列 Concat によるプロンプト合成、`$TMPDIR` / `--out-dir` への一時ファイル書き出し                                                                                 |
+| ファイル             | 責務                                                                                                                                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prepare-review.mts` | `#!/usr/bin/env node` を備えた薄いエントリシム。`cli.mts` の `main()` を呼び出し、終了コードを設定する                                                                                                           |
+| `cli.mts`            | CLI 引数パース（`-h` / `--help` 含む）、排他・範囲バリデーション、`USAGE_TEXT` 出力、`runPrepare` / `main` による前処理オーケストレーション、stdout JSON 出力と終了コード制御                                    |
+| `types.mts`          | `ReviewContext`、`PrepareResult`、`ExecutionPlan`、`ReportNotice`、`UntrackedFilesState`、`PrepareMeta`、`SkippedReviewFile` 等の型定義および定数・ヘルパー                                                      |
+| `git.mts`            | Git 状態・ベース解決、`--target` 判定と PR 拒否（P3）、未追跡計測、`trustedBaseSha` ツリー検査（`inspectTreeEntry` / `getBlobSizeBytes` / `readBlobContent`）、指示ファイル列挙（`collectInstructionFilePaths`） |
+| `review-md.mts`      | `git.mts` のツリー検査と指示ファイル列挙を呼び出して `ReviewContext` を構築し、ルート `REVIEW.md`・`@include`・サブディレクトリ `REVIEW.md`・除外 31 語・封じ込め判定をまとめる                                  |
+| `compose.mts`        | `sections/*.md` の読み込み、条件に応じた配列 Concat によるプロンプト合成、`notices` 構築、`$TMPDIR` / `--out-dir` への一時ファイル書き出し                                                                       |
 
 ### プロンプト断片 `sections/*.md`（12 ファイル）
 
@@ -57,19 +57,21 @@ CLI 引数仕様の唯一の正本は `--help` とし、[SKILL.md](../../../skil
 | `--include-pre-existing`           | フラグ                                                                             | OFF（全 effort 直交・案 B1）                                | 既定非表示の通常 `Pre-existing` を表示対象へ追加                                                                    |
 | `--focus <text>`                   | 自由記述                                                                           | なし                                                        | ユーザー指定の注目観点メモをプロンプトへ注入                                                                        |
 | `--out-dir <dir>`                  | ディレクトリパス                                                                   | `$TMPDIR`                                                   | 生成プロンプトの出力先上書き                                                                                        |
-| `--help`                           | フラグ                                                                             | —                                                           | 全対応フラグ・直交性の組み立て例・終了コードを表示                                                                  |
+| `-h`, `--help`                     | フラグ                                                                             | —                                                           | 全対応フラグ・直交性の組み立て例・終了コードを表示                                                                  |
 
 - `--fix` と `--comment` は不採用（案 F1）であり、未知フラグとして非 0 終了する。
 - `--rereview --effort deep`（`--fact-check` 未指定）と `--rereview --no-fact-check` はエラーにせず、`execution.hops: 1` で正常実行する。
 
 ### 終了コード仕様
 
-- **`0`**:
-  - `--help` 表示時（ヘルプテキストを出力）。
-  - 準備が正常に完了したとき（余計なログや ANSI エスケープを一切含まない単一の有効な JSON `PrepareResult` を stdout へ出力）。
-- **非 `0`**:
-  - 引数不正、未知フラグ（`--fix` / `--comment` 含む）、`--rereview --fact-check` 同時指定、明示 `--base` の解決不能、差分ベース未解決かつ `--target` 省略、PR 番号/URL 指定（P3）、差分取得不能。
-  - stderr にエラー理由（必要に応じ `--help` 案内や安全チェックアウト案内）を出力し、**stdout は完全に空**とする（壊れた JSON を吐かない）。
+- **`0`（正常終了）**:
+  - `-h` / `--help` 表示時（ヘルプテキストを出力）。
+  - `status: "no-changes"` または `status: "ready"` で準備が完了したとき（余計なログや ANSI エスケープを一切含まない単一の有効な JSON `PrepareResult` を stdout へ出力）。
+- **`1`（実行時・前提条件エラー）**:
+  - 明示 `--base` の解決不能、PR 番号/URL 指定（P3）、差分ベース未解決かつ `--target` 省略、差分取得や git / I/O エラー。
+- **`64`（CLI 利用エラー）**:
+  - 未知フラグ（`--fix` / `--comment` 含む）、不正なオプション値、`--rereview --fact-check` 同時指定などの排他違反。
+- 非 `0`（`1` / `64`）終了時は、stderr にエラー理由（必要に応じ `--help` 案内や安全チェックアウト案内）を出力し、**stdout は完全に空**とする（壊れた JSON を吐かない）。
 
 ## データ型契約
 
@@ -106,6 +108,8 @@ interface ReviewContext {
   trustedBaseSha: string | null;
   trustSource: TrustSource;
   targetKind: TargetKind;
+  targetSpec: string | null;
+  diffEmpty: boolean;
   reviewMdStatus: ReviewMdStatus;
   reviewMdWarning: string | null; // 内部専用。PrepareResult トップレベルや meta へは露出しない
   rootReviewCommands: string[];
