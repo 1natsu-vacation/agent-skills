@@ -37,8 +37,8 @@ The file checks verify that `skill-creator` is available in `.agents/skills/` an
 | [1natsu-pr-steward](./skills/1natsu-pr-steward/SKILL.md)                         | Autonomous Open PR / Draft PR stewardship covering conflict resolution, review triage, CI fixing, and status reporting                     |
 | [1natsu-refactor-prose](./skills/1natsu-refactor-prose/SKILL.md)                 | Zero-base refactoring and restructuring for prose documents and document sets                                                              |
 | [1natsu-rethink](./skills/1natsu-rethink/SKILL.md)                               | Reconsider an existing result or plan from its goals, constraints, and current evidence                                                    |
-| [1natsu-review](./skills/1natsu-review/SKILL.md)                                 | Read-only fresh-context adversarial code review with base-branch REVIEW.md tamper resistance                                               |
-| [1natsu-ship](./skills/1natsu-ship/SKILL.md)                                     | Explicit-only shipping orchestrator chaining verification, review, commit, PR creation, stewardship, and optional auto-merge               |
+| [1natsu-review](./skills/1natsu-review/SKILL.md)                                 | Read-only fresh-context multi-angle code review with trusted-base REVIEW.md tamper resistance and optional independent fact-checking       |
+| [1natsu-ship](./skills/1natsu-ship/SKILL.md)                                     | Explicit-only shipping orchestrator chaining verification, commit, fresh-context review, PR creation, stewardship, and optional auto-merge |
 | [1natsu-verify](./skills/1natsu-verify/SKILL.md)                                 | Evidence-backed change verification prioritizing project-local verify skills and cheap-to-heavy checks                                     |
 
 ## Installation
