@@ -129,7 +129,7 @@
 
 多くのコーディングエージェントはスキル起動前に作業ツリーのプロジェクト指示ファイルをコンテキストへ自動注入する。`REVIEW.md` とは脅威モデルと権限が異なるため、役割を明確に分離する。
 
-- **読み取り元と探索候補配列**: 作業ツリーのルートおよび変更対象（または `path` 指定）の親階層を、ルート → 階層深度昇順 → ASCII 辞書順で探索する。スクリプト（`types.mts`）内の候補配列は `["AGENTS.md", "AGENTS.local.md", "CLAUDE.md", "CLAUDE.local.md"]` に固定する。
+- **読み取り元と探索候補配列**: 作業ツリーのルートおよび変更対象（または `path` 指定）の親階層（ディレクトリ指定時で `.` 以外は当該ディレクトリ自身および全親階層）を、ルート → 階層深度昇順 → ASCII 辞書順で探索する。なお `REVIEW.md` 向けの除外ディレクトリ 31 語（`EXCLUDED_DIRS`）はプロジェクト指示ファイル列挙には適用しない。スクリプト（`types.mts`）内の候補配列は `["AGENTS.md", "AGENTS.local.md", "CLAUDE.md", "CLAUDE.local.md"]` に固定する。
 - **事前列挙・symlink 境界・重複排除**: `prepare-review` が検証済みの実在ファイルパスを `instructionFilePaths` としてプロンプトへ渡し、モデル側の探索コマンドを削減する。通常ファイル（`statSync.isFile()`）のみを対象とし、`realpathSync` がリポジトリルート外を指すリンクや壊れたリンクは除外する。同一ディレクトリ内で複数ファイルが同一実体を指す場合は実体ファイル側を残し、いずれも symlink の場合は候補配列の先頭順を優先する。
 - **ベンダー非依存制約**: 配布スキル配下の Markdown（`SKILL.md`・`sections/*.md`）には特定ベンダー固有語を書かず「プロジェクト指示ファイル」と一般化する（[claude-terms.ts](../../../scripts/validate/rules/claude-terms.ts) 準拠）。ユーザーグローバル指示は、現在のコンテキストにすでに含まれている場合のみ適用し、ホームディレクトリ等を自発探索しない。
 - **適用・省略されるモード**: `quick` effort と `rereview-rebuttal-only` では Conventions を省略し、`instructionFilePaths` をプロンプトへ渡さない。なお `hops: 2`（`quick` 以外）では、Fact-Checker が `[convention]` 候補を実物照合できるよう Hop 2 にも `instructionFilePaths` を渡す。

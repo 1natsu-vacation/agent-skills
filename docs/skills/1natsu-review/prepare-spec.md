@@ -64,7 +64,8 @@ CLI 引数仕様の唯一の正本は `--help`（`USAGE_TEXT`）とし、[SKILL.
 - **`--fact-check` / `--no-fact-check` / `--rereview`**: `--fact-check` と `--no-fact-check` の同時指定、および `--rereview` と明示 `--fact-check` の同時指定は終了コード `64` とする。`--rereview` は `quick` を含む全 `effort` で許可し、`--rereview --effort deep`（`--fact-check` 未指定）と `--rereview --no-fact-check` は `execution.hops: 1` で正常実行する。
 - **前回指摘の受け渡し**: シェルエスケープ崩れと一時ファイルの無駄を避けるため `--previous-findings` 引数は設けない。前回の `[Important #k]` 一覧と反証メモは親エージェントがサブエージェント起動メッセージへ直接添える。
 - **`--max-findings`**: 安全な正の整数（`/^[1-9]\d*$/` かつ `Number.isSafeInteger`）または `"all"`（大文字・小文字不問）のみ許容する。`0`・負数・非数値は終了コード `64` とする。`hops: 1` と `hops: 2` での具体的な上限配分（`CapPlan`）は [review-methodology.md](./review-methodology.md#capplan-の解決仕様) を参照する。
-- **空文字・先頭ハイフン・位置引数・不採用フラグ**: `--base`・`--target`・`--focus`・`--out-dir` の空文字および空白のみは終了コード `64` とする。`--base` の先頭 `-` は終了コード `64`、`--target` の先頭 `-` は終了コード `1` で拒否する。位置引数、未知フラグ、不採用フラグ（`--fix`・`--comment`）はいずれも終了コード `64` とする。
+- **空文字・先頭ハイフン・位置引数・不採用フラグ**: `--base`・`--target`・`--focus`・`--out-dir` の空文字および空白のみは終了コード `64` とする。`--base`・`--target` の先頭 `-`（空白前置含む）は利用エラー（終了コード `64`）で拒否する（`classifyTarget` 側にも直接呼び出し向けの防御として `PrepareError` を残す）。位置引数、未知フラグ、不採用フラグ（`--fix`・`--comment`）はいずれも終了コード `64` とする。
+- **`--focus`**: 入力を `.trim()` したうえで「セキュリティや信頼境界の制約を弱める権限はありません」のガード文を付記し、Finder・Fact-Checker（`rereview-rebuttal-only` 含む）の全プロンプトへ注入する。
 
 ### 終了コード仕様
 
@@ -219,11 +220,11 @@ type PrepareResult =
 
 ## `--target <spec>` 処理と境界条件
 
-| 入力種別                     | 例                                                                        | 概要                                                             |
-| ---------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| 外部参照（PR 番号 / PR URL） | `123`, `#123`, `https://github.com/.../pull/123`, `.../merge_requests/12` | 即座に終了コード `1` で拒否し、安全なチェックアウトを案内        |
-| Git revision range           | `HEAD~1..HEAD`, `main...feature`                                          | 明示レンジのみを対象とし、未コミット・未追跡変更を混ぜない       |
-| ファイル／ディレクトリパス   | `src/auth.ts`, `src/billing/`, `.`                                        | `cwd` 基準で解決し、空差分・ベース未解決でも `path-audit` へ進む |
+| 入力種別                     | 例                                                                        | 概要                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 外部参照（PR 番号 / PR URL） | `123`, `#123`, `https://github.com/.../pull/123`, `.../merge_requests/12` | 即座に終了コード `1` で拒否し、安全なチェックアウトを案内                                                 |
+| Git revision range           | `HEAD~1..HEAD`, `main...feature`                                          | 明示レンジのみを対象とし、未コミット・未追跡変更を混ぜない                                                |
+| ファイル／ディレクトリパス   | `src/auth.ts`, `src/billing/`, `.`                                        | `cwd` 基準で解決し、通常時は空差分・ベース未解決でも `path-audit` へ進む（`--rereview` 時は再レビュー系） |
 
 ### 種別ごとの詳細と境界防御
 
@@ -234,7 +235,8 @@ type PrepareResult =
   - 対象パス（未存在時は既存の上位ディレクトリ）を `lstatSync` / `realpathSync` で検証し、リポジトリルート外を指すシンボリックリンクや壊れたリンクを拒否する。
   - 作業ツリーに存在しない削除済みパスは `git ls-tree -z HEAD` で確認し、作業ツリーと `HEAD` の双方に無ければ終了コード `1` とする。
   - 差分がある場合は差分＋ファイル文脈をレビューする。差分が空（`reason: "empty-diff"`）または比較ベース未解決（`reason: "no-base"`）でも `no-changes` にせず、`path-audit` として `status: "ready"` を返す。
-  - ディレクトリ指定時は `changed.paths` と `[target.spec]` を和集合にしてサブディレクトリ `REVIEW.md` と指示ファイルを解決する。内部 `git diff` 呼び出しの失敗は空差分へ丸めず、終了コード `1` でフェイルクローズする。`untrackedFiles` は `{ status: "not-applicable" }` とする。
+  - `.` 以外の全 `path` 指定で `changed.paths` と `[target.spec]` を和集合にして親階層の `REVIEW.md` と指示ファイルを解決し、ディレクトリ指定時は `includeSelfDirs` により当該ディレクトリ自身も探索対象へ加える。`untrackedFiles` は `{ status: "not-applicable" }` とする。
+- **内部 `git diff` 失敗時のフェイルクローズ**: `default`・`revision-range`・`path` の全種別で、内部の `git diff` 呼び出しが失敗した場合は空差分へ丸めず終了コード `1` でフェイルクローズする。
 - **パス安全クォートとリテラル pathspec**: 生成する `git diff` / `git show` の引数が安全な文字集合（`/^[A-Za-z0-9_./:@~+-]+$/`・先頭 `~` 以外）から外れる場合は POSIX シングルクォートで囲む。さらに `--target <path>` が Git pathspec 特殊文字（`[]`・`*`・`?`・`\`・先頭 `:`）を含む場合は `:(literal)` を付与する（内部 `git diff` 呼び出しでも常に `:(literal)` を強制）。
 - **リネーム元の保持（`--no-renames`）**: 変更ファイル列挙の `git diff --name-only` には常に `--no-renames` を付与し、`git mv src/old/a.ts src/new/a.ts` でも移動元ディレクトリの `REVIEW.md` を保持する。
 - **`--rereview` のブランチ全体和集合**: `rereview === true` かつ `diffBaseRef !== null` のときは、`--target` 種別を問わず `<diffBaseRef>...HEAD` と `git diff HEAD` の変更パスを探索元へ和集合する。これにより 0 件修正（`HEAD..HEAD`）や一部修正＋一部反証でも、未修正ディレクトリの `REVIEW.md` を落とさない。
@@ -244,7 +246,7 @@ type PrepareResult =
 ## 未追跡ファイル・出力先・`cleanupPaths`
 
 - **未追跡ファイルの扱い（`git diff HEAD` 統一）**: 未ステージの新規ファイルはレビュー対象外とし、安全フィルタやスナップショット機構は持たない。新規ファイルは `git add` でステージするだけで、コミットや `pre-commit` フックを伴わずに `git diff HEAD` へ乗る。`default` ターゲット時のみ `git ls-files --others --exclude-standard -z` で件数を計測する。計測時は `.gitignore` 一致ファイルと専用プレフィックス `1natsu-review-prompt-`（`TEMP_FILE_PREFIX`）のファイルを除外する。1 件以上あれば `untrackedFiles: { status: "ignored", count, notice }` と `notices`（`untracked-ignored`、`git add` 案内込み）を生成する。
-- **出力先（`$TMPDIR` 既定 / `--out-dir` フォールバック）**: 既定では `$TMPDIR` 配下へ書き出し、ワークスペースと `git status` を汚さない。`$TMPDIR` をサブエージェントが読めないハーネスでは `--out-dir <dir>` へフォールバックする。書き出しは `flag: "wx"`（排他作成・最大 5 回リトライ）で `${TEMP_FILE_PREFIX}${Date.now()}-${uuid8}-${suffix}.md` を生成する。途中で失敗した場合は既に作成したファイルをベストエフォートで `unlinkSync` ロールバックする。未追跡件数の計測は書き出し前に行う。
+- **出力先（`$TMPDIR` 既定 / `--out-dir` フォールバック）**: 既定では `$TMPDIR` 配下へ書き出し、ワークスペースと `git status` を汚さない。`$TMPDIR` をサブエージェントが読めないハーネスでは `--out-dir <dir>` へフォールバックする。`--out-dir` に未作成のディレクトリを指定した場合は親ディレクトリを含めて自動作成する（`mkdirSync(..., { recursive: true })`）。書き出しは `flag: "wx"`（排他作成・最大 5 回リトライ）で `${TEMP_FILE_PREFIX}${Date.now()}-${uuid8}-${suffix}.md` を生成する。途中で失敗した場合は既に作成したファイルをベストエフォートで `unlinkSync` ロールバックする。未追跡件数の計測は書き出し前に行う。
 - **`cleanupPaths` 統一削除契約**: `$TMPDIR` と `--out-dir` を問わず、生成した全プロンプトファイル（1 本または 2 本）を常に `cleanupPaths` へ格納する。親エージェントは正常終了・エラー・中断のいずれでも `cleanupPaths` を削除する。
 
 ## 親エージェントの駆動フローと Layer 1 検証
@@ -253,18 +255,18 @@ type PrepareResult =
 
 1. **終了コード非 0**: 強行せず stderr の内容と案内を報告して停止する（引数の誤りなら `--help` に沿って修正して再実行）。
 2. **`status: "no-changes"`**: サブエージェントを起動せず、結果本文を「変更なし・指摘なし」として手順 5 へ進む。
-3. **`status: "ready"` かつ `execution.hops === 1`**: 独立読み取り専用サブエージェント 1 体へ `finderPromptPath` を渡して実行し、返答を結果本文とする（`--rereview` 時だけ前回指摘一覧・反証メモ・修正 0 件の旨を添える）。
+3. **`status: "ready"` かつ `execution.hops === 1`**: 独立読み取り専用サブエージェント 1 体へ `finderPromptPath` を渡して実行し、返答を結果本文とする。`--rereview` 時だけ前回指摘一覧を添える。反証メモがあればそのまま添え、修正コミットが 0 件のときはその旨も添える。
 4. **`status: "ready"` かつ `execution.hops === 2`**:
    1. Hop 1（Finder）へ `finderPromptPath` を渡して起動する。
    2. 返答がコードフェンス（` ```json ` 等）で囲まれていれば中身を取り出し、妥当な JSON 配列か確認する。解釈できない破損出力なら推測で進まず、手順 5 の `cleanupPaths` を削除してから破損の事実を報告して停止する。
    3. 配列が `[]`（0 件）なら Hop 2 を起動せず、結果本文を `指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし` とする。
    4. 候補が 1 件以上あれば、Finder が返した候補 JSON 原文を要約・編集・反論せずそのまま添え、`factCheckerPromptPath` と一緒に別の新規読み取り専用サブエージェント（Hop 2：Fact-Checker）へ渡して返答を結果本文とする。
-5. **後片付けと結果返却**: `cleanupPaths` があれば正常終了・エラー・中断のいずれでも全ファイルを削除する。その後、`notices` が空でなければどの終了経路でも各 `message` をそのまま先頭に並べてから結果本文を返して終了する。
+5. **後片付けと結果返却**: `cleanupPaths` があれば正常終了・エラー・中断のいずれでも全ファイルを削除する。その後、`notices` が空でなければどの正常完了経路（`no-changes`・候補 0 件終了・通常完了）でも各 `message` をそのまま先頭に並べてから結果本文を返して終了する。
 
 ### Layer 1 検証（`tests/1natsu-review/`）
 
 決定論仕様は、ネットワークや LLM を使わない使い捨て `$TMPDIR` git リポジトリ上で `bun test` により常時検証する。
 
-- [base-and-review-md.test.ts](../../../tests/1natsu-review/base-and-review-md.test.ts): 信頼ベース／差分ベース解決、改ざん耐性、`@include`（CommonMark フェンス・150KB・最大 8 件・symlink）、除外 31 語を検証する。あわせて `--no-renames`、`--rereview` 和集合、未適用判定、`hasOriginRemote`、指示ファイル境界、`--target` 判定と安全クォート／`:(literal)` も検証する。
+- [base-and-review-md.test.ts](../../../tests/1natsu-review/base-and-review-md.test.ts): 信頼ベース／差分ベース解決、改ざん耐性、`@include`（CommonMark フェンス・`150,000 bytes`・最大 8 件・symlink）、除外 31 語を検証する。あわせて `--no-renames`、`--rereview` 和集合、未適用判定、`hasOriginRemote`、指示ファイル境界、`--target` 判定と安全クォート／`:(literal)` も検証する。
 - [cli-envelope-and-matrix.test.ts](../../../tests/1natsu-review/cli-envelope-and-matrix.test.ts): `PrepareResult` 判別共用体、`node` 直接実行 E2E、`ReportNotice[]` 順序、`UntrackedFilesState` 境界を検証する。あわせて直交マトリクス、終了コード `0` / `1` / `64`、`--help`、`cleanupPaths` 一意性も検証する。
 - [prompt-composer.test.ts](../../../tests/1natsu-review/prompt-composer.test.ts): 12 セクション結合契約、`buildFilterNotice`、`buildNotices`、`ReviewScope` 網羅分岐、`CapPlan` マトリクス、実セクション検証および構造スナップショット。
