@@ -138,7 +138,7 @@ interface ReviewContext {
 ### `ReviewScope` と `CapPlan` の解決ルール
 
 - **`ReviewScope`（4 値判別共用体）**: 生のフラグ群を各関数で場当たり `if` 分岐せず、`buildReviewContext` が 1 箇所で不変の `scope` を構築する。プロンプト合成時は Finder 用（`buildFinderTargetBlock`）と Fact-Checker 用（`buildFactCheckerTargetBlock`）を分離し、全バリアントを網羅的に扱う。
-  - `--rereview` 時: 差分空なら `rereview-rebuttal-only`（探索セクション `effort-quick.md` / `angles-*.md` / `gap-sweep.md` を省略）、差分ありなら `rereview-diff`。
+  - `--rereview` 時: 差分ありなら `rereview-diff`、差分空なら `rereview-rebuttal-only` とする。後者では探索セクション（`effort-quick.md` / `angles-*.md` / `gap-sweep.md`）、プロジェクト指示ファイル候補ブロック、Pass 1／各観点／最終合計の上限行を省略する。
   - 通常時: `path` 指定かつ `diffBaseRef === null` なら `path-audit`（`reason: "no-base"`。空差分と誤認させない）、`path` 指定かつ差分空なら `path-audit`（`reason: "empty-diff"`）、それ以外は `diff`。
 - **`CapPlan`（`resolveCaps(effort, hops, maxFindings)`）**:
   - `hops: 1`: `quick` は `N` / `all` を直接適用（`perAngle: null`）。`standard` / `deep` は `pass1 = min(default, N)`（`all` 時は `default`）、`perAngle = min(default, pass1)`、`total = final = N | null | default`。

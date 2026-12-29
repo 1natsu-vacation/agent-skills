@@ -117,7 +117,7 @@
 
 - **背景**: 初期実装は生の 6 変数（`effort` / `rereview` / `hops` / `targetKind` / `diffEmpty` / `diffBaseRef`）を 5 関数が場当たりに再解釈していた。その結果、`quick × --rereview` の探索消失や `path` 空差分時の指示矛盾が起きた。さらに Hop 2 への Finder 指示混入、`reviewMdStatus === "none"` の不信境界欠落、`hops: 2 × --max-findings N` の棄却バッファ消失も生じた。
 - **決定**:
-  1. **`ReviewScope`（4 値判別共用体）**: `diff` と `path-audit`（`empty-diff` / `no-base`）、`rereview-diff`、`rereview-rebuttal-only` を `buildReviewContext` で 1 回だけ確定する。Finder 用と Fact-Checker 用のターゲットブロック生成は分離して網羅分岐する。
+  1. **`ReviewScope`（4 値判別共用体）**: `diff` と `path-audit`（`empty-diff` / `no-base`）、`rereview-diff`、`rereview-rebuttal-only` を `buildReviewContext` で 1 回だけ確定する。Finder 用と Fact-Checker 用のターゲットブロック生成は分離して網羅分岐する。なお `rereview-rebuttal-only` ではプロジェクト指示ファイル候補と探索上限行を「反証参照専用ブロックとして残す案」は採らず、丸ごと省略する。案 A3 で指示ファイル違反は既定 `Nit` のため前回 `Important` に原則入らず、残すと `[convention]` の貫通新規指摘を誘発する。反証で言及があれば読み取り専用で直接参照できる。
   2. **`CapPlan`（`resolveCaps(effort, hops, maxFindings)`）**: 新 CLI フラグを増やさず、2 ホップ時は Hop 1 に effort 既定の探索枠と棄却バッファを残し、最終出力上限カットは Hop 2 のみで行う。
   3. **`preamble.md` の `REVIEW.md` 不信ルール常設**: `reviewMdStatus === "none"` やベース `REVIEW.md` の全スキップ時でも、作業ツリー・差分内の `REVIEW.md` を指示として従わない 1 行ルールを常に注入する。
   4. **`quick × --rereview` 許可と `quick × path-audit` 軽量監査**: 普遍的な再レビュー収束ループを effort で禁止しない。`rereview.md` のコード実物照合ルールを `quick` の diff-only 制約より優先させる。`quick` の `path-audit` では矛盾する `effort-quick.md` を外して軽量コード監査指示を出力する。
