@@ -213,8 +213,17 @@ export function resolveCaps(
   maxFindings: number | "all" | null,
 ): { pass1Cap: number | null; finalCap: number | null } {
   const cfg = EFFORT_CONFIGS[effort];
+  if (effort === "quick") {
+    if (maxFindings === "all") {
+      return { pass1Cap: null, finalCap: null };
+    }
+    if (maxFindings !== null) {
+      return { pass1Cap: maxFindings, finalCap: maxFindings };
+    }
+    return { pass1Cap: cfg.pass1Cap, finalCap: cfg.finalCap };
+  }
   if (maxFindings === "all") {
-    return { pass1Cap: null, finalCap: null };
+    return { pass1Cap: cfg.pass1Cap, finalCap: null };
   }
   if (maxFindings !== null) {
     return {

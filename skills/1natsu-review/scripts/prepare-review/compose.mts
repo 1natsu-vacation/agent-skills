@@ -181,17 +181,27 @@ function buildFinderCapsBlock(
   rereview: boolean,
 ): string {
   const lines = ["## 実行パラメータ（上限）"];
-  const rawPerAngle = EFFORT_CONFIGS[effort].perAngleCap;
-  if (rawPerAngle !== null) {
-    const effectivePerAngle =
-      pass1Cap === null ? rawPerAngle : Math.min(rawPerAngle, pass1Cap);
-    lines.push(`- 各観点の目安件数: 最大 ${effectivePerAngle} 件`);
-  }
   const pass1Label = pass1Cap === null ? "上限なし" : `${pass1Cap} 件`;
-  lines.push(`- Pass 1 上限: ${pass1Label}`);
-  if (hops === 1) {
-    const finalLabel = finalCap === null ? "上限なし" : `${finalCap} 件`;
-    lines.push(`- 最終合計上限: ${finalLabel}`);
+  const finalLabel = finalCap === null ? "上限なし" : `${finalCap} 件`;
+  if (effort === "quick") {
+    if (hops === 1) {
+      lines.push(`- 最終合計上限: ${finalLabel}`);
+    } else {
+      lines.push(`- 候補合計上限: ${pass1Label}`);
+    }
+  } else {
+    const rawPerAngle = EFFORT_CONFIGS[effort].perAngleCap;
+    if (rawPerAngle !== null) {
+      const effectivePerAngle =
+        pass1Cap === null ? rawPerAngle : Math.min(rawPerAngle, pass1Cap);
+      lines.push(`- 各観点の目安件数: 最大 ${effectivePerAngle} 件`);
+    }
+    lines.push(`- Pass 1 上限: ${pass1Label}`);
+    if (hops === 1) {
+      lines.push(`- 最終合計上限: ${finalLabel}`);
+    } else {
+      lines.push(`- Pass 2 込み候補合計上限: ${finalLabel}`);
+    }
   }
   if (rereview) {
     lines.push(

@@ -565,7 +565,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
     expect(rrFcErr.stderr).toContain("--help");
   });
 
-  it("caps Pass 1 to --max-findings N when smaller and supports --max-findings all", () => {
+  it("propagates --max-findings accurately across quick, standard, and deep (both hops)", () => {
     const stubSections = makeStubSectionsDir();
     const outDir = makeTempDir("review-out-");
     const repo = initRepoWithFeature(
@@ -573,49 +573,188 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       { "src/a.ts": "2\n" },
     );
 
-    const capped = runCliInProc(
+    // quick: single-pass follows N / "all" directly (no Pass 1 line on hops=1)
+    const quickCases: Array<{ args: string[]; expectedFinal: string }> = [
+      { args: ["--effort", "quick"], expectedFinal: "最終合計上限: 4 件" },
+      {
+        args: ["--effort", "quick", "--max-findings", "2"],
+        expectedFinal: "最終合計上限: 2 件",
+      },
+      {
+        args: ["--effort", "quick", "--max-findings", "10"],
+        expectedFinal: "最終合計上限: 10 件",
+      },
+      {
+        args: ["--effort", "quick", "--max-findings", "all"],
+        expectedFinal: "最終合計上限: 上限なし",
+      },
+    ];
+    for (const qc of quickCases) {
+      const res = runCliInProc(
+        [...qc.args, "--out-dir", outDir],
+        repo,
+        stubSections,
+      );
+      expect(res.exitCode).toBe(0);
+      const parsed = JSON.parse(res.stdout) as PrepareResult;
+      expect(parsed.status).toBe("ready");
+      if (parsed.status !== "ready") throw new Error("expected ready");
+      const prompt = readFileSync(parsed.execution.finderPromptPath, "utf8");
+      expect(prompt).toContain(qc.expectedFinal);
+      expect(prompt).not.toContain("Pass 1 上限");
+      expect(prompt).not.toContain("各観点の目安件数");
+      cleanupResultPaths(parsed);
+    }
+
+    // quick --fact-check --max-findings 10 (hops=2)
+    const qFc = runCliInProc(
       [
         "--effort",
-        "standard",
+        "quick",
+        "--fact-check",
         "--max-findings",
-        "3",
-        "--focus",
-        "check rounding",
+        "10",
         "--out-dir",
         outDir,
       ],
       repo,
       stubSections,
     );
-    expect(capped.exitCode).toBe(0);
-    const pCapped = JSON.parse(capped.stdout) as PrepareResult;
-    expect(pCapped.status).toBe("ready");
-    if (pCapped.status !== "ready") throw new Error("expected ready");
-    const cappedPrompt = readFileSync(
-      pCapped.execution.finderPromptPath,
-      "utf8",
+    expect(qFc.exitCode).toBe(0);
+    const pQFc = JSON.parse(qFc.stdout) as PrepareResult;
+    expect(pQFc.status).toBe("ready");
+    if (pQFc.status !== "ready" || pQFc.execution.hops !== 2)
+      throw new Error("expected ready hops 2");
+    expect(readFileSync(pQFc.execution.finderPromptPath, "utf8")).toContain(
+      "候補合計上限: 10 件",
     );
-    expect(cappedPrompt).toContain("Pass 1 上限: 3 件");
-    expect(cappedPrompt).toContain("最終合計上限: 3 件");
-    expect(cappedPrompt).toContain("check rounding");
-    cleanupResultPaths(pCapped);
+    expect(
+      readFileSync(pQFc.execution.factCheckerPromptPath, "utf8"),
+    ).toContain("最終合計上限: 10 件");
+    cleanupResultPaths(pQFc);
 
-    const unlimited = runCliInProc(
-      ["--effort", "deep", "--max-findings", "all", "--out-dir", outDir],
-      repo,
-      stubSections,
-    );
-    expect(unlimited.exitCode).toBe(0);
-    const pUnlimited = JSON.parse(unlimited.stdout) as PrepareResult;
-    expect(pUnlimited.status).toBe("ready");
-    if (pUnlimited.status !== "ready") throw new Error("expected ready");
-    if (pUnlimited.execution.hops !== 2) throw new Error("expected hops 2");
-    const fcPrompt = readFileSync(
-      pUnlimited.execution.factCheckerPromptPath,
-      "utf8",
-    );
-    expect(fcPrompt).toContain("上限なし");
-    cleanupResultPaths(pUnlimited);
+    // standard: Pass 1 (10, perAngle 6) + Pass 2 (default final 25)
+    const stdCases: Array<{
+      args: string[];
+      perAngle: number;
+      pass1: string;
+      final: string;
+      focus?: string;
+    }> = [
+      {
+        args: ["--effort", "standard"],
+        perAngle: 6,
+        pass1: "10 件",
+        final: "25 件",
+      },
+      {
+        args: [
+          "--effort",
+          "standard",
+          "--max-findings",
+          "3",
+          "--focus",
+          "check rounding",
+        ],
+        perAngle: 3,
+        pass1: "3 件",
+        final: "3 件",
+        focus: "check rounding",
+      },
+      {
+        args: ["--effort", "standard", "--max-findings", "8"],
+        perAngle: 6,
+        pass1: "8 件",
+        final: "8 件",
+      },
+      {
+        args: ["--effort", "standard", "--max-findings", "20"],
+        perAngle: 6,
+        pass1: "10 件",
+        final: "20 件",
+      },
+      {
+        args: ["--effort", "standard", "--max-findings", "all"],
+        perAngle: 6,
+        pass1: "10 件",
+        final: "上限なし",
+      },
+    ];
+    for (const sc of stdCases) {
+      const res = runCliInProc(
+        [...sc.args, "--out-dir", outDir],
+        repo,
+        stubSections,
+      );
+      expect(res.exitCode).toBe(0);
+      const parsed = JSON.parse(res.stdout) as PrepareResult;
+      expect(parsed.status).toBe("ready");
+      if (parsed.status !== "ready") throw new Error("expected ready");
+      const prompt = readFileSync(parsed.execution.finderPromptPath, "utf8");
+      expect(prompt).toContain(`各観点の目安件数: 最大 ${sc.perAngle} 件`);
+      expect(prompt).toContain(`Pass 1 上限: ${sc.pass1}`);
+      expect(prompt).toContain(`最終合計上限: ${sc.final}`);
+      if (sc.focus) expect(prompt).toContain(sc.focus);
+      cleanupResultPaths(parsed);
+    }
+
+    // deep (hops=2): verify BOTH Hop 1 and Hop 2 caps across boundary values
+    const deepCases: Array<{
+      args: string[];
+      perAngle: number;
+      pass1: string;
+      final: string;
+    }> = [
+      {
+        args: ["--effort", "deep"],
+        perAngle: 8,
+        pass1: "15 件",
+        final: "25 件",
+      },
+      {
+        args: ["--effort", "deep", "--max-findings", "3"],
+        perAngle: 3,
+        pass1: "3 件",
+        final: "3 件",
+      },
+      {
+        args: ["--effort", "deep", "--max-findings", "10"],
+        perAngle: 8,
+        pass1: "10 件",
+        final: "10 件",
+      },
+      {
+        args: ["--effort", "deep", "--max-findings", "20"],
+        perAngle: 8,
+        pass1: "15 件",
+        final: "20 件",
+      },
+      {
+        args: ["--effort", "deep", "--max-findings", "all"],
+        perAngle: 8,
+        pass1: "15 件",
+        final: "上限なし",
+      },
+    ];
+    for (const dc of deepCases) {
+      const res = runCliInProc(
+        [...dc.args, "--out-dir", outDir],
+        repo,
+        stubSections,
+      );
+      expect(res.exitCode).toBe(0);
+      const parsed = JSON.parse(res.stdout) as PrepareResult;
+      expect(parsed.status).toBe("ready");
+      if (parsed.status !== "ready" || parsed.execution.hops !== 2)
+        throw new Error("expected ready hops 2");
+      const hop1 = readFileSync(parsed.execution.finderPromptPath, "utf8");
+      const hop2 = readFileSync(parsed.execution.factCheckerPromptPath, "utf8");
+      expect(hop1).toContain(`各観点の目安件数: 最大 ${dc.perAngle} 件`);
+      expect(hop1).toContain(`Pass 1 上限: ${dc.pass1}`);
+      expect(hop1).toContain(`Pass 2 込み候補合計上限: ${dc.final}`);
+      expect(hop2).toContain(`最終合計上限: ${dc.final}`);
+      cleanupResultPaths(parsed);
+    }
   });
 
   it("returns ready (hops 1) with empty-fix-diff notice on --rereview with empty range", () => {

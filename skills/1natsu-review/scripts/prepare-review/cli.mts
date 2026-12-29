@@ -34,7 +34,8 @@ Options:
                            (PR numbers/URLs are rejected; check out safely first)
   --rereview               Convergence re-review mode (always 1 hop; incompatible with --fact-check)
   --max-findings <n|all>   Override final total finding cap (positive integer or "all")
-                           Pass 1 cap is also capped to <= n
+                           For standard/deep, Pass 1 stays capped (<= n, or default on "all")
+                           For quick (single-pass), follows n or "all" directly
   --include-nits           Include plain Nit findings suppressed by Default-Quiet
   --include-pre-existing   Include plain Pre-existing findings suppressed by Default-Quiet
   --focus <text>           User-supplied focus memo injected into the prompt
