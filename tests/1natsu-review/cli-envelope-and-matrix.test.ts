@@ -1072,6 +1072,12 @@ describe("CLI error handling, --help, and unique cleanupPaths", () => {
     expect(res.stdout).toContain(
       "--effort deep --include-nits --include-pre-existing",
     );
+    expect(res.stdout).toContain(
+      "--rereview --base origin/main --target <prev-sha>..HEAD",
+    );
+    expect(res.stdout).toContain(
+      "--rereview --base origin/main --target HEAD..HEAD",
+    );
     expect(res.stdout).toContain("low");
     expect(res.stdout).toContain("xhigh");
     expect(res.stdout).toContain("max");

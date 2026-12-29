@@ -32,7 +32,9 @@ Options:
   --base <ref>             Explicit comparison/trust base ref (fails closed if unresolved)
   --target <spec>          Git revision range (e.g. HEAD~2..HEAD) or repo file/dir path
                            (PR numbers/URLs are rejected; check out safely first)
-  --rereview               Convergence re-review mode (always 1 hop; incompatible with --fact-check)
+  --rereview               Convergence re-review mode for verifying fixes or rebuttals to prior findings
+                           (always 1 hop; incompatible with --fact-check)
+                           Pass prior [Important #k] items (and any rebuttal memo as data) in the subagent message
   --max-findings <n|all>   Override final total finding cap (positive integer or "all")
                            For 1-hop standard/deep, Pass 1 stays capped (<= n, or default on "all")
                            For 2-hop (--fact-check), Hop 1 keeps at least default budget as buffer; final cut runs in Hop 2
@@ -50,6 +52,10 @@ Orthogonality (--effort vs --include-*):
     prepare-review.mts --effort deep --include-nits --include-pre-existing --focus "タイポ検査を重点的に"
   Example (standard review with independent fact-check):
     prepare-review.mts --effort standard --fact-check
+  Example (re-review after fix commits):
+    prepare-review.mts --rereview --base origin/main --target <prev-sha>..HEAD
+  Example (re-review rebuttal-only with 0 fix commits):
+    prepare-review.mts --rereview --base origin/main --target HEAD..HEAD
 
 Exit codes:
   0   Success (--help, status: "no-changes", or status: "ready")
