@@ -127,7 +127,7 @@ function cleanupResultPaths(result: PrepareResult): void {
 }
 
 describe("PrepareResult discriminated union and stdout purity", () => {
-  it("runs via node directly with zero args and outputs pure JSON", () => {
+  it("runs in-process with --out-dir and outputs pure PrepareResult JSON", () => {
     const stubSections = makeStubSectionsDir();
     const outDir = makeTempDir("review-out-");
     const repo = initRepoWithFeature(
@@ -192,16 +192,78 @@ describe("PrepareResult discriminated union and stdout purity", () => {
     expect(files).toBe("");
   });
 
-  it("executes prepare-review.mts directly with node executable", () => {
-    const outDir = makeTempDir("review-node-out-");
-    const repo = initRepoWithFeature({ "src/a.ts": "1\n" });
-    const stdout = execFileSync(
-      process.execPath === "" ? "node" : "node",
-      [SCRIPT_PATH, "--out-dir", outDir],
-      { cwd: repo, encoding: "utf8" },
+  it("runs in-process with genuine zero args (default tmpdir)", () => {
+    const repo = initRepoWithFeature(
+      { "src/a.ts": "export const a = 1;\n" },
+      { "src/a.ts": "export const a = 2;\n" },
     );
-    const parsed = JSON.parse(stdout) as PrepareResult;
-    expect(parsed.status).toBe("no-changes");
+
+    const res = runCliInProc([], repo);
+    expect(res.exitCode).toBe(0);
+    expect(res.stderr).toBe("");
+    const parsed = JSON.parse(res.stdout) as PrepareResult;
+    expect(parsed.status).toBe("ready");
+    if (parsed.status !== "ready") throw new Error("expected ready");
+    expect(parsed.execution.hops).toBe(1);
+    expect(existsSync(parsed.execution.finderPromptPath)).toBe(true);
+    cleanupResultPaths(parsed);
+  });
+
+  it("executes prepare-review.mts directly with node executable (no-changes and ready 1-hop / 2-hop)", () => {
+    const outDir = makeTempDir("review-node-out-");
+    const repoEmpty = initRepoWithFeature({ "src/a.ts": "1\n" });
+    const stdoutEmpty = execFileSync(
+      "node",
+      [SCRIPT_PATH, "--out-dir", outDir],
+      {
+        cwd: repoEmpty,
+        encoding: "utf8",
+      },
+    );
+    const parsedEmpty = JSON.parse(stdoutEmpty) as PrepareResult;
+    expect(parsedEmpty.status).toBe("no-changes");
+
+    const repoChanged = initRepoWithFeature(
+      { "REVIEW.md": "# rules\n", "src/a.ts": "export const a = 1;\n" },
+      { "src/a.ts": "export const a = 2;\n" },
+    );
+
+    // 1-hop standard ready E2E via real node binary and real sections/
+    const stdout1 = execFileSync("node", [SCRIPT_PATH, "--out-dir", outDir], {
+      cwd: repoChanged,
+      encoding: "utf8",
+    });
+    const parsed1 = JSON.parse(stdout1) as PrepareResult;
+    expect(parsed1.status).toBe("ready");
+    if (parsed1.status !== "ready") throw new Error("expected ready");
+    expect(parsed1.execution.hops).toBe(1);
+    expect(parsed1.cleanupPaths).toHaveLength(1);
+    const prompt1 = readFileSync(parsed1.execution.finderPromptPath, "utf8");
+    expect(prompt1).toContain("## 基本前提と制約");
+    expect(prompt1).toContain("最終レポート出力契約");
+    cleanupResultPaths(parsed1);
+    expect(existsSync(parsed1.execution.finderPromptPath)).toBe(false);
+
+    // 2-hop deep ready E2E via real node binary and real sections/
+    const stdout2 = execFileSync(
+      "node",
+      [SCRIPT_PATH, "--effort", "deep", "--out-dir", outDir],
+      { cwd: repoChanged, encoding: "utf8" },
+    );
+    const parsed2 = JSON.parse(stdout2) as PrepareResult;
+    expect(parsed2.status).toBe("ready");
+    if (parsed2.status !== "ready" || parsed2.execution.hops !== 2) {
+      throw new Error("expected ready hops 2");
+    }
+    expect(parsed2.cleanupPaths).toHaveLength(2);
+    const hop1 = readFileSync(parsed2.execution.finderPromptPath, "utf8");
+    const hop2 = readFileSync(parsed2.execution.factCheckerPromptPath, "utf8");
+    expect(hop1).toContain("純粋な JSON 配列だけ");
+    expect(hop2).toContain("CONFIRMED");
+    expect(hop2).toContain("最終レポート出力契約");
+    cleanupResultPaths(parsed2);
+    expect(existsSync(parsed2.execution.finderPromptPath)).toBe(false);
+    expect(existsSync(parsed2.execution.factCheckerPromptPath)).toBe(false);
   });
 });
 
@@ -606,7 +668,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       cleanupResultPaths(parsed);
     }
 
-    // quick --fact-check --max-findings 10 (hops=2)
+    // quick --fact-check --max-findings 10 (hops=2: keeps buffer at least 4, total max(4, 10) = 10)
     const qFc = runCliInProc(
       [
         "--effort",
@@ -632,6 +694,33 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       readFileSync(pQFc.execution.factCheckerPromptPath, "utf8"),
     ).toContain("最終合計上限: 10 件");
     cleanupResultPaths(pQFc);
+
+    // quick --fact-check --max-findings 2 (hops=2: Hop 1 keeps default buffer 4, Hop 2 cuts to 2)
+    const qFcSmall = runCliInProc(
+      [
+        "--effort",
+        "quick",
+        "--fact-check",
+        "--max-findings",
+        "2",
+        "--out-dir",
+        outDir,
+      ],
+      repo,
+      stubSections,
+    );
+    expect(qFcSmall.exitCode).toBe(0);
+    const pQFcSmall = JSON.parse(qFcSmall.stdout) as PrepareResult;
+    expect(pQFcSmall.status).toBe("ready");
+    if (pQFcSmall.status !== "ready" || pQFcSmall.execution.hops !== 2)
+      throw new Error("expected ready hops 2");
+    expect(
+      readFileSync(pQFcSmall.execution.finderPromptPath, "utf8"),
+    ).toContain("候補合計上限: 4 件");
+    expect(
+      readFileSync(pQFcSmall.execution.factCheckerPromptPath, "utf8"),
+    ).toContain("最終合計上限: 2 件");
+    cleanupResultPaths(pQFcSmall);
 
     // standard: Pass 1 (10, perAngle 6) + Pass 2 (default final 25)
     const stdCases: Array<{
@@ -698,41 +787,54 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       cleanupResultPaths(parsed);
     }
 
-    // deep (hops=2): verify BOTH Hop 1 and Hop 2 caps across boundary values
+    // deep (hops=2): CapPlan keeps Hop 1 search budget / refutation buffer at least effort default, Hop 2 cuts to finalCap
     const deepCases: Array<{
       args: string[];
       perAngle: number;
       pass1: string;
+      finderTotal: string;
       final: string;
     }> = [
       {
         args: ["--effort", "deep"],
         perAngle: 8,
         pass1: "15 件",
+        finderTotal: "25 件",
         final: "25 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "3"],
-        perAngle: 3,
-        pass1: "3 件",
+        perAngle: 8,
+        pass1: "15 件",
+        finderTotal: "25 件",
         final: "3 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "10"],
         perAngle: 8,
-        pass1: "10 件",
+        pass1: "15 件",
+        finderTotal: "25 件",
         final: "10 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "20"],
         perAngle: 8,
         pass1: "15 件",
+        finderTotal: "25 件",
         final: "20 件",
+      },
+      {
+        args: ["--effort", "deep", "--max-findings", "40"],
+        perAngle: 8,
+        pass1: "15 件",
+        finderTotal: "40 件",
+        final: "40 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "all"],
         perAngle: 8,
         pass1: "15 件",
+        finderTotal: "上限なし",
         final: "上限なし",
       },
     ];
@@ -751,7 +853,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       const hop2 = readFileSync(parsed.execution.factCheckerPromptPath, "utf8");
       expect(hop1).toContain(`各観点の目安件数: 最大 ${dc.perAngle} 件`);
       expect(hop1).toContain(`Pass 1 上限: ${dc.pass1}`);
-      expect(hop1).toContain(`Pass 2 込み候補合計上限: ${dc.final}`);
+      expect(hop1).toContain(`Pass 2 込み候補合計上限: ${dc.finderTotal}`);
       expect(hop2).toContain(`最終合計上限: ${dc.final}`);
       cleanupResultPaths(parsed);
     }
@@ -780,6 +882,58 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
     expect(prompt).toContain("未解消");
     expect(prompt).not.toContain("git diff HEAD..HEAD");
     cleanupResultPaths(parsed);
+  });
+
+  it("allows --effort quick --rereview with fix diff and with empty diff (P0-2)", () => {
+    const stubSections = makeStubSectionsDir();
+    const outDir = makeTempDir("review-out-");
+    const repo = initRepoWithFeature(
+      { "src/a.ts": "1\n" },
+      { "src/a.ts": "2\n" },
+    );
+
+    const withDiff = runCliInProc(
+      ["--effort", "quick", "--rereview", "--out-dir", outDir],
+      repo,
+      stubSections,
+    );
+    expect(withDiff.exitCode).toBe(0);
+    const pWithDiff = JSON.parse(withDiff.stdout) as PrepareResult;
+    expect(pWithDiff.status).toBe("ready");
+    if (pWithDiff.status !== "ready") throw new Error("expected ready");
+    expect(pWithDiff.execution.hops).toBe(1);
+    const promptWithDiff = readFileSync(
+      pWithDiff.execution.finderPromptPath,
+      "utf8",
+    );
+    expect(promptWithDiff).toContain("[SECTION:effort-quick.md]");
+    expect(promptWithDiff).toContain("[SECTION:rereview.md]");
+    cleanupResultPaths(pWithDiff);
+
+    const emptyDiff = runCliInProc(
+      [
+        "--effort",
+        "quick",
+        "--rereview",
+        "--target",
+        "HEAD..HEAD",
+        "--out-dir",
+        outDir,
+      ],
+      repo,
+      stubSections,
+    );
+    expect(emptyDiff.exitCode).toBe(0);
+    const pEmptyDiff = JSON.parse(emptyDiff.stdout) as PrepareResult;
+    expect(pEmptyDiff.status).toBe("ready");
+    if (pEmptyDiff.status !== "ready") throw new Error("expected ready");
+    const promptEmpty = readFileSync(
+      pEmptyDiff.execution.finderPromptPath,
+      "utf8",
+    );
+    expect(promptEmpty).not.toContain("[SECTION:effort-quick.md]");
+    expect(promptEmpty).toContain("[SECTION:rereview.md]");
+    cleanupResultPaths(pEmptyDiff);
   });
 
   it("wires all 4 combinations of --include-nits and --include-pre-existing through main()", () => {

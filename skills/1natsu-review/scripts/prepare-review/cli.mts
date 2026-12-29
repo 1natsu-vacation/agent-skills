@@ -34,8 +34,9 @@ Options:
                            (PR numbers/URLs are rejected; check out safely first)
   --rereview               Convergence re-review mode (always 1 hop; incompatible with --fact-check)
   --max-findings <n|all>   Override final total finding cap (positive integer or "all")
-                           For standard/deep, Pass 1 stays capped (<= n, or default on "all")
-                           For quick (single-pass), follows n or "all" directly
+                           For 1-hop standard/deep, Pass 1 stays capped (<= n, or default on "all")
+                           For 2-hop (--fact-check), Hop 1 keeps at least default budget as buffer; final cut runs in Hop 2
+                           For 1-hop quick (single-pass), follows n or "all" directly
   --include-nits           Include plain Nit findings suppressed by Default-Quiet
   --include-pre-existing   Include plain Pre-existing findings suppressed by Default-Quiet
   --focus <text>           User-supplied focus memo injected into the prompt
@@ -224,8 +225,10 @@ export function runPrepare(
   const repoRoot = resolveRepoRoot(cwd);
   const ctx = buildReviewContext({
     repoRoot,
+    cwd,
     explicitBase: options.base,
     targetSpec: options.target,
+    rereview: options.rereview,
   });
 
   if (ctx.diffEmpty && !options.rereview && ctx.targetKind !== "path") {
@@ -240,18 +243,14 @@ export function runPrepare(
     ? false
     : (options.factCheck ?? EFFORT_CONFIGS[options.effort].defaultFactCheck);
   const hops: 1 | 2 = useFactCheck ? 2 : 1;
-  const { pass1Cap, finalCap } = resolveCaps(
-    options.effort,
-    options.maxFindings,
-  );
+  const caps = resolveCaps(options.effort, hops, options.maxFindings);
 
   const finderContent = composeFinderPrompt({
     ctx,
     effort: options.effort,
     hops,
     rereview: options.rereview,
-    pass1Cap,
-    finalCap,
+    caps,
     includeNits: options.includeNits,
     includePreExisting: options.includePreExisting,
     focus: options.focus,
@@ -263,7 +262,7 @@ export function runPrepare(
       ? composeFactCheckerPrompt({
           ctx,
           effort: options.effort,
-          finalCap,
+          finalCap: caps.finalOutputCap,
           includeNits: options.includeNits,
           includePreExisting: options.includePreExisting,
           focus: options.focus,

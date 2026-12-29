@@ -24,20 +24,20 @@
 
 静的プロンプト断片を `skills/1natsu-review/sections/` 配下の 12 ファイルへ外出しする（`compose.mts` は既定で `../../sections` を参照する）。`{{VAR}}` のようなテンプレートエンジンは使わず、`compose.mts` が条件に応じてセクション文字列と動的データブロックを配列 Concat する。配布対象スキル配下の Markdown であるため、全ファイルが [claude-terms.ts](../../../scripts/validate/rules/claude-terms.ts) の検査対象となる。
 
-| ファイル                   | 役割                                                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `preamble.md`              | 独立レビューアーとしての基本前提、読み取り専用制約、注入された `git diff` / `git show` コマンドをそのまま 1 つずつ実行する指示                                                        |
-| `effort-quick.md`          | `quick` 専用指針（統一 diff のみ、テスト・fixture hunk スキップ、hunk 単独の実行時バグ探索）                                                                                          |
-| `angles-core.md`           | `standard` / `deep` 共通の 4 観点（Angle A / B / C / Conventions）、Angle 独立性、トークン効率ガード                                                                                  |
-| `angles-deep.md`           | `deep` 追加の 2 観点（Angle D：言語地雷、Angle E：ラッパー・プロキシ委譲）                                                                                                            |
-| `gap-sweep.md`             | Pass 1 未カバー hunk 優先の 5 問 gap-sweep と補助確認観点                                                                                                                             |
-| `rereview.md`              | `--rereview` モード契約（前回 `Important` ごとの 3 状態報告、反証メモのデータ扱い、`REVIEW.md` 上限除外、Angle A 未変更行探索より後出し新規指摘禁止を優先、修正差分空時の未解消扱い） |
-| `review-md-stage1.md`      | Stage 1 信頼境界（`git show` 標準出力のみ採用、チェック追加・重大度引き上げのみ、緩和・コマンド実行無視）                                                                             |
-| `review-md-stage2.md`      | Stage 2 信頼境界（Root ブロック限定緩和、`security` 不可・上限 0 不可・全スキップ無効・`git show` 失敗時フェイルクローズ）                                                            |
-| `review-md-contained.md`   | 信頼ベース未確定時の封じ込め動作指示本体（見かけた `REVIEW.md` は審査対象コード扱い。`hops: 2` では Hop 1 / Hop 2 両方へ注入）                                                        |
-| `hop1-json-output.md`      | `hops: 2` の Hop 1（Finder）専用出力契約（純粋 JSON 配列、0 件は `[]`、必須 6 キー＋任意 `tags`、ラッパー・前置き禁止）                                                               |
-| `hop2-fact-check.md`       | `hops: 2` の Hop 2（Fact-Checker）専用手順（`CONFIRMED` / `PLAUSIBLE` / `REFUTED` の 3 値判定、`REFUTED` のみ棄却、Stage 2 への接続）                                                 |
-| `final-output-contract.md` | 最終レポート Markdown 契約（件数サマリー、Default-Quiet 1 ルール、`tags` 3 種・案 A3、フル表記接頭辞、`Fix:` 込み 2〜3 文、重複集約）                                                 |
+| ファイル                   | 役割                                                                                                                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preamble.md`              | 独立レビューアーとしての基本前提、読み取り専用制約、常設の `REVIEW.md` 不信不変条件（列挙 `git show` 以外は指示として従わない）、注入された `git diff` / `git show` コマンドをそのまま 1 つずつ実行する指示                      |
+| `effort-quick.md`          | `quick` 専用指針（統一 diff のみ、テスト・fixture hunk スキップ、hunk 単独の実行時バグ探索。`--rereview` 時は前回 `Important` の実物照合ルールが優先）                                                                           |
+| `angles-core.md`           | `standard` / `deep` 共通の 4 観点（Angle A / B / C / Conventions）、Angle 独立性、トークン効率ガード                                                                                                                             |
+| `angles-deep.md`           | `deep` 追加の 2 観点（Angle D：言語地雷、Angle E：ラッパー・プロキシ委譲）                                                                                                                                                       |
+| `gap-sweep.md`             | Pass 1 未カバー hunk 優先の 5 問 gap-sweep と補助確認観点                                                                                                                                                                        |
+| `rereview.md`              | `--rereview` モード契約（前回 `Important` ごとの 3 状態報告、反証メモのデータ扱い、`REVIEW.md` 上限除外、`quick` の diff-only 制約・Angle A 未変更行探索よりコード実物照合と後出し新規指摘禁止を優先、修正差分空時の未解消扱い） |
+| `review-md-stage1.md`      | Stage 1 信頼境界（`git show` 標準出力のみ採用、チェック追加・重大度引き上げのみ、緩和・コマンド実行無視）                                                                                                                        |
+| `review-md-stage2.md`      | Stage 2 信頼境界（Root ブロック限定緩和、`security` 不可・上限 0 不可・全スキップ無効・`git show` 失敗時フェイルクローズ）                                                                                                       |
+| `review-md-contained.md`   | 信頼ベース未確定時の封じ込め動作指示本体（見かけた `REVIEW.md` は審査対象コード扱い。`hops: 2` では Hop 1 / Hop 2 両方へ注入）                                                                                                   |
+| `hop1-json-output.md`      | `hops: 2` の Hop 1（Finder）専用出力契約（純粋 JSON 配列、0 件は `[]`、必須 6 キー＋任意 `tags`、最終選別の緩和・最終出力上限カット・既定非表示フィルタを行わず探索枠内で重複排除済みの全候補を返す）                            |
+| `hop2-fact-check.md`       | `hops: 2` の Hop 2（Fact-Checker）専用手順（`CONFIRMED` / `PLAUSIBLE` / `REFUTED` の 3 値判定、`REFUTED` のみ棄却、Stage 2 への接続）                                                                                            |
+| `final-output-contract.md` | 最終レポート Markdown 契約（件数サマリー、Default-Quiet 1 ルール、`tags` 3 種・案 A3、フル表記接頭辞、`Fix:` 込み 2〜3 文、重複集約）                                                                                            |
 
 ## CLI 引数と終了コード
 
@@ -45,22 +45,22 @@
 
 CLI 引数仕様の唯一の正本は `--help` とし、[SKILL.md](../../../skills/1natsu-review/SKILL.md) にフラグ早見表を書かない。引数ゼロが標準実行となるため、日常利用では `--help` 確認のターンを挟まず 1 回で起動でき、追加条件があるときだけ `--help` を参照して引数を組み立てる。
 
-| 引数                               | 値の例                                                                             | 既定値                                                      | 役割                                                                                                                                                                                                                                                  |
-| ---------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--effort <level>`                 | `quick` / `standard` / `deep`（互換: `low` / `medium` / `high` / `xhigh` / `max`） | `standard`                                                  | 探索の広さと Pass 1 / 最終合計上限を決定                                                                                                                                                                                                              |
-| `--fact-check` / `--no-fact-check` | フラグ                                                                             | `deep` は ON、他は OFF（`--rereview` 時は全 effort で OFF） | 独立 2 ホップ 3 値検証の明示 ON / OFF。`--rereview --fact-check` の同時指定は非 0 終了（案 R1）                                                                                                                                                       |
-| `--base <ref>`                     | `origin/main`, `main`, SHA                                                         | 自動解決                                                    | 比較元ベース参照の明示指定（解決不能時は非 0 終了）                                                                                                                                                                                                   |
-| `--target <spec>`                  | `HEAD~2..HEAD`, `src/auth.ts`                                                      | `<diffBaseRef>...HEAD` ＋ `git diff HEAD`                   | レビュー対象の明示指定                                                                                                                                                                                                                                |
-| `--rereview`                       | フラグ                                                                             | OFF                                                         | 再レビュー収束モードへ切替（前回指摘一覧は親が起動メッセージへ直接添えるため `--previous-findings` 引数は設けない）                                                                                                                                   |
-| `--max-findings <n\|all>`          | `10`, `3`, `all`                                                                   | effort 既定（`4` / `25` / `25`）                            | 最終合計上限の上書き。`standard` / `deep` は数値指定時に Pass 1 上限も `N` 以下へキャップし、`all` 指定時は Pass 1 上限（`10` / `15`）・各観点目安（`6` / `8`）を保ったまま最終合計上限を撤廃する。1 パス構成の `quick` は `N` / `all` を直接適用する |
-| `--include-nits`                   | フラグ                                                                             | OFF（全 effort 直交・案 B1）                                | 既定非表示の通常 `Nit` を表示対象へ追加                                                                                                                                                                                                               |
-| `--include-pre-existing`           | フラグ                                                                             | OFF（全 effort 直交・案 B1）                                | 既定非表示の通常 `Pre-existing` を表示対象へ追加                                                                                                                                                                                                      |
-| `--focus <text>`                   | 自由記述                                                                           | なし                                                        | ユーザー指定の注目観点メモをプロンプトへ注入                                                                                                                                                                                                          |
-| `--out-dir <dir>`                  | ディレクトリパス                                                                   | `$TMPDIR`                                                   | 生成プロンプトの出力先上書き                                                                                                                                                                                                                          |
-| `-h`, `--help`                     | フラグ                                                                             | —                                                           | 全対応フラグ・直交性の組み立て例・終了コードを表示                                                                                                                                                                                                    |
+| 引数                               | 値の例                                                                             | 既定値                                                      | 役割                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--effort <level>`                 | `quick` / `standard` / `deep`（互換: `low` / `medium` / `high` / `xhigh` / `max`） | `standard`                                                  | 探索の広さと Pass 1 / 最終合計上限を決定                                                                                                                                                                                                                                                                                                                                                                                |
+| `--fact-check` / `--no-fact-check` | フラグ                                                                             | `deep` は ON、他は OFF（`--rereview` 時は全 effort で OFF） | 独立 2 ホップ 3 値検証の明示 ON / OFF。`--rereview --fact-check` の同時指定は非 0 終了（案 R1）                                                                                                                                                                                                                                                                                                                         |
+| `--base <ref>`                     | `origin/main`, `main`, SHA                                                         | 自動解決                                                    | 比較元ベース参照の明示指定（解決不能時は非 0 終了）                                                                                                                                                                                                                                                                                                                                                                     |
+| `--target <spec>`                  | `HEAD~2..HEAD`, `src/auth.ts`                                                      | `<diffBaseRef>...HEAD` ＋ `git diff HEAD`                   | レビュー対象の明示指定                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `--rereview`                       | フラグ                                                                             | OFF                                                         | 再レビュー収束モードへ切替（前回指摘一覧は親が起動メッセージへ直接添えるため `--previous-findings` 引数は設けない）                                                                                                                                                                                                                                                                                                     |
+| `--max-findings <n\|all>`          | `10`, `3`, `all`                                                                   | effort 既定（`4` / `25` / `25`）                            | 最終合計上限の上書き。`hops: 1` では `standard` / `deep` の Pass 1 上限も `N` 以下へキャップし、`all` 時は Pass 1 上限（`10` / `15`）と各観点目安（`6` / `8`）を維持して最終合計上限を撤廃する（`quick` は `N` / `all` を直接適用）。`hops: 2` では Hop 1 に既定の探索枠と棄却バッファ（`quick`: `max(4, N)`、`standard`/`deep`: 既定の観点・Pass 1 上限＋`max(25, N)`）を維持し、最終出力上限カットは Hop 2 のみで行う |
+| `--include-nits`                   | フラグ                                                                             | OFF（全 effort 直交・案 B1）                                | 既定非表示の通常 `Nit` を表示対象へ追加                                                                                                                                                                                                                                                                                                                                                                                 |
+| `--include-pre-existing`           | フラグ                                                                             | OFF（全 effort 直交・案 B1）                                | 既定非表示の通常 `Pre-existing` を表示対象へ追加                                                                                                                                                                                                                                                                                                                                                                        |
+| `--focus <text>`                   | 自由記述                                                                           | なし                                                        | ユーザー指定の注目観点メモをプロンプトへ注入                                                                                                                                                                                                                                                                                                                                                                            |
+| `--out-dir <dir>`                  | ディレクトリパス                                                                   | `$TMPDIR`                                                   | 生成プロンプトの出力先上書き                                                                                                                                                                                                                                                                                                                                                                                            |
+| `-h`, `--help`                     | フラグ                                                                             | —                                                           | 全対応フラグ・直交性の組み立て例・終了コードを表示                                                                                                                                                                                                                                                                                                                                                                      |
 
 - `--fix` と `--comment` は不採用（案 F1）であり、未知フラグとして非 0 終了する。
-- `--rereview --effort deep`（`--fact-check` 未指定）と `--rereview --no-fact-check` はエラーにせず、`execution.hops: 1` で正常実行する。
+- `--rereview` は全 effort（`quick` / `standard` / `deep`）で許可する。`--rereview --effort deep`（`--fact-check` 未指定）と `--rereview --no-fact-check` はエラーにせず、`execution.hops: 1` で正常実行する。
 
 ### 終了コード仕様
 
@@ -101,14 +101,29 @@ type UntrackedFilesState =
   | { status: "none" } // default 指定で未追跡 0 件
   | { status: "ignored"; count: number; notice: string }; // default 指定で未追跡あり
 
+type ReviewScope =
+  | { kind: "diff"; commands: string[] }
+  | { kind: "path-audit"; targetPath: string; reason: "empty-diff" | "no-base" }
+  | { kind: "rereview-diff"; commands: string[] }
+  | { kind: "rereview-rebuttal-only" };
+
+interface CapPlan {
+  finderPerAngleCap: number | null;
+  finderPass1Cap: number | null;
+  finderTotalCap: number | null;
+  finalOutputCap: number | null;
+}
+
 interface ReviewContext {
   hasRemote: boolean;
+  hasOriginRemote: boolean;
   currentBranch: string | null; // detached HEAD は null
   diffBaseRef: string | null;
   trustedBaseSha: string | null;
   trustSource: TrustSource;
   targetKind: TargetKind;
   targetSpec: string | null;
+  scope: ReviewScope;
   diffEmpty: boolean;
   reviewMdStatus: ReviewMdStatus;
   reviewMdWarning: string | null; // 内部専用。PrepareResult トップレベルや meta へは露出しない
@@ -119,6 +134,15 @@ interface ReviewContext {
   untrackedFiles: UntrackedFilesState;
 }
 ```
+
+### `ReviewScope` と `CapPlan` の解決ルール
+
+- **`ReviewScope`（4 値判別共用体）**: 生のフラグ群を各関数で場当たり `if` 分岐せず、`buildReviewContext` が 1 箇所で不変の `scope` を構築する。プロンプト合成時は Finder 用（`buildFinderTargetBlock`）と Fact-Checker 用（`buildFactCheckerTargetBlock`）を分離し、全バリアントを網羅的に扱う。
+  - `--rereview` 時: 差分空なら `rereview-rebuttal-only`（探索セクション `effort-quick.md` / `angles-*.md` / `gap-sweep.md` を省略）、差分ありなら `rereview-diff`。
+  - 通常時: `path` 指定かつ `diffBaseRef === null` なら `path-audit`（`reason: "no-base"`。空差分と誤認させない）、`path` 指定かつ差分空なら `path-audit`（`reason: "empty-diff"`）、それ以外は `diff`。
+- **`CapPlan`（`resolveCaps(effort, hops, maxFindings)`）**:
+  - `hops: 1`: `quick` は `N` / `all` を直接適用（`perAngle: null`）。`standard` / `deep` は `pass1 = min(default, N)`（`all` 時は `default`）、`perAngle = min(default, pass1)`、`total = final = N | null | default`。
+  - **`hops: 2`**: Hop 1 に少なくとも effort 既定枠を棄却バッファとして維持する。`quick` は `pass1 = total = max(4, N)`（`all` 時は `null`）とする。`standard` / `deep` は `perAngle`・`pass1` を既定値のまま、`total = max(25, N)`（`all` 時は `null`）とする。`finalOutputCap` のカットは Hop 2 のみで行う。
 
 ### stdout JSON 契約 `PrepareResult`
 
@@ -177,15 +201,22 @@ type PrepareResult =
 
 ## `--target <spec>` 種別と `--rereview` 空差分判定
 
-| 入力種別                     | 例                                               | `prepare` の振る舞い                                                                                                                                                                                                                                                                                         |
-| ---------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 外部参照（PR 番号 / PR URL） | `123`, `#123`, `https://github.com/.../pull/123` | **P3（非 0 終了）**: `gh` やネットワークを叩かず即座に非 0 終了し、stderr に作業ツリーを汚さない形でのチェックアウト（クリーン確認後の `gh pr checkout` や別 worktree、必要ならユーザー確認）を案内する                                                                                                      |
-| Git revision range           | `HEAD~1..HEAD`, `main...feature`                 | 明示レンジのみを対象とし、未コミット変更や未追跡ファイルを混ぜない。`untrackedFiles` は `{ status: "not-applicable" }`                                                                                                                                                                                       |
-| ファイル／ディレクトリパス   | `src/auth.ts`, `src/billing/`                    | 差分があるパスは差分＋ファイル文脈をレビューする。差分が空でも `no-changes` にせず、指定パスのコード監査として `status: "ready"` を返す（diff hunk 不在のため Angle B を自動スキップし、指定ファイル全体を対象に監査する旨をターゲットセクションへ明示）。`untrackedFiles` は `{ status: "not-applicable" }` |
+| 入力種別                     | 例                                               | `prepare` の振る舞い                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 外部参照（PR 番号 / PR URL） | `123`, `#123`, `https://github.com/.../pull/123` | **P3（非 0 終了）**: `gh` やネットワークを叩かず即座に非 0 終了し、stderr に作業ツリーを汚さない形でのチェックアウト（クリーン確認後の `gh pr checkout` や別 worktree、必要ならユーザー確認）を案内する                                                                                                                                                                                                                                                                                                                                 |
+| Git revision range           | `HEAD~1..HEAD`, `main...feature`                 | 明示レンジのみを対象とし、未コミット変更や未追跡ファイルを混ぜない。`untrackedFiles` は `{ status: "not-applicable" }`                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ファイル／ディレクトリパス   | `src/auth.ts`, `src/billing/`                    | 相対パスは実行時の `cwd` 基準で解決する。差分があるパスは差分＋ファイル文脈をレビューする。差分が空の場合（`reason: "empty-diff"`）または比較ベースが未解決の場合（`reason: "no-base"`）は `no-changes` にせず、`path-audit` として `status: "ready"` を返す（`no-base` では比較ベース未解決のため全体監査を実施する旨を明記し、空差分と誤認させない）。ディレクトリ指定時は `changed.paths` と `[target.spec]` を和集合にしてサブディレクトリ `REVIEW.md` と指示ファイルを解決する。`untrackedFiles` は `{ status: "not-applicable" }` |
+
+### パス安全クォート・移動検知・`--rereview` 和集合
+
+- **シェル安全クォート**: 生成する `git diff` / `git show` コマンド内の引数に空白・`()`・`[]`・`^`・`$` などの特殊文字が含まれる場合（例: `app/(marketing)/[slug]/page.tsx`）は POSIX シングルクォートで安全にエスケープする。通常パスは可読性のためそのまま出力する。
+- **リネーム元の保持**: 変更ファイル列挙の `git diff --name-only` には常に `--no-renames` を付与し、`git mv src/old/a.ts src/new/a.ts` のような移動でも移動元ディレクトリの `REVIEW.md` を保持する。
+- **`--rereview` のブランチ全体和集合**: `rereview === true` かつ `diffBaseRef !== null` のときは、`--target` 種別を問わずブランチ全体の変更を探索元へ和集合する。対象は `<diffBaseRef>...HEAD` と `git diff HEAD` であり、0 件修正（`--target HEAD..HEAD`）の場合と一部修正＋一部反証の場合の両方で、未修正ディレクトリの `REVIEW.md` を落とさない。
+- **非 `origin` リモートの警告文**: `contained` 警告で `git remote set-head origin --auto` を案内するのは `origin` リモートが実在するとき（`hasOriginRemote === true`）に限定する。`upstream` のみ等の環境では `--base <branch>` のみを案内する。
 
 ### `--rereview` で修正差分が空のとき
 
-`--rereview` は `status: "no-changes"` へショートサーキットせず、常に `status: "ready"`（`execution.hops: 1`）を返す。スクリプトが修正差分空と確実に判定できるのは、明示された `revision-range` の差分が空の場合、またはブランチ全体差分が空の場合に限られる。このとき通常の diff 取得コマンドの代わりに、「修正差分が空であるため、コード実物で裏付けられた妥当な反証が示されていない前回 `Important` は `未解消` として報告せよ」というセクションへ差し替える。
+`--rereview` は `status: "no-changes"` へショートサーキットせず、常に `status: "ready"`（`execution.hops: 1`）を返す。明示された `revision-range`（例: `HEAD..HEAD`）の差分が空の場合、またはブランチ全体差分が空の場合は `scope: { kind: "rereview-rebuttal-only" }` とする。このとき探索セクションを外し、diff 取得コマンドを次の指示へ差し替える。すなわち「修正差分が空であるため、コード実物で裏付けられた妥当な反証が示されていない前回 `Important` は `未解消` として報告せよ」とする。
 
 ## 未追跡ファイル・出力先・`cleanupPaths`
 

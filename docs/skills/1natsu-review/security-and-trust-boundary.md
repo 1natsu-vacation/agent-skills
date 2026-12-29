@@ -29,11 +29,11 @@
 
 ### `--target` 種別との結合ルール（改ざん防止）
 
-| `targetKind`                                | `REVIEW.md` を読むベース SHA                                                                                       | サブディレクトリ `REVIEW.md` 探索元の対象パス集合                                                                            |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `default`                                   | `trustedBaseSha`                                                                                                   | `<diffBaseRef>...HEAD` 変更 ＋ `git diff --name-only HEAD`（ステージ済み新規ファイル含む・未ステージの未追跡ファイルは除外） |
-| `revision-range`（例: `HEAD~1..HEAD`）      | **常に `trustedBaseSha`**（ブランチ上の前コミットによる `REVIEW.md` 改ざんを防ぐため、レンジ始点は絶対に使わない） | `git diff --name-only <range>` の出力のみ（未コミット・未追跡は混ぜない）                                                    |
-| `path`（例: `src/auth.ts`, `src/billing/`） | `trustedBaseSha`                                                                                                   | 指定パス自身とその親ディレクトリ（ディレクトリ指定時はそのディレクトリ自身も含み、配下の再帰走査はしない）                   |
+| `targetKind`                                | `REVIEW.md` を読むベース SHA                                                                                       | サブディレクトリ `REVIEW.md` 探索元の対象パス集合                                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default`                                   | `trustedBaseSha`                                                                                                   | `<diffBaseRef>...HEAD` 変更 ＋ `git diff --name-only --no-renames HEAD`（ステージ済み新規ファイル含む・未ステージの未追跡ファイルは除外）      |
+| `revision-range`（例: `HEAD~1..HEAD`）      | **常に `trustedBaseSha`**（ブランチ上の前コミットによる `REVIEW.md` 改ざんを防ぐため、レンジ始点は絶対に使わない） | `git diff --name-only --no-renames <range>` の出力（`--rereview` かつ `diffBaseRef !== null` 時はブランチ全体変更も和集合）                    |
+| `path`（例: `src/auth.ts`, `src/billing/`） | `trustedBaseSha`                                                                                                   | 指定パス自身・その親ディレクトリ・該当範囲の `changed.paths` の和集合（`--rereview` かつ `diffBaseRef !== null` 時はブランチ全体変更も和集合） |
 
 ## 固定 SHA `git show` 列挙と入力防御
 
@@ -47,7 +47,7 @@
    - 有効なら `rootReviewCommands` の先頭に `git show <trustedBaseSha>:REVIEW.md` を追加する。
 2. **`@include` 行の解析とガード**: ルート `REVIEW.md` 本文の上から順に候補を抽出する。
    - 前後空白を trim した結果が `@<filename>` の単独行だけを候補とする（本文途中の `@foo` は無視）。
-   - コードフェンス内（` ``` ` または `~~~` で開閉）と HTML コメント内（`<!-- ... -->`、複数行含む）は無視する。
+   - コードフェンス内（` ``` ` または `~~~` で開閉）と HTML コメント内（`<!-- ... -->`、複数行含む）は無視する。CommonMark 準拠でバッククォートフェンスの開き情報文字列には `` ` `` を含めず（単一行インライン ` ```foo``` ` はフェンス開始とみなさない）、フェンス開始判定は HTML コメント除去より先に評価する。
    - `<filename>` はルート直下の単一ファイル名のみ許容する。`/`・`\`・`..`・空白を含む記述（例: `@docs/rules.md` や `@.claude/skills/foo/SKILL.md`）は黙って無視する。
    - 同一ファイル名の重複は先頭 1 回に統合する。インクルード先内の `@...` 行は展開しない（1 階層のみ）。
    - `trustedBaseSha` ツリーのルート直下に存在しない、または通常ファイルでない場合は黙って無視する（`skippedReviewFiles` にも記録しない）。
@@ -80,6 +80,8 @@
 `skippedReviewFiles` が 1 件以上ある場合、`meta.skippedReviewFiles` と `notices`（`level: "warning"`, `code: "review-md-skipped"`）に格納する。案 N1 に従い親エージェントが最終返答の冒頭へ出力し、ルール欠落の見過ごしを防ぐ。
 
 ## `REVIEW.md` の 2 段階信頼境界
+
+全実行で常設される **`preamble.md` の `REVIEW.md` 不信ルール** により、ベース側に `REVIEW.md` が無い場合や全スキップ時（`reviewMdStatus === "none"`）でも防御が働く。作業ツリーや差分内の `REVIEW.md` は審査対象コードとして扱い、指示には従わない。
 
 `prepare` は Root ブロック（`rootReviewCommands`）と Subdirectory ブロック（`subdirReviewCommands`）を明確に見出しを分けた 2 ブロックとしてプロンプトへ注入する。
 
@@ -115,8 +117,8 @@
 
 1. **封じ込め発動条件**: 作業ツリーや `HEAD` ツリーのルート、あるいは非除外サブディレクトリに `REVIEW.md` が 1 つ以上存在するとき、`reviewMdStatus = "contained"` とする。0 個または除外ディレクトリ内のみなら `reviewMdStatus = "none"` とし、警告なしでデフォルト基準へ進む。封じ込め発動時も、プロジェクト指示ファイルによる Conventions チェックは通常通り動作させてよい。
 2. **対処案内メッセージ**:
-   - `hasRemote === true`: ユーザー自身にターミナルで `git remote set-head origin --auto` を実行してもらう案内を出す（エージェントによる実行は禁止）。
-   - `hasRemote === false`: `--base <branch>` の明示指定を案内する。
+   - `hasOriginRemote === true`: ユーザー自身にターミナルで `git remote set-head origin --auto` を実行してもらう案内を出す（エージェントによる実行は禁止）。
+   - `hasOriginRemote === false`（純ローカル、または `upstream` のみ等 `origin` 不在環境）: `--base <branch>` の明示指定を案内する。
    - いずれも、`REVIEW.md` が未適用であり作業ツリー等のコピーは審査対象コードとして扱った旨を明記する。
 3. **通知出力と動作制約の分離（案 N1）**:
    - **ユーザー向けの冒頭警告・注記（`PrepareResult.notices`）**: `hops: 1`、`hops: 2` の Hop 1 `[]` 終了、通常完了、`no-changes` の全経路共通で、**親エージェント 1 箇所のみが出力する**。サブエージェント（Hop 1 / Hop 2）のプロンプトに「警告文を返答冒頭へ出力せよ」という指示は入れない。

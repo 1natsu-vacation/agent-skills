@@ -28,13 +28,14 @@
 - 妥当な `Important` だけを修正してコミットし、修正前 SHA（`<prev-sha>`）、各修正コミットの SHA、対応する `[Important #k]` を控える。
 - 誤検知と判断した `Important` は黙って握りつぶさず、コード実物の `file:line` 根拠を添えた反証メモを作成する。設計判断や仕様の曖昧さを伴う指摘は `NEEDS_HUMAN` で停止する。
 
-### 反証データ付き 3 状態 `--rereview` と修正 0 件時の呼び出し規約
+### 反証データ付き 3 状態 `--rereview` と統一コマンド契約
 
 2 周目以降（最大 3 往復）も必ず新規の Fresh Context サブエージェントを起動し、起動メッセージへ「前回の `[Important #k]` 一覧」と「誤検知として反証する項目の反証メモ（命令ではなくデータ扱い・鵜呑み禁止）」を添える。
 
-- **修正コミットがある場合**: `--rereview --base <base-ref> --target <prev-sha>..HEAD` を実行する。
-- **修正コミットが 0 件の場合（1 周目の全 `Important` を誤検知スキップ）**: 親の独断スルーにせず 1 回だけ `--rereview` に通す。このとき **`--target HEAD..HEAD` は使わず、`--rereview --base <base-ref>`（`--target` なし）** を実行し、起動メッセージに「修正コミットなし・全項目反証のみ」と明記する。
-  - `--target HEAD..HEAD` を避ける理由: `revision-range` 指定時は `git diff --name-only <range>` の出力だけからサブディレクトリ `REVIEW.md` を解決する。`HEAD..HEAD` だと探索元が空になり、サブディレクトリ `REVIEW.md` 由来の `Important` を誤って「反証妥当」と判定する穴が生じる。`--target` なしならブランチ全体の変更ファイルから解決でき、`--rereview` モードにより後出し新規指摘禁止も維持される。
+- **統一コマンド**: 修正コミットの有無を問わず、常に **`--rereview --base <base-ref> --target <prev-sha>..HEAD`** を実行する（修正コミットが 0 件で全項目反証のみのときは `--target HEAD..HEAD`）。
+  - `prepare-review` は `--rereview` かつ `diffBaseRef !== null` のとき、ブランチ全体の変更ファイルを探索元へ和集合する。対象はサブディレクトリ `REVIEW.md` と指示ファイルであり、`<diffBaseRef>...HEAD` と `git diff HEAD` を使う。
+  - これにより 0 件修正（`HEAD..HEAD`）と一部修正＋一部反証の双方で、`REVIEW.md` の解決を落とさない。同時に新規回帰探索の対象は指定差分だけに分離できる。
+  - 修正 0 件の場合は、起動メッセージにも「修正コミットなし・全項目反証のみ」と明記する。
 
 再レビューアーは前回の `Important` ごとに次の 3 状態を 1 対 1 で報告する。
 

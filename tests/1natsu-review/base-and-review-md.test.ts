@@ -19,6 +19,7 @@ import {
   collectInstructionFilePaths,
   resolveDiffBaseRef,
   resolveTrustedBase,
+  shellQuoteArg,
 } from "../../skills/1natsu-review/scripts/prepare-review/git.mts";
 import {
   buildReviewContext,
@@ -325,6 +326,72 @@ describe("root @include parsing, limits, and symlinks", () => {
     expect(parseRootIncludes(md)).toEqual(["rules.md", "trimmed.md"]);
   });
 
+  it("handles inline triple backticks and opening fences containing HTML comments per CommonMark", () => {
+    const md = [
+      "Inline ```foo``` should not start a code fence.",
+      "@after-inline.md",
+      "```html <!--",
+      "@inside-html-fence.md",
+      "```",
+      "@after-html-fence.md",
+      "<!-- multi-line",
+      "```",
+      "@still-comment.md",
+      "-->",
+      "@after-comment.md",
+    ].join("\n");
+
+    expect(parseRootIncludes(md)).toEqual([
+      "after-inline.md",
+      "after-html-fence.md",
+      "after-comment.md",
+    ]);
+  });
+
+  it("enforces exact 150,000 UTF-8 byte boundary for multi-byte content (not char count)", () => {
+    expect(REVIEW_MD_MAX_BYTES).toBe(150_000);
+    // "あ" is 3 UTF-8 bytes: 50,000 chars = 150,000 bytes (accepted), 50,000 chars + "a" = 150,001 bytes (skipped)
+    const exact150k = "あ".repeat(50_000);
+    const over150k = `${exact150k}a`;
+    expect(Buffer.byteLength(exact150k, "utf8")).toBe(150_000);
+    expect(Buffer.byteLength(over150k, "utf8")).toBe(150_001);
+
+    const repoExact = initRepo("main", {
+      "REVIEW.md": exact150k,
+      "src/a.ts": "1\n",
+    });
+    const exactSha = git(repoExact, "rev-parse", "main^{commit}");
+    git(repoExact, "checkout", "-b", "feature");
+    commitFile(repoExact, "src/a.ts", "2\n", "edit");
+    const ctxExact = buildReviewContext({
+      repoRoot: repoExact,
+      explicitBase: null,
+      targetSpec: null,
+    });
+    expect(ctxExact.reviewMdStatus).toBe("applied");
+    expect(ctxExact.rootReviewCommands).toEqual([
+      `git show ${exactSha}:REVIEW.md`,
+    ]);
+    expect(ctxExact.skippedReviewFiles).toEqual([]);
+
+    const repoOver = initRepo("main", {
+      "REVIEW.md": over150k,
+      "src/a.ts": "1\n",
+    });
+    git(repoOver, "checkout", "-b", "feature");
+    commitFile(repoOver, "src/a.ts", "2\n", "edit");
+    const ctxOver = buildReviewContext({
+      repoRoot: repoOver,
+      explicitBase: null,
+      targetSpec: null,
+    });
+    expect(ctxOver.reviewMdStatus).toBe("none");
+    expect(ctxOver.rootReviewCommands).toEqual([]);
+    expect(ctxOver.skippedReviewFiles).toEqual([
+      { path: "REVIEW.md", reason: "size-limit", scope: "root" },
+    ]);
+  });
+
   it("expands real root @include once, ignores missing and nested @include, and tolerates 65+ markdown links", () => {
     const manyLinks = Array.from(
       { length: 70 },
@@ -573,6 +640,106 @@ describe("subdirectory REVIEW.md resolution", () => {
     ]);
   });
 
+  it("unions changed nested files with target directory for --target <dir> (P1-2)", () => {
+    const repo = initRepo("main", {
+      "src/REVIEW.md": "src rule\n",
+      "src/billing/REVIEW.md": "billing rule\n",
+      "src/billing/AGENTS.md": "billing agents\n",
+      "src/billing/charge.ts": "export const c = 1;\n",
+    });
+    const baseSha = git(repo, "rev-parse", "main^{commit}");
+    git(repo, "checkout", "-b", "feature");
+    commitFile(
+      repo,
+      "src/billing/charge.ts",
+      "export const c = 2;\n",
+      "update charge",
+    );
+
+    const ctx = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: null,
+      targetSpec: "src",
+    });
+    expect(ctx.targetKind).toBe("path");
+    expect(ctx.subdirReviewCommands).toEqual([
+      `git show ${baseSha}:src/REVIEW.md`,
+      `git show ${baseSha}:src/billing/REVIEW.md`,
+    ]);
+    expect(ctx.instructionFilePaths).toEqual(["src/billing/AGENTS.md"]);
+  });
+
+  it("unions branch-wide changed paths for --rereview with HEAD..HEAD and partial-fix range (P0-4)", () => {
+    const repo = initRepo("main", {
+      "src/api/REVIEW.md": "api rule\n",
+      "src/billing/REVIEW.md": "billing rule\n",
+      "src/api/handler.ts": "export const h = 1;\n",
+      "src/billing/charge.ts": "export const c = 1;\n",
+    });
+    const baseSha = git(repo, "rev-parse", "main^{commit}");
+    git(repo, "checkout", "-b", "feature");
+    commitFile(repo, "src/api/handler.ts", "export const h = 2;\n", "feat api");
+    const prevSha = commitFile(
+      repo,
+      "src/billing/charge.ts",
+      "export const c = 2;\n",
+      "feat billing",
+    );
+
+    // 0-fix rebuttal-only: HEAD..HEAD preserves branch-wide subdir REVIEW.md without emitting full branch diff
+    const ctxZeroFix = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: "main",
+      targetSpec: "HEAD..HEAD",
+      rereview: true,
+    });
+    expect(ctxZeroFix.scope).toEqual({ kind: "rereview-rebuttal-only" });
+    expect(ctxZeroFix.subdirReviewCommands).toEqual([
+      `git show ${baseSha}:src/api/REVIEW.md`,
+      `git show ${baseSha}:src/billing/REVIEW.md`,
+    ]);
+
+    // Partial fix in src/api only while src/billing is rebutted untouched
+    commitFile(repo, "src/api/handler.ts", "export const h = 3;\n", "fix api");
+    const ctxPartial = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: "main",
+      targetSpec: `${prevSha}..HEAD`,
+      rereview: true,
+    });
+    expect(ctxPartial.scope).toEqual({
+      kind: "rereview-diff",
+      commands: [`git diff ${prevSha}..HEAD`],
+    });
+    expect(ctxPartial.subdirReviewCommands).toEqual([
+      `git show ${baseSha}:src/api/REVIEW.md`,
+      `git show ${baseSha}:src/billing/REVIEW.md`,
+    ]);
+  });
+
+  it("preserves source directory REVIEW.md on git mv via --no-renames (P2-2)", () => {
+    const repo = initRepo("main", {
+      "src/old/REVIEW.md": "old rule\n",
+      "src/new/REVIEW.md": "new rule\n",
+      "src/old/a.ts": "export const a = 1;\n",
+    });
+    const baseSha = git(repo, "rev-parse", "main^{commit}");
+    git(repo, "checkout", "-b", "feature");
+    mkdirSync(path.join(repo, "src/new"), { recursive: true });
+    git(repo, "mv", "src/old/a.ts", "src/new/a.ts");
+    git(repo, "commit", "-m", "move a.ts");
+
+    const ctx = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: null,
+      targetSpec: null,
+    });
+    expect(ctx.subdirReviewCommands).toEqual([
+      `git show ${baseSha}:src/new/REVIEW.md`,
+      `git show ${baseSha}:src/old/REVIEW.md`,
+    ]);
+  });
+
   it("sorts by depth asc then POSIX path asc, rejects symlinks, skips oversized and continues evaluating smaller files", () => {
     const repo = initRepo("main", {
       "a/REVIEW.md": "x".repeat(120_000),
@@ -642,9 +809,44 @@ describe("containment when trustSource is untrusted", () => {
       explicitBase: null,
       targetSpec: "a.ts",
     });
+    expect(ctx.hasOriginRemote).toBe(false);
     expect(ctx.trustSource).toBe("untrusted");
     expect(ctx.reviewMdStatus).toBe("contained");
     expect(ctx.reviewMdWarning).toContain("--base <branch>");
+    expect(ctx.reviewMdWarning).not.toContain("git remote set-head origin");
+    expect(ctx.scope).toEqual({
+      kind: "path-audit",
+      targetPath: "a.ts",
+      reason: "no-base",
+    });
+  });
+
+  it("omits origin/HEAD command hint when only non-origin remote (upstream) exists (P2-4)", () => {
+    const bare = makeTempDir("review-upstream-bare-");
+    git(bare, "init", "--bare", "-b", "main");
+    const seed = initRepo("main", { "REVIEW.md": "rule\n", "a.ts": "1\n" });
+    git(seed, "remote", "add", "upstream", bare);
+    git(seed, "push", "-u", "upstream", "main");
+
+    const repo = makeTempDir("review-upstream-clone-");
+    git(repo, "clone", "--origin", "upstream", bare, ".");
+    git(repo, "config", "user.name", "Test User");
+    git(repo, "config", "user.email", "test@example.com");
+    git(repo, "config", "commit.gpgsign", "false");
+    git(repo, "checkout", "-b", "feature");
+    commitFile(repo, "a.ts", "2\n", "edit");
+
+    const ctx = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: null,
+      targetSpec: "a.ts",
+    });
+    expect(ctx.hasRemote).toBe(true);
+    expect(ctx.hasOriginRemote).toBe(false);
+    expect(ctx.trustSource).toBe("untrusted");
+    expect(ctx.reviewMdStatus).toBe("contained");
+    expect(ctx.reviewMdWarning).toContain("--base <branch>");
+    expect(ctx.reviewMdWarning).not.toContain("git remote set-head origin");
   });
 
   it("detects non-excluded subdir REVIEW.md in HEAD only or worktree only", () => {
@@ -653,6 +855,8 @@ describe("containment when trustSource is untrusted", () => {
       "a.ts": "1\n",
     });
     git(repoHead, "checkout", "-b", "feature");
+    // Delete pkg/REVIEW.md from the working tree so it exists ONLY in HEAD
+    rmSync(path.join(repoHead, "pkg/REVIEW.md"));
     const ctxHead = buildReviewContext({
       repoRoot: repoHead,
       explicitBase: "develop",
@@ -749,16 +953,79 @@ describe("classifyTarget (P3 PR rejection, range, path)", () => {
       "https://github.com/owner/repo/pull/789",
       "https://gitlab.example.com/org/repo/-/merge_requests/12",
     ]) {
-      expect(() => classifyTarget(repo, spec)).toThrow(/checkout|worktree/i);
+      expect(() => classifyTarget(repo, repo, spec)).toThrow(
+        /checkout|worktree/i,
+      );
     }
   });
 
   it("classifies git revision ranges and rejects relative traversal paths from being mistaken for ranges", () => {
     const repo = initRepo("main", { "src/a.ts": "1\n" });
     commitFile(repo, "src/a.ts", "2\n", "second");
-    expect(classifyTarget(repo, "HEAD~1..HEAD").kind).toBe("revision-range");
-    expect(classifyTarget(repo, "main...HEAD").kind).toBe("revision-range");
-    expect(classifyTarget(repo, "src/a.ts").kind).toBe("path");
-    expect(classifyTarget(repo, null).kind).toBe("default");
+    expect(classifyTarget(repo, repo, "HEAD~1..HEAD").kind).toBe(
+      "revision-range",
+    );
+    expect(classifyTarget(repo, repo, "main...HEAD").kind).toBe(
+      "revision-range",
+    );
+    expect(classifyTarget(repo, repo, "src/a.ts").kind).toBe("path");
+    expect(classifyTarget(repo, repo, null).kind).toBe("default");
+  });
+
+  it("resolves relative --target paths from cwd (not repoRoot) and quotes special shell chars (P1-3)", () => {
+    const repo = initRepo("main", {
+      "src/auth.ts": "export const a = 1;\n",
+      "app/(marketing)/REVIEW.md": "marketing rule\n",
+      "app/(marketing)/[slug]/page.tsx": "export default null;\n",
+      "docs/my file.md": "# spaced\n",
+    });
+    const baseSha = git(repo, "rev-parse", "main^{commit}");
+    git(repo, "checkout", "-b", "feature");
+    commitFile(
+      repo,
+      "app/(marketing)/[slug]/page.tsx",
+      "export default 1;\n",
+      "update route",
+    );
+
+    // Subdirectory cwd relative resolution
+    const srcCwd = path.join(repo, "src");
+    expect(classifyTarget(repo, srcCwd, "./auth.ts")).toEqual({
+      kind: "path",
+      spec: "src/auth.ts",
+      isDirectory: false,
+    });
+
+    // Special chars quoted in commands while plain paths remain unquoted
+    expect(shellQuoteArg("src/auth.ts")).toBe("src/auth.ts");
+    expect(shellQuoteArg("app/(marketing)/[slug]/page.tsx")).toBe(
+      "'app/(marketing)/[slug]/page.tsx'",
+    );
+    expect(shellQuoteArg("docs/my file.md")).toBe("'docs/my file.md'");
+    expect(shellQuoteArg("it's.ts")).toBe("'it'\\''s.ts'");
+
+    const ctx = buildReviewContext({
+      repoRoot: repo,
+      cwd: repo,
+      explicitBase: null,
+      targetSpec: null,
+    });
+    expect(ctx.subdirReviewCommands).toEqual([
+      `git show '${baseSha}:app/(marketing)/REVIEW.md'`,
+    ]);
+
+    const ctxSpecial = buildReviewContext({
+      repoRoot: repo,
+      cwd: repo,
+      explicitBase: null,
+      targetSpec: "app/(marketing)/[slug]/page.tsx",
+    });
+    expect(ctxSpecial.scope).toEqual({
+      kind: "diff",
+      commands: [
+        "git diff main...HEAD -- 'app/(marketing)/[slug]/page.tsx'",
+        "git diff HEAD -- 'app/(marketing)/[slug]/page.tsx'",
+      ],
+    });
   });
 });

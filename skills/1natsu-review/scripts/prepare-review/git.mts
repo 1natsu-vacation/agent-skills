@@ -71,10 +71,30 @@ export function resolveCommitSha(cwd: string, ref: string): string | null {
   return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
 }
 
-export function hasAnyRemote(cwd: string): boolean {
+const SAFE_SHELL_ARG_RE = /^[A-Za-z0-9_./:@~+-]+$/;
+
+export function shellQuoteArg(arg: string): string {
+  if (arg.length > 0 && SAFE_SHELL_ARG_RE.test(arg) && !arg.startsWith("~")) {
+    return arg;
+  }
+  return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
+function listRemotes(cwd: string): string[] {
   const res = runGit(cwd, ["remote"]);
-  if (!res.ok) return false;
-  return res.stdout.split(/\r?\n/).some((line) => line.trim().length > 0);
+  if (!res.ok) return [];
+  return res.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+export function hasAnyRemote(cwd: string): boolean {
+  return listRemotes(cwd).length > 0;
+}
+
+export function hasOriginRemote(cwd: string): boolean {
+  return listRemotes(cwd).includes("origin");
 }
 
 export function getCurrentBranch(cwd: string): string | null {
@@ -129,6 +149,7 @@ function resolveUniqueRemoteDefault(cwd: string): string | null {
 
 export interface TrustedBaseResolution {
   readonly hasRemote: boolean;
+  readonly hasOriginRemote: boolean;
   readonly currentBranch: string | null;
   readonly trustedBaseSha: string | null;
   readonly trustSource: TrustSource;
@@ -138,7 +159,9 @@ export function resolveTrustedBase(
   repoRoot: string,
   explicitBase: string | null,
 ): TrustedBaseResolution {
-  const hasRemote = hasAnyRemote(repoRoot);
+  const remotes = listRemotes(repoRoot);
+  const hasRemote = remotes.length > 0;
+  const originExists = remotes.includes("origin");
   const currentBranch = getCurrentBranch(repoRoot);
 
   if (explicitBase !== null) {
@@ -150,6 +173,7 @@ export function resolveTrustedBase(
     }
     return {
       hasRemote,
+      hasOriginRemote: originExists,
       currentBranch,
       trustedBaseSha: sha,
       trustSource: "explicit-base",
@@ -163,6 +187,7 @@ export function resolveTrustedBase(
       if (sha !== null) {
         return {
           hasRemote,
+          hasOriginRemote: originExists,
           currentBranch,
           trustedBaseSha: sha,
           trustSource: "origin-head",
@@ -171,6 +196,7 @@ export function resolveTrustedBase(
     }
     return {
       hasRemote,
+      hasOriginRemote: originExists,
       currentBranch,
       trustedBaseSha: null,
       trustSource: "untrusted",
@@ -181,6 +207,7 @@ export function resolveTrustedBase(
   if (localDefault !== null) {
     return {
       hasRemote,
+      hasOriginRemote: originExists,
       currentBranch,
       trustedBaseSha: localDefault.sha,
       trustSource: "local-default",
@@ -189,6 +216,7 @@ export function resolveTrustedBase(
 
   return {
     hasRemote,
+    hasOriginRemote: originExists,
     currentBranch,
     trustedBaseSha: null,
     trustSource: "untrusted",
@@ -231,9 +259,23 @@ function isRevisionRangeSyntax(spec: string): boolean {
   return spec.includes("..");
 }
 
-function normalizeTargetPath(repoRoot: string, rawSpec: string): string {
-  const abs = path.resolve(repoRoot, rawSpec);
-  const rel = path.relative(repoRoot, abs);
+function safeRealpath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function normalizeTargetPath(
+  repoRoot: string,
+  cwd: string,
+  rawSpec: string,
+): string {
+  const realRoot = safeRealpath(repoRoot);
+  const realCwd = safeRealpath(cwd);
+  const abs = path.resolve(realCwd, rawSpec);
+  const rel = path.relative(realRoot, abs);
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new PrepareError(
       `--target パス "${rawSpec}" はリポジトリルート外を指しています。`,
@@ -247,6 +289,7 @@ function normalizeTargetPath(repoRoot: string, rawSpec: string): string {
 
 export function classifyTarget(
   repoRoot: string,
+  cwd: string,
   targetSpec: string | null,
 ): ClassifiedTarget {
   if (targetSpec === null) {
@@ -287,7 +330,7 @@ export function classifyTarget(
     return { kind: "revision-range", spec: trimmed, isDirectory: false };
   }
 
-  const posixRel = normalizeTargetPath(repoRoot, trimmed);
+  const posixRel = normalizeTargetPath(repoRoot, cwd, trimmed);
   const absPath = posixRel === "." ? repoRoot : path.join(repoRoot, posixRel);
   let isDirectory = false;
   if (existsSync(absPath)) {
@@ -308,6 +351,44 @@ export function classifyTarget(
   return { kind: "path", spec: posixRel, isDirectory };
 }
 
+export function getBranchChangedPaths(
+  repoRoot: string,
+  diffBaseRef: string,
+): string[] {
+  const branchDiff = runGit(repoRoot, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    `${diffBaseRef}...HEAD`,
+    "--",
+  ]);
+  if (!branchDiff.ok) {
+    throw new PrepareError(
+      `差分取得に失敗しました（git diff ${diffBaseRef}...HEAD）: ${branchDiff.stderr.trim()}`,
+    );
+  }
+  const worktreeDiff = runGit(repoRoot, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    "HEAD",
+    "--",
+  ]);
+  if (!worktreeDiff.ok) {
+    throw new PrepareError(
+      `差分取得に失敗しました（git diff HEAD）: ${worktreeDiff.stderr.trim()}`,
+    );
+  }
+  return [
+    ...new Set([
+      ...splitNul(branchDiff.stdout),
+      ...splitNul(worktreeDiff.stdout),
+    ]),
+  ].sort();
+}
+
 export function getTargetChangedPaths(
   repoRoot: string,
   target: ClassifiedTarget,
@@ -319,35 +400,7 @@ export function getTargetChangedPaths(
         "差分比較ベースを自動解決できませんでした。--base <ref> を明示して再実行してください。",
       );
     }
-    const branchDiff = runGit(repoRoot, [
-      "diff",
-      "--name-only",
-      "-z",
-      `${diffBaseRef}...HEAD`,
-      "--",
-    ]);
-    if (!branchDiff.ok) {
-      throw new PrepareError(
-        `差分取得に失敗しました（git diff ${diffBaseRef}...HEAD）: ${branchDiff.stderr.trim()}`,
-      );
-    }
-    const worktreeDiff = runGit(repoRoot, [
-      "diff",
-      "--name-only",
-      "-z",
-      "HEAD",
-      "--",
-    ]);
-    if (!worktreeDiff.ok) {
-      throw new PrepareError(
-        `差分取得に失敗しました（git diff HEAD）: ${worktreeDiff.stderr.trim()}`,
-      );
-    }
-    const unique = new Set([
-      ...splitNul(branchDiff.stdout),
-      ...splitNul(worktreeDiff.stdout),
-    ]);
-    const paths = [...unique].sort();
+    const paths = getBranchChangedPaths(repoRoot, diffBaseRef);
     return { paths, diffEmpty: paths.length === 0 };
   }
 
@@ -356,6 +409,7 @@ export function getTargetChangedPaths(
     const rangeDiff = runGit(repoRoot, [
       "diff",
       "--name-only",
+      "--no-renames",
       "-z",
       range,
       "--",
@@ -377,6 +431,7 @@ export function getTargetChangedPaths(
     const branchDiff = runGit(repoRoot, [
       "diff",
       "--name-only",
+      "--no-renames",
       "-z",
       `${diffBaseRef}...HEAD`,
       "--",
@@ -389,6 +444,7 @@ export function getTargetChangedPaths(
   const wtDiff = runGit(repoRoot, [
     "diff",
     "--name-only",
+    "--no-renames",
     "-z",
     "HEAD",
     "--",

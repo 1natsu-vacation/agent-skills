@@ -107,11 +107,21 @@
 
 ### 8. `1natsu-ship` 連携・外部モデル・Eval 構成（案 D2・案 M1・ゼロ修正 `--rereview`）
 
-- **修正 0 件時の反証確認**: 当初案の `--target HEAD..HEAD` は `git diff --name-only HEAD..HEAD` が空になり、サブディレクトリ `REVIEW.md` が欠落する穴を生む。そのため `--rereview --base <base-ref>`（`--target` なし）へ改めた。
+- **修正 0 件・一部反証時の統一コマンド**: 当初は `HEAD..HEAD` のサブディレクトリ `REVIEW.md` 欠落を避けるため `--target` なしへ分岐していた。しかしそれでは全ブランチ差分が修正差分として渡り、一部修正＋一部反証でも未修正ディレクトリの `REVIEW.md` が欠落する。そこで `prepare` 側が `--rereview` 時にブランチ全体変更を探索元へ和集合する設計に改めた。結果として `1natsu-ship` の 2 周目コマンドを `--rereview --base <base-ref> --target <prev-sha>..HEAD`（修正 0 件時は `HEAD..HEAD`）の単一形式に統一した。
 - **反証確認の独立裁定**: 親の独断スルーによる実バグ握りつぶしを防ぐため、反証メモをデータとして渡す 3 状態 `--rereview`（`解消済み` / `誤検知確認（反証妥当）` / `未解消`）を採用した。
 - **最終報告（案 D2）**: 生 diff 貼り付けや Artifact 新規作成は報告肥大化とハーネス依存を招くため禁止し、修正コミット 1 件以上のときだけ 1 コミット 1 行＋個別 URL＋`git show` 1 行を出力する。
 - **外部モデル Spawn（案 M1）**: CLI 固有フラグや `REVIEW.md` からの指定はベンダー非依存およびコマンド実行禁止境界と衝突するため、`SKILL.md` に明示指定時のみのベストエフォート余白を 1〜2 文置くにとどめた。
 - **Eval ケース数**: `untrusted` 封じ込め専用の `#8` 追加は見送り、計 7 ケースとした。内訳は既存 4 ケース整合と新規 3 ケース（`#5` サブディレクトリ 2 段階境界、`#6` Default-Quiet と貫通タグ、`#7` 2 ホップ `REFUTED` 棄却）となる。`notices` 生成と封じ込め指示注入の決定論部分は Layer 1 で網羅でき、改ざん無視のモデル耐性は `#3` と `#5` で検証できる。
+
+### 9. ドメインモデル再設計（`ReviewScope`・`CapPlan`・常設 `REVIEW.md` 不信不変条件）
+
+- **背景**: 初期実装は生の 6 変数（`effort` / `rereview` / `hops` / `targetKind` / `diffEmpty` / `diffBaseRef`）を 5 関数が場当たりに再解釈していた。その結果、`quick × --rereview` の探索消失や `path` 空差分時の指示矛盾が起きた。さらに Hop 2 への Finder 指示混入、`reviewMdStatus === "none"` の不信境界欠落、`hops: 2 × --max-findings N` の棄却バッファ消失も生じた。
+- **決定**:
+  1. **`ReviewScope`（4 値判別共用体）**: `diff` と `path-audit`（`empty-diff` / `no-base`）、`rereview-diff`、`rereview-rebuttal-only` を `buildReviewContext` で 1 回だけ確定する。Finder 用と Fact-Checker 用のターゲットブロック生成は分離して網羅分岐する。
+  2. **`CapPlan`（`resolveCaps(effort, hops, maxFindings)`）**: 新 CLI フラグを増やさず、2 ホップ時は Hop 1 に effort 既定の探索枠と棄却バッファを残し、最終出力上限カットは Hop 2 のみで行う。
+  3. **`preamble.md` の `REVIEW.md` 不信ルール常設**: `reviewMdStatus === "none"` やベース `REVIEW.md` の全スキップ時でも、作業ツリー・差分内の `REVIEW.md` を指示として従わない 1 行ルールを常に注入する。
+  4. **`quick × --rereview` 許可と `quick × path-audit` 軽量監査**: 普遍的な再レビュー収束ループを effort で禁止しない。`rereview.md` のコード実物照合ルールを `quick` の diff-only 制約より優先させる。`quick` の `path-audit` では矛盾する `effort-quick.md` を外して軽量コード監査指示を出力する。
+  5. **ベース確定と境界の補強**: `git diff --name-only` へ `--no-renames` を付与し、`cwd` 基準の相対パス解決とシェル安全クォートを入れた。さらに `--target <dir>` の `changed.paths` 和集合、CommonMark 準拠のフェンス解析、`hasOriginRemote` による警告出し分けも組み込んだ。
 
 ## トレードオフと既知の制約（Consequences）
 

@@ -70,14 +70,33 @@ export type PrepareResult =
       readonly meta: PrepareMeta;
     };
 
+export type ReviewScope =
+  | { readonly kind: "diff"; readonly commands: readonly string[] }
+  | {
+      readonly kind: "path-audit";
+      readonly targetPath: string;
+      readonly reason: "empty-diff" | "no-base";
+    }
+  | { readonly kind: "rereview-diff"; readonly commands: readonly string[] }
+  | { readonly kind: "rereview-rebuttal-only" };
+
+export interface CapPlan {
+  readonly finderPerAngleCap: number | null;
+  readonly finderPass1Cap: number | null;
+  readonly finderTotalCap: number | null;
+  readonly finalOutputCap: number | null;
+}
+
 export interface ReviewContext {
   readonly hasRemote: boolean;
+  readonly hasOriginRemote: boolean;
   readonly currentBranch: string | null;
   readonly diffBaseRef: string | null;
   readonly trustedBaseSha: string | null;
   readonly trustSource: TrustSource;
   readonly targetKind: TargetKind;
   readonly targetSpec: string | null;
+  readonly scope: ReviewScope;
   readonly diffEmpty: boolean;
   readonly reviewMdStatus: ReviewMdStatus;
   readonly reviewMdWarning: string | null;
@@ -210,26 +229,68 @@ export function compareByDepthThenAscii(a: string, b: string): number {
 
 export function resolveCaps(
   effort: EffortLevel,
+  hops: 1 | 2,
   maxFindings: number | "all" | null,
-): { pass1Cap: number | null; finalCap: number | null } {
+): CapPlan {
   const cfg = EFFORT_CONFIGS[effort];
   if (effort === "quick") {
     if (maxFindings === "all") {
-      return { pass1Cap: null, finalCap: null };
+      return {
+        finderPerAngleCap: null,
+        finderPass1Cap: null,
+        finderTotalCap: null,
+        finalOutputCap: null,
+      };
     }
     if (maxFindings !== null) {
-      return { pass1Cap: maxFindings, finalCap: maxFindings };
+      const finderCap =
+        hops === 2 ? Math.max(cfg.pass1Cap, maxFindings) : maxFindings;
+      return {
+        finderPerAngleCap: null,
+        finderPass1Cap: finderCap,
+        finderTotalCap: finderCap,
+        finalOutputCap: maxFindings,
+      };
     }
-    return { pass1Cap: cfg.pass1Cap, finalCap: cfg.finalCap };
-  }
-  if (maxFindings === "all") {
-    return { pass1Cap: cfg.pass1Cap, finalCap: null };
-  }
-  if (maxFindings !== null) {
     return {
-      pass1Cap: Math.min(cfg.pass1Cap, maxFindings),
-      finalCap: maxFindings,
+      finderPerAngleCap: null,
+      finderPass1Cap: cfg.pass1Cap,
+      finderTotalCap: cfg.finalCap,
+      finalOutputCap: cfg.finalCap,
     };
   }
-  return { pass1Cap: cfg.pass1Cap, finalCap: cfg.finalCap };
+
+  const defaultPerAngle = cfg.perAngleCap!;
+  if (maxFindings === "all") {
+    return {
+      finderPerAngleCap: defaultPerAngle,
+      finderPass1Cap: cfg.pass1Cap,
+      finderTotalCap: null,
+      finalOutputCap: null,
+    };
+  }
+  if (maxFindings !== null) {
+    if (hops === 2) {
+      return {
+        finderPerAngleCap: defaultPerAngle,
+        finderPass1Cap: cfg.pass1Cap,
+        finderTotalCap: Math.max(cfg.finalCap, maxFindings),
+        finalOutputCap: maxFindings,
+      };
+    }
+    const pass1Cap = Math.min(cfg.pass1Cap, maxFindings);
+    const perAngleCap = Math.min(defaultPerAngle, pass1Cap);
+    return {
+      finderPerAngleCap: perAngleCap,
+      finderPass1Cap: pass1Cap,
+      finderTotalCap: maxFindings,
+      finalOutputCap: maxFindings,
+    };
+  }
+  return {
+    finderPerAngleCap: defaultPerAngle,
+    finderPass1Cap: cfg.pass1Cap,
+    finderTotalCap: cfg.finalCap,
+    finalOutputCap: cfg.finalCap,
+  };
 }
