@@ -17,7 +17,7 @@
 | `cli.mts`            | CLI 引数パース（`-h` / `--help` 含む）、排他・範囲バリデーション、`USAGE_TEXT` 出力、`runPrepare` / `main` による前処理オーケストレーション、stdout JSON 出力と終了コード制御                                    |
 | `types.mts`          | `ReviewContext`、`PrepareResult`、`ExecutionPlan`、`ReportNotice`、`UntrackedFilesState`、`PrepareMeta`、`SkippedReviewFile` 等の型定義および定数・ヘルパー                                                      |
 | `git.mts`            | Git 状態・ベース解決、`--target` 判定と PR 拒否（P3）、未追跡計測、`trustedBaseSha` ツリー検査（`inspectTreeEntry` / `getBlobSizeBytes` / `readBlobContent`）、指示ファイル列挙（`collectInstructionFilePaths`） |
-| `review-md.mts`      | `git.mts` のツリー検査と指示ファイル列挙を呼び出して `ReviewContext` を構築し、ルート `REVIEW.md`・`@include`・サブディレクトリ `REVIEW.md`・除外 31 語・封じ込め判定をまとめる                                  |
+| `review-md.mts`      | `git.mts` のツリー検査と指示ファイル列挙を呼び出して `ReviewContext` を構築し、ルート `REVIEW.md`・`@include`・サブディレクトリ `REVIEW.md`・除外 31 語・未適用判定をまとめる                                    |
 | `compose.mts`        | `sections/*.md` の読み込み、条件に応じた配列 Concat によるプロンプト合成、`notices` 構築、`$TMPDIR` / `--out-dir` への一時ファイル書き出し                                                                       |
 
 ### プロンプト断片 `sections/*.md`（12 ファイル）
@@ -34,7 +34,7 @@
 | `rereview.md`              | `--rereview` モード契約（前回 `Important` ごとの 3 状態報告、反証メモのデータ扱い、`REVIEW.md` 上限除外、`quick` の diff-only 制約・Angle A 未変更行探索よりコード実物照合と後出し新規指摘禁止を優先、修正差分空時の未解消扱い） |
 | `review-md-stage1.md`      | Stage 1 信頼境界（`git show` 標準出力のみ採用、チェック追加・重大度引き上げのみ、緩和・コマンド実行無視）                                                                                                                        |
 | `review-md-stage2.md`      | Stage 2 信頼境界（Root ブロック限定緩和、`security` 不可・上限 0 不可・全スキップ無効・`git show` 失敗時フェイルクローズ）                                                                                                       |
-| `review-md-contained.md`   | 信頼ベース未確定時の封じ込め動作指示本体（見かけた `REVIEW.md` は審査対象コード扱い。`hops: 2` では Hop 1 / Hop 2 両方へ注入）                                                                                                   |
+| `review-md-unapplied.md`   | 信頼ベース未確定（未適用）時の動作指示本体（見かけた `REVIEW.md` は審査対象コード扱い。`hops: 2` では Hop 1 / Hop 2 両方へ注入）                                                                                                 |
 | `hop1-json-output.md`      | `hops: 2` の Hop 1（Finder）専用出力契約（純粋 JSON 配列、0 件は `[]`、必須 6 キー＋任意 `tags`、最終選別の緩和・最終出力上限カット・既定非表示フィルタを行わず探索枠内で重複排除済みの全候補を返す）                            |
 | `hop2-fact-check.md`       | `hops: 2` の Hop 2（Fact-Checker）専用手順（`CONFIRMED` / `PLAUSIBLE` / `REFUTED` の 3 値判定、`REFUTED` のみ棄却、Stage 2 への接続）                                                                                            |
 | `final-output-contract.md` | 最終レポート Markdown 契約（件数サマリー、Default-Quiet 1 ルール、`tags` 3 種・案 A3、フル表記接頭辞、`Fix:` 込み 2〜3 文、重複集約）                                                                                            |
@@ -84,11 +84,11 @@ type TrustSource =
   | "explicit-base" // 明示 --base <ref> を解決できた
   | "origin-head" // リモートあり環境で refs/remotes/origin/HEAD を解決できた
   | "local-default" // 純ローカル環境で一意かつ非カレントの main/master を解決できた
-  | "untrusted"; // 上記いずれにも該当しない（封じ込め判定へ）
+  | "untrusted"; // 上記いずれにも該当しない（未適用判定へ）
 
 type TargetKind = "default" | "revision-range" | "path";
 
-type ReviewMdStatus = "applied" | "contained" | "none";
+type ReviewMdStatus = "applied" | "unapplied" | "none";
 
 interface SkippedReviewFile {
   path: string;
@@ -151,7 +151,7 @@ interface ReviewContext {
 ```ts
 type ReportNotice = {
   level: "warning" | "info";
-  code: "review-md-contained" | "review-md-skipped" | "untracked-ignored";
+  code: "review-md-unapplied" | "review-md-skipped" | "untracked-ignored";
   message: string;
 };
 
@@ -187,7 +187,7 @@ type PrepareResult =
   | {
       status: "ready";
       execution: ExecutionPlan;
-      notices: ReportNotice[]; // review-md-contained → review-md-skipped → untracked-ignored の順
+      notices: ReportNotice[]; // review-md-unapplied → review-md-skipped → untracked-ignored の順
       cleanupPaths: string[]; // $TMPDIR / --out-dir を問わず生成した全プロンプトファイル
       meta: PrepareMeta;
     };
@@ -196,7 +196,7 @@ type PrepareResult =
 ### `PrepareResult` の不変条件
 
 - **`status: "no-changes"`**: 初回レビュー（`--rereview` なし、`path` 指定なし）で追跡差分が完全に空のときに返す。一時ファイルを一切生成せず、`execution` / `cleanupPaths` / `meta` を含めない。`notices` には `untracked-ignored` のみを積み、`review-md` 系は積まない（新規ファイル作成後の `git add` 忘れを知らせるため）。
-- **`notices` の構築順（`status: "ready"`）**: 純粋関数 1 箇所で ① `review-md-contained`（`warning`）→ ② `review-md-skipped`（`warning`）→ ③ `untracked-ignored`（`info`）の順に積む。該当 0 件なら `[]`。
+- **`notices` の構築順（`status: "ready"`）**: 純粋関数 1 箇所で ① `review-md-unapplied`（`warning`）→ ② `review-md-skipped`（`warning`）→ ③ `untracked-ignored`（`info`）の順に積む。該当 0 件なら `[]`。
 - **2 ファイル同時生成**: `execution.hops === 2` のとき、初回 1 回のスクリプト実行で `finderPromptPath` と `factCheckerPromptPath` の両方を書き出す（2 回目のスクリプト実行は不要）。
 
 ## `--target <spec>` 種別と `--rereview` 空差分判定
@@ -213,7 +213,7 @@ type PrepareResult =
 - **シンボリックリンク境界**: `--target` 解決時は実体パス（未存在時は既存の上位ディレクトリ実体）を `realpathSync` で検証し、リポジトリルート外を指すリンクや壊れたリンクを拒否する。
 - **リネーム元の保持**: 変更ファイル列挙の `git diff --name-only` には常に `--no-renames` を付与し、`git mv src/old/a.ts src/new/a.ts` のような移動でも移動元ディレクトリの `REVIEW.md` を保持する。
 - **`--rereview` のブランチ全体和集合**: `rereview === true` かつ `diffBaseRef !== null` のときは、`--target` 種別を問わずブランチ全体の変更を探索元へ和集合する。対象は `<diffBaseRef>...HEAD` と `git diff HEAD` であり、0 件修正（`--target HEAD..HEAD`）の場合と一部修正＋一部反証の場合の両方で、未修正ディレクトリの `REVIEW.md` を落とさない。
-- **非 `origin` リモートの警告文**: `contained` 警告で `git remote set-head origin --auto` を案内するのは `origin` リモートが実在するとき（`hasOriginRemote === true`）に限定する。`upstream` のみ等の環境では `--base <branch>` のみを案内する。
+- **非 `origin` リモートの警告文**: `unapplied` 警告で `git remote set-head origin --auto` を案内するのは `origin` リモートが実在するとき（`hasOriginRemote === true`）に限定する。`upstream` のみ等の環境では `--base <branch>` のみを案内する。
 
 ### `--rereview` で修正差分が空のとき
 

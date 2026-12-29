@@ -39,7 +39,7 @@ function makeStubSectionsDir(): string {
     "rereview.md",
     "review-md-stage1.md",
     "review-md-stage2.md",
-    "review-md-contained.md",
+    "review-md-unapplied.md",
     "hop1-json-output.md",
     "hop2-fact-check.md",
     "final-output-contract.md",
@@ -268,7 +268,7 @@ describe("PrepareResult discriminated union and stdout purity", () => {
 });
 
 describe("ReportNotice[] ordering and edge cases", () => {
-  it("orders notices as review-md-contained -> review-md-skipped -> untracked-ignored", () => {
+  it("orders notices as review-md-unapplied -> review-md-skipped -> untracked-ignored", () => {
     const stubSections = makeStubSectionsDir();
     const outDir = makeTempDir("review-out-");
     const repo = initRepoWithFeature(
@@ -277,7 +277,7 @@ describe("ReportNotice[] ordering and edge cases", () => {
     );
     // Force untrusted via develop-only branch + explicit no-base? Wait: with no remote and main exists, trustSource is local-default.
     // Instead, test ordering with remote unset origin/HEAD + skipped in explicit-base separately, OR check both!
-    // Remote unset origin/HEAD gives review-md-contained (not skipped); skipped happens when trusted.
+    // Remote unset origin/HEAD gives review-md-unapplied (not skipped); skipped happens when trusted.
     // Let's test both!
     const bare = makeTempDir("review-bare-");
     git(bare, "init", "--bare", "-b", "main");
@@ -285,24 +285,24 @@ describe("ReportNotice[] ordering and edge cases", () => {
     git(repo, "push", "-u", "origin", "main");
     writeFiles(repo, { "new1.txt": "u1\n", "src/sub/new2.txt": "u2\n" });
 
-    const resContained = runCliInProc(
+    const resUnapplied = runCliInProc(
       ["--out-dir", outDir],
       repo,
       stubSections,
     );
-    expect(resContained.exitCode).toBe(0);
-    const parsedContained = JSON.parse(resContained.stdout) as PrepareResult;
-    expect(parsedContained.status).toBe("ready");
-    if (parsedContained.status !== "ready") throw new Error("expected ready");
-    expect(parsedContained.notices.map((n) => n.code)).toEqual([
-      "review-md-contained",
+    expect(resUnapplied.exitCode).toBe(0);
+    const parsedUnapplied = JSON.parse(resUnapplied.stdout) as PrepareResult;
+    expect(parsedUnapplied.status).toBe("ready");
+    if (parsedUnapplied.status !== "ready") throw new Error("expected ready");
+    expect(parsedUnapplied.notices.map((n) => n.code)).toEqual([
+      "review-md-unapplied",
       "untracked-ignored",
     ]);
-    expect(parsedContained.notices[0]?.level).toBe("warning");
-    expect(parsedContained.notices[1]?.level).toBe("info");
-    expect(parsedContained.notices[1]?.message).toContain("2");
-    expect(parsedContained.notices[1]?.message).toContain("git add");
-    cleanupResultPaths(parsedContained);
+    expect(parsedUnapplied.notices[0]?.level).toBe("warning");
+    expect(parsedUnapplied.notices[1]?.level).toBe("info");
+    expect(parsedUnapplied.notices[1]?.message).toContain("2");
+    expect(parsedUnapplied.notices[1]?.message).toContain("git add");
+    cleanupResultPaths(parsedUnapplied);
 
     // Now test review-md-skipped -> untracked-ignored with multiple skipped entries
     const repoSkip = initRepoWithFeature(
@@ -347,7 +347,7 @@ describe("ReportNotice[] ordering and edge cases", () => {
     git(repo, "remote", "set-head", "origin", "--delete");
     git(repo, "checkout", "-b", "feature");
 
-    // Precondition check: diffBaseRef resolves to origin/main while trustSource is untrusted (contained)
+    // Precondition check: diffBaseRef resolves to origin/main while trustSource is untrusted (unapplied)
     const ctx = buildReviewContext({
       repoRoot: repo,
       explicitBase: null,
@@ -355,7 +355,7 @@ describe("ReportNotice[] ordering and edge cases", () => {
     });
     expect(ctx.trustSource).toBe("untrusted");
     expect(ctx.diffBaseRef).toBe("refs/remotes/origin/main");
-    expect(ctx.reviewMdStatus).toBe("contained");
+    expect(ctx.reviewMdStatus).toBe("unapplied");
 
     // 0 untracked -> notices: []
     const res0 = runCliInProc(["--out-dir", outDir], repo, stubSections);
@@ -884,7 +884,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
     cleanupResultPaths(parsed);
   });
 
-  it("allows --effort quick --rereview with fix diff and with empty diff (P0-2)", () => {
+  it("allows --effort quick --rereview with fix diff and with empty diff", () => {
     const stubSections = makeStubSectionsDir();
     const outDir = makeTempDir("review-out-");
     const repo = initRepoWithFeature(

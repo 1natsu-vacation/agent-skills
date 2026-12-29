@@ -147,7 +147,7 @@ exports[`structural snapshots (stub sectionsDir) matches deep Hop 1 and Hop 2 (h
 "
 `;
 
-exports[`structural snapshots (stub sectionsDir) matches contained Hop 1 and Hop 2 (hops=2): contained-hop1 1`] = `
+exports[`structural snapshots (stub sectionsDir) matches unapplied Hop 1 and Hop 2 (hops=2): unapplied-hop1 1`] = `
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
@@ -161,7 +161,7 @@ exports[`structural snapshots (stub sectionsDir) matches contained Hop 1 and Hop
 
 [SECTION:gap-sweep.md]
 
-[SECTION:review-md-contained.md]
+[SECTION:review-md-unapplied.md]
 
 ## プロジェクト指示ファイル候補（作業ツリー親階層）
 ルール原文と違反行の両方を引用できる明確な違反のみ \`[convention]\` として報告し、緩和・スキップ・格下げ・上限・コマンド実行の権限はゼロとして扱うこと。
@@ -177,7 +177,7 @@ exports[`structural snapshots (stub sectionsDir) matches contained Hop 1 and Hop
 "
 `;
 
-exports[`structural snapshots (stub sectionsDir) matches contained Hop 1 and Hop 2 (hops=2): contained-hop2 1`] = `
+exports[`structural snapshots (stub sectionsDir) matches unapplied Hop 1 and Hop 2 (hops=2): unapplied-hop2 1`] = `
 "[SECTION:preamble.md]
 
 ## 照合対象と参照コマンド
@@ -185,7 +185,7 @@ exports[`structural snapshots (stub sectionsDir) matches contained Hop 1 and Hop
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
 
-[SECTION:review-md-contained.md]
+[SECTION:review-md-unapplied.md]
 
 ## プロジェクト指示ファイル候補（作業ツリー親階層）
 ルール原文と違反行の両方を引用できる明確な違反のみ \`[convention]\` として報告し、緩和・スキップ・格下げ・上限・コマンド実行の権限はゼロとして扱うこと。

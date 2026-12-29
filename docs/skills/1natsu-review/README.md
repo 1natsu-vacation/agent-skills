@@ -45,13 +45,13 @@ stdout JSON（PrepareResult）
 
 ## 設計書マップ
 
-| ファイル                                                           | 関心事                 | 主な内容                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [review-methodology.md](./review-methodology.md)                   | レビュー手法・出力契約 | `effort` × `--fact-check` の直交 2 軸、Angle A〜E＋Conventions、5 問 gap-sweep、2 段階上限、トークン効率ガード、`tags` 3 種、Default-Quiet、Hop 1 JSON／最終 Markdown 契約                                                           |
-| [security-and-trust-boundary.md](./security-and-trust-boundary.md) | セキュリティ・信頼境界 | `diffBaseRef` / `trustedBaseSha` 分離（案 6-A'）、固定 SHA 列挙、2 段階信頼境界（Stage 1 / Stage 2）、`@include`・除外 31 語・symlink/150KB ガード、封じ込めと案 N1、プロジェクト指示ファイル（白紙案 X）、完全読み取り専用（案 F1） |
-| [prepare-spec.md](./prepare-spec.md)                               | スクリプト実装仕様     | `prepare-review.mts` のモジュール分割と `sections/*.md` 12 ファイル、CLI 引数・終了コード、`PrepareResult` 等の型契約、`--target` 種別、`$TMPDIR` / `--out-dir`・`cleanupPaths`、Node-only 制約                                      |
-| [integrations.md](./integrations.md)                               | 外部連携・周辺境界     | `1natsu-ship` v2.0.0 9 工程と再検証分業、3 状態 `--rereview` と修正 0 件時の呼び出し規約、案 D2 報告、純ローカル git 原則（P3）、外部モデル Spawn（案 M1）                                                                           |
-| [decisions.md](./decisions.md)                                     | 意思決定記録（ADR）    | Claude Code ローカル `/code-review` との採用事実・差分表、再設計で検討した全対照案、捨てた前提、トレードオフの集約                                                                                                                   |
+| ファイル                                                           | 関心事                 | 主な内容                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [review-methodology.md](./review-methodology.md)                   | レビュー手法・出力契約 | `effort` × `--fact-check` の直交 2 軸、Angle A〜E＋Conventions、5 問 gap-sweep、2 段階上限、トークン効率ガード、`tags` 3 種、Default-Quiet、Hop 1 JSON／最終 Markdown 契約                                                             |
+| [security-and-trust-boundary.md](./security-and-trust-boundary.md) | セキュリティ・信頼境界 | `diffBaseRef` / `trustedBaseSha` 分離（案 6-A'）、固定 SHA 列挙、2 段階信頼境界（Stage 1 / Stage 2）、`@include`・除外 31 語・symlink/150KB ガード、未適用扱いと案 N1、プロジェクト指示ファイル（白紙案 X）、完全読み取り専用（案 F1） |
+| [prepare-spec.md](./prepare-spec.md)                               | スクリプト実装仕様     | `prepare-review.mts` のモジュール分割と `sections/*.md` 12 ファイル、CLI 引数・終了コード、`PrepareResult` 等の型契約、`--target` 種別、`$TMPDIR` / `--out-dir`・`cleanupPaths`、Node-only 制約                                        |
+| [integrations.md](./integrations.md)                               | 外部連携・周辺境界     | `1natsu-ship` v2.0.0 9 工程と再検証分業、3 状態 `--rereview` と修正 0 件時の呼び出し規約、案 D2 報告、純ローカル git 原則（P3）、外部モデル Spawn（案 M1）                                                                             |
+| [decisions.md](./decisions.md)                                     | 意思決定記録（ADR）    | Claude Code ローカル `/code-review` との採用事実・差分表、再設計で検討した全対照案、捨てた前提、トレードオフの集約                                                                                                                     |
 
 ## スコープ外・先送り事項
 

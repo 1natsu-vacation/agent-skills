@@ -24,7 +24,7 @@ const ALL_SECTION_FILES = [
   "rereview.md",
   "review-md-stage1.md",
   "review-md-stage2.md",
-  "review-md-contained.md",
+  "review-md-unapplied.md",
   "hop1-json-output.md",
   "hop2-fact-check.md",
   "final-output-contract.md",
@@ -209,12 +209,12 @@ describe("exact 12-file sections concat contract", () => {
     expect(prompt).toContain("サブディレクトリ REVIEW.md");
   });
 
-  it("composes contained REVIEW.md in BOTH Hop 1 and Hop 2 with NO top-of-reply notice echo", () => {
+  it("composes unapplied REVIEW.md in BOTH Hop 1 and Hop 2 with NO top-of-reply notice echo", () => {
     const sectionsDir = makeStubSectionsDir();
     const ctx = baseContext({
       trustSource: "untrusted",
       trustedBaseSha: null,
-      reviewMdStatus: "contained",
+      reviewMdStatus: "unapplied",
       reviewMdWarning: "DO_NOT_ECHO_THIS_WARNING_IN_SUBAGENT",
       rootReviewCommands: [],
       subdirReviewCommands: [],
@@ -249,12 +249,12 @@ describe("exact 12-file sections concat contract", () => {
       "angles-core.md",
       "angles-deep.md",
       "gap-sweep.md",
-      "review-md-contained.md",
+      "review-md-unapplied.md",
       "hop1-json-output.md",
     ]);
     expect(presentSections(hop2)).toEqual([
       "preamble.md",
-      "review-md-contained.md",
+      "review-md-unapplied.md",
       "hop2-fact-check.md",
       "final-output-contract.md",
     ]);
@@ -341,7 +341,7 @@ describe("buildNotices pure function", () => {
   it("includes only untracked-ignored on no-changes", () => {
     const notices = buildNotices(
       baseContext({
-        reviewMdStatus: "contained",
+        reviewMdStatus: "unapplied",
         reviewMdWarning: "should not appear",
         skippedReviewFiles: [
           { path: "a.md", reason: "symlink", scope: "root-include" },
@@ -363,11 +363,11 @@ describe("buildNotices pure function", () => {
     ]);
   });
 
-  it("orders all three notices as review-md-contained -> review-md-skipped -> untracked-ignored on ready", () => {
+  it("orders all three notices as review-md-unapplied -> review-md-skipped -> untracked-ignored on ready", () => {
     const notices = buildNotices(
       baseContext({
-        reviewMdStatus: "contained",
-        reviewMdWarning: "contained warning",
+        reviewMdStatus: "unapplied",
+        reviewMdWarning: "unapplied warning",
         skippedReviewFiles: [
           { path: "big.md", reason: "size-limit", scope: "root-include" },
           { path: "sub/REVIEW.md", reason: "symlink", scope: "subdirectory" },
@@ -381,7 +381,7 @@ describe("buildNotices pure function", () => {
       "ready",
     );
     expect(notices.map((n) => [n.level, n.code])).toEqual([
-      ["warning", "review-md-contained"],
+      ["warning", "review-md-unapplied"],
       ["warning", "review-md-skipped"],
       ["info", "untracked-ignored"],
     ]);
@@ -393,7 +393,7 @@ describe("buildNotices pure function", () => {
 });
 
 describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7, 01 §2.2)", () => {
-  it("composes quick --rereview (diff vs rebuttal-only) cleanly (P0-2)", () => {
+  it("composes quick --rereview (diff vs rebuttal-only) cleanly", () => {
     const sectionsDir = makeStubSectionsDir();
     const withDiff = composeFinderPrompt({
       ctx: baseContext({
@@ -443,7 +443,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     ]);
   });
 
-  it("omits project instruction files and Pass 1 / per-angle / total caps on rereview-rebuttal-only (#7)", () => {
+  it("omits project instruction files and Pass 1 / per-angle / total caps on rereview-rebuttal-only", () => {
     const sectionsDir = makeStubSectionsDir();
     for (const effort of ["standard", "deep"] as const) {
       const prompt = composeFinderPrompt({
@@ -472,7 +472,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     }
   });
 
-  it("composes quick path-audit without effort-quick.md contradiction, Angle B, or Conventions (P0-3a)", () => {
+  it("composes quick path-audit without effort-quick.md contradiction, Angle B, or Conventions", () => {
     const sectionsDir = makeStubSectionsDir();
     const prompt = composeFinderPrompt({
       ctx: baseContext({
@@ -506,7 +506,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(prompt).not.toContain("AGENTS.md");
   });
 
-  it("keeps Fact-Checker target block free of Finder instructions on deep path-audit (P0-3b)", () => {
+  it("keeps Fact-Checker target block free of Finder instructions on deep path-audit", () => {
     const sectionsDir = makeStubSectionsDir();
     const ctx = baseContext({
       targetKind: "path",
@@ -545,7 +545,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(hop2).not.toContain("Conventions でコード監査");
   });
 
-  it("emits no-base wording (not empty-diff) for path-audit with reason=no-base (P1-5)", () => {
+  it("emits no-base wording (not empty-diff) for path-audit with reason=no-base", () => {
     const sectionsDir = makeStubSectionsDir();
     const prompt = composeFinderPrompt({
       ctx: baseContext({
@@ -692,7 +692,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(withVendorFile).toContain("- `CLAUDE.md`");
   });
 
-  it("keeps unconditional REVIEW.md distrust invariant in preamble even when reviewMdStatus is none or all skipped (P0-1)", () => {
+  it("keeps unconditional REVIEW.md distrust invariant in preamble even when reviewMdStatus is none or all skipped", () => {
     const ctxNone = baseContext({
       reviewMdStatus: "none",
       rootReviewCommands: [],
@@ -785,11 +785,11 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(hop2).toContain("[Important #1]");
   });
 
-  it("verifies contained real prompts keep confinement action rule in both hops without top-of-reply notice echo", () => {
+  it("verifies unapplied real prompts keep non-instruction rule in both hops without top-of-reply notice echo", () => {
     const ctx = baseContext({
       trustSource: "untrusted",
       trustedBaseSha: null,
-      reviewMdStatus: "contained",
+      reviewMdStatus: "unapplied",
       reviewMdWarning: "INTERNAL_PARENT_ONLY_WARNING_TOKEN",
       rootReviewCommands: [],
       subdirReviewCommands: [],
@@ -846,7 +846,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(prompt).toContain("`REVIEW.md` の件数上限やスキップ指示で欠落");
     expect(prompt).toContain("修正と無関係な未変更行への後出し新規指摘は禁止");
     expect(prompt).toContain("`quick` の diff のみ制約");
-    // No duplicate priority block (P2-1)
+    // No duplicate priority block
     expect(prompt).not.toContain("## 再レビュー優先制約");
   });
 });
@@ -1161,12 +1161,12 @@ describe("structural snapshots (stub sectionsDir)", () => {
     ).toMatchSnapshot("deep-hop2");
   });
 
-  it("matches contained Hop 1 and Hop 2 (hops=2)", () => {
+  it("matches unapplied Hop 1 and Hop 2 (hops=2)", () => {
     const sectionsDir = makeStubSectionsDir();
     const ctx = baseContext({
       trustSource: "untrusted",
       trustedBaseSha: null,
-      reviewMdStatus: "contained",
+      reviewMdStatus: "unapplied",
       reviewMdWarning: "INTERNAL_ONLY_WARNING",
       rootReviewCommands: [],
       subdirReviewCommands: [],
@@ -1183,7 +1183,7 @@ describe("structural snapshots (stub sectionsDir)", () => {
         focus: null,
         sectionsDir,
       }),
-    ).toMatchSnapshot("contained-hop1");
+    ).toMatchSnapshot("unapplied-hop1");
     expect(
       composeFactCheckerPrompt({
         ctx,
@@ -1194,7 +1194,7 @@ describe("structural snapshots (stub sectionsDir)", () => {
         focus: null,
         sectionsDir,
       }),
-    ).toMatchSnapshot("contained-hop2");
+    ).toMatchSnapshot("unapplied-hop2");
   });
 
   it("matches --rereview (standard, revision-range)", () => {

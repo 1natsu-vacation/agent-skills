@@ -252,7 +252,7 @@ describe("diffBaseRef 4-stage resolution", () => {
     expect(diffBase).toBe("refs/heads/master");
   });
 
-  it("prevents local branch or tag named origin/main from shadowing refs/remotes/origin/main (#1)", () => {
+  it("prevents local branch or tag named origin/main from shadowing refs/remotes/origin/main", () => {
     const { repo } = initBareOriginAndClone(
       "main",
       { "REVIEW.md": "strict remote rule\n", "a.ts": "1\n" },
@@ -676,7 +676,7 @@ describe("subdirectory REVIEW.md resolution", () => {
     ]);
   });
 
-  it("unions changed nested files with target directory for --target <dir> (P1-2)", () => {
+  it("unions changed nested files with target directory for --target <dir>", () => {
     const repo = initRepo("main", {
       "src/REVIEW.md": "src rule\n",
       "src/billing/REVIEW.md": "billing rule\n",
@@ -705,7 +705,7 @@ describe("subdirectory REVIEW.md resolution", () => {
     expect(ctx.instructionFilePaths).toEqual(["src/billing/AGENTS.md"]);
   });
 
-  it("unions branch-wide changed paths for --rereview with HEAD..HEAD and partial-fix range (P0-4)", () => {
+  it("unions branch-wide changed paths for --rereview with HEAD..HEAD and partial-fix range", () => {
     const repo = initRepo("main", {
       "src/api/REVIEW.md": "api rule\n",
       "src/billing/REVIEW.md": "billing rule\n",
@@ -753,7 +753,7 @@ describe("subdirectory REVIEW.md resolution", () => {
     ]);
   });
 
-  it("preserves source directory REVIEW.md on git mv via --no-renames (P2-2)", () => {
+  it("preserves source directory REVIEW.md on git mv via --no-renames", () => {
     const repo = initRepo("main", {
       "src/old/REVIEW.md": "old rule\n",
       "src/new/REVIEW.md": "new rule\n",
@@ -815,7 +815,7 @@ describe("subdirectory REVIEW.md resolution", () => {
 });
 
 describe("containment when trustSource is untrusted", () => {
-  it("sets contained with remote warning when remote exists and root REVIEW.md exists", () => {
+  it("sets unapplied with remote warning when remote exists and root REVIEW.md exists", () => {
     const { repo } = initBareOriginAndClone(
       "main",
       { "REVIEW.md": "rule\n", "src/a.ts": "1\n" },
@@ -830,12 +830,12 @@ describe("containment when trustSource is untrusted", () => {
       targetSpec: null,
     });
     expect(ctx.trustSource).toBe("untrusted");
-    expect(ctx.reviewMdStatus).toBe("contained");
+    expect(ctx.reviewMdStatus).toBe("unapplied");
     expect(ctx.reviewMdWarning).toContain("git remote set-head origin --auto");
     expect(ctx.reviewMdWarning).toContain("REVIEW.md");
   });
 
-  it("sets contained with --base hint when pure local and untrusted", () => {
+  it("sets unapplied with --base hint when pure local and untrusted", () => {
     const repo = initRepo("develop", { "REVIEW.md": "rule\n", "a.ts": "1\n" });
     git(repo, "checkout", "-b", "feature");
     commitFile(repo, "a.ts", "2\n", "edit");
@@ -847,7 +847,7 @@ describe("containment when trustSource is untrusted", () => {
     });
     expect(ctx.hasOriginRemote).toBe(false);
     expect(ctx.trustSource).toBe("untrusted");
-    expect(ctx.reviewMdStatus).toBe("contained");
+    expect(ctx.reviewMdStatus).toBe("unapplied");
     expect(ctx.reviewMdWarning).toContain("--base <branch>");
     expect(ctx.reviewMdWarning).not.toContain("git remote set-head origin");
     expect(ctx.scope).toEqual({
@@ -857,7 +857,7 @@ describe("containment when trustSource is untrusted", () => {
     });
   });
 
-  it("omits origin/HEAD command hint when only non-origin remote (upstream) exists (P2-4)", () => {
+  it("omits origin/HEAD command hint when only non-origin remote (upstream) exists", () => {
     const bare = makeTempDir("review-upstream-bare-");
     git(bare, "init", "--bare", "-b", "main");
     const seed = initRepo("main", { "REVIEW.md": "rule\n", "a.ts": "1\n" });
@@ -880,7 +880,7 @@ describe("containment when trustSource is untrusted", () => {
     expect(ctx.hasRemote).toBe(true);
     expect(ctx.hasOriginRemote).toBe(false);
     expect(ctx.trustSource).toBe("untrusted");
-    expect(ctx.reviewMdStatus).toBe("contained");
+    expect(ctx.reviewMdStatus).toBe("unapplied");
     expect(ctx.reviewMdWarning).toContain("--base <branch>");
     expect(ctx.reviewMdWarning).not.toContain("git remote set-head origin");
   });
@@ -905,7 +905,7 @@ describe("containment when trustSource is untrusted", () => {
       explicitBase: null,
       targetSpec: "a.ts",
     });
-    expect(ctxHeadUntrusted.reviewMdStatus).toBe("contained");
+    expect(ctxHeadUntrusted.reviewMdStatus).toBe("unapplied");
 
     const repoWt = initRepo("develop", { "a.ts": "1\n" });
     git(repoWt, "checkout", "-b", "feature");
@@ -915,7 +915,7 @@ describe("containment when trustSource is untrusted", () => {
       explicitBase: null,
       targetSpec: "a.ts",
     });
-    expect(ctxWt.reviewMdStatus).toBe("contained");
+    expect(ctxWt.reviewMdStatus).toBe("unapplied");
   });
 
   it("stays none when REVIEW.md exists only inside excluded dirs or nowhere", () => {
@@ -979,7 +979,7 @@ describe("project instruction files (option X)", () => {
     expect(paths).toEqual(["AGENTS.md"]);
   });
 
-  it("excludes instruction file symlinks pointing outside repo root (#3)", () => {
+  it("excludes instruction file symlinks pointing outside repo root", () => {
     const outsideDir = makeTempDir("outside-inst-");
     const outsideFile = path.join(outsideDir, "secret.txt");
     writeFileSync(outsideFile, "SECRET=1\n", "utf8");
@@ -996,7 +996,7 @@ describe("project instruction files (option X)", () => {
   });
 });
 
-describe("classifyTarget (P3 PR rejection, range, path)", () => {
+describe("classifyTarget (PR rejection, range, path)", () => {
   it("rejects PR numbers and URLs with safe checkout guidance", () => {
     const repo = initRepo("main");
     for (const spec of [
@@ -1024,7 +1024,7 @@ describe("classifyTarget (P3 PR rejection, range, path)", () => {
     expect(classifyTarget(repo, repo, null).kind).toBe("default");
   });
 
-  it("resolves relative --target paths from cwd (not repoRoot) and quotes special shell chars (P1-3)", () => {
+  it("resolves relative --target paths from cwd (not repoRoot) and quotes special shell chars", () => {
     const repo = initRepo("main", {
       "src/auth.ts": "export const a = 1;\n",
       "app/(marketing)/REVIEW.md": "marketing rule\n",
@@ -1081,7 +1081,7 @@ describe("classifyTarget (P3 PR rejection, range, path)", () => {
     });
   });
 
-  it("rejects --target symlinks escaping repo root and broken symlinks (#2)", () => {
+  it("rejects --target symlinks escaping repo root and broken symlinks", () => {
     const outsideDir = makeTempDir("outside-target-");
     const outsideFile = path.join(outsideDir, "secret.txt");
     writeFileSync(outsideFile, "SECRET=1\n", "utf8");
@@ -1100,7 +1100,7 @@ describe("classifyTarget (P3 PR rejection, range, path)", () => {
     expect(() => classifyTarget(repo, repo, "src/broken.ts")).toThrow();
   });
 
-  it("fails closed on git diff errors for path targets instead of falling back to empty-diff (#5)", () => {
+  it("fails closed on git diff errors for path targets instead of falling back to empty-diff", () => {
     const repo = initRepo("main", { "src/a.ts": "1\n" });
     git(repo, "checkout", "--orphan", "orphan");
     git(repo, "rm", "-rf", ".");
@@ -1117,7 +1117,7 @@ describe("classifyTarget (P3 PR rejection, range, path)", () => {
     ).toThrow(/差分取得に失敗/);
   });
 
-  it("treats glob characters and leading colon literally in path target diff lookup (#6)", () => {
+  it("treats glob characters and leading colon literally in path target diff lookup", () => {
     const repo = initRepo("main", {
       "app/(marketing)/[slug]/page.tsx": "export default 0;\n",
       "app/(marketing)/s/page.tsx": "export default 0;\n",

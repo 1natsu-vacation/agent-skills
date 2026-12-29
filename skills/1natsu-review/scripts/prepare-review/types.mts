@@ -5,7 +5,7 @@ export type TrustSource =
 
 export type TargetKind = "default" | "revision-range" | "path";
 
-export type ReviewMdStatus = "applied" | "contained" | "none";
+export type ReviewMdStatus = "applied" | "unapplied" | "none";
 
 export type SkippedReviewReason = "size-limit" | "file-limit" | "symlink";
 
@@ -29,7 +29,7 @@ export type UntrackedFilesState =
 export interface ReportNotice {
   readonly level: "warning" | "info";
   readonly code:
-    "review-md-contained" | "review-md-skipped" | "untracked-ignored";
+    "review-md-unapplied" | "review-md-skipped" | "untracked-ignored";
   readonly message: string;
 }
 

@@ -42,10 +42,10 @@ export function buildNotices(
   const notices: ReportNotice[] = [];
 
   if (status === "ready") {
-    if (ctx.reviewMdStatus === "contained" && ctx.reviewMdWarning !== null) {
+    if (ctx.reviewMdStatus === "unapplied" && ctx.reviewMdWarning !== null) {
       notices.push({
         level: "warning",
-        code: "review-md-contained",
+        code: "review-md-unapplied",
         message: ctx.reviewMdWarning,
       });
     }
@@ -363,8 +363,8 @@ export function composeFinderPrompt(options: ComposeFinderOptions): string {
       isFinalSelectionOwner,
     );
     if (cmdBlocks !== null) parts.push(cmdBlocks);
-  } else if (options.ctx.reviewMdStatus === "contained") {
-    parts.push(loadSection(sectionsDir, "review-md-contained.md"));
+  } else if (options.ctx.reviewMdStatus === "unapplied") {
+    parts.push(loadSection(sectionsDir, "review-md-unapplied.md"));
   }
 
   const skippedNote = buildSkippedBackgroundNote(options.ctx);
@@ -431,8 +431,8 @@ export function composeFactCheckerPrompt(
     parts.push(loadSection(sectionsDir, "review-md-stage2.md"));
     const cmdBlocks = buildReviewMdCommandBlocks(options.ctx, true);
     if (cmdBlocks !== null) parts.push(cmdBlocks);
-  } else if (options.ctx.reviewMdStatus === "contained") {
-    parts.push(loadSection(sectionsDir, "review-md-contained.md"));
+  } else if (options.ctx.reviewMdStatus === "unapplied") {
+    parts.push(loadSection(sectionsDir, "review-md-unapplied.md"));
   }
 
   const skippedNote = buildSkippedBackgroundNote(options.ctx);

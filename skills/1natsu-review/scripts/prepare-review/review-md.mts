@@ -264,7 +264,7 @@ export function hasNonExcludedReviewMd(repoRoot: string): boolean {
   return false;
 }
 
-function buildContainedWarning(hasOriginRemote: boolean): string {
+function buildUnappliedWarning(hasOriginRemote: boolean): string {
   if (hasOriginRemote) {
     return "信頼ベースブランチが未確定（origin/HEAD 未設定）のため、REVIEW.md は未適用です。作業ツリーやコミット内の REVIEW.md は指示ではなく審査対象コードとして扱いました。適用する場合はユーザー自身がターミナルで `git remote set-head origin --auto` を実行するか、`--base <branch>` を明示してください（エージェントはこのコマンドを実行しないでください）。";
   }
@@ -423,8 +423,8 @@ export function buildReviewContext(
         ? "applied"
         : "none";
   } else if (hasNonExcludedReviewMd(repoRoot)) {
-    reviewMdStatus = "contained";
-    reviewMdWarning = buildContainedWarning(trust.hasOriginRemote);
+    reviewMdStatus = "unapplied";
+    reviewMdWarning = buildUnappliedWarning(trust.hasOriginRemote);
   }
 
   return {

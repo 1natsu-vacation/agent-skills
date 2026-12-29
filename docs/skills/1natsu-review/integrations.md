@@ -57,7 +57,7 @@
 ```
 
 - **肥大化と Artifact 暴走の禁止**: 生 diff 全文の貼り付けや Artifact の新規作成は行わず、1 コミット 1 行の箇条書きと確認導線だけに絞る。
-- **項目 4「残リスクと確認事項」への引き継ぎ**: 残 `Nit`（`[convention]` 含む）、`Pre-existing`、反証・見解割れした `Important` と理由を引き継ぐ。あわせて `1natsu-review` の `notices`（`review-md-skipped`・`review-md-contained`・`untracked-ignored` 等）も漏れなく残す。`1natsu-ship` は確認済み `<base-ref>` を `--base` へ渡すため通常 `review-md-contained` は起きないが、`review-md-skipped` 等が出た場合は必ず引き継ぐ。
+- **項目 4「残リスクと確認事項」への引き継ぎ**: 残 `Nit`（`[convention]` 含む）、`Pre-existing`、反証・見解割れした `Important` と理由を引き継ぐ。あわせて `1natsu-review` の `notices`（`review-md-skipped`・`review-md-unapplied`・`untracked-ignored` 等）も漏れなく残す。`1natsu-ship` は確認済み `<base-ref>` を `--base` へ渡すため通常 `review-md-unapplied` は起きないが、`review-md-skipped` 等が出た場合は必ず引き継ぐ。
 
 ## 純ローカル git 原則と PR 指定の境界（P3）
 
