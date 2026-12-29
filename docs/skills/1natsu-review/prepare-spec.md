@@ -209,14 +209,15 @@ type PrepareResult =
 
 ### パス安全クォート・移動検知・`--rereview` 和集合
 
-- **シェル安全クォート**: 生成する `git diff` / `git show` コマンド内の引数に空白・`()`・`[]`・`^`・`$` などの特殊文字が含まれる場合（例: `app/(marketing)/[slug]/page.tsx`）は POSIX シングルクォートで安全にエスケープする。通常パスは可読性のためそのまま出力する。
+- **シェル安全クォートとリテラル pathspec**: 生成する `git diff` / `git show` の引数に空白・`()`・`[]` 等が含まれる場合は POSIX シングルクォートでエスケープする。さらに `--target <path>` のパスに Git の pathspec 特殊文字（`[]`・`*`・`?`・`\`・先頭 `:`）が含まれる場合は `:(literal)` を付与する。内部 `git diff` 呼び出しでも `:(literal)` を強制し、失敗時はサイレント無視せず非 0 終了する。
+- **シンボリックリンク境界**: `--target` 解決時は実体パス（未存在時は既存の上位ディレクトリ実体）を `realpathSync` で検証し、リポジトリルート外を指すリンクや壊れたリンクを拒否する。
 - **リネーム元の保持**: 変更ファイル列挙の `git diff --name-only` には常に `--no-renames` を付与し、`git mv src/old/a.ts src/new/a.ts` のような移動でも移動元ディレクトリの `REVIEW.md` を保持する。
 - **`--rereview` のブランチ全体和集合**: `rereview === true` かつ `diffBaseRef !== null` のときは、`--target` 種別を問わずブランチ全体の変更を探索元へ和集合する。対象は `<diffBaseRef>...HEAD` と `git diff HEAD` であり、0 件修正（`--target HEAD..HEAD`）の場合と一部修正＋一部反証の場合の両方で、未修正ディレクトリの `REVIEW.md` を落とさない。
 - **非 `origin` リモートの警告文**: `contained` 警告で `git remote set-head origin --auto` を案内するのは `origin` リモートが実在するとき（`hasOriginRemote === true`）に限定する。`upstream` のみ等の環境では `--base <branch>` のみを案内する。
 
 ### `--rereview` で修正差分が空のとき
 
-`--rereview` は `status: "no-changes"` へショートサーキットせず、常に `status: "ready"`（`execution.hops: 1`）を返す。明示された `revision-range`（例: `HEAD..HEAD`）の差分が空の場合、またはブランチ全体差分が空の場合は `scope: { kind: "rereview-rebuttal-only" }` とする。このとき探索セクションを外し、diff 取得コマンドを次の指示へ差し替える。すなわち「修正差分が空であるため、コード実物で裏付けられた妥当な反証が示されていない前回 `Important` は `未解消` として報告せよ」とする。
+`--rereview` は `status: "no-changes"` へショートサーキットせず、常に `status: "ready"`（`execution.hops: 1`）を返す。明示された `revision-range`（例: `HEAD..HEAD`）の差分が空の場合、またはブランチ全体差分が空の場合は `scope: { kind: "rereview-rebuttal-only" }` とする。このとき探索セクション・プロジェクト指示ファイル候補ブロック・Pass 1／各観点上限をすべて省略し、前回 `Important` の 3 状態報告・`未解消` 再掲の上限除外ルールだけを残す。あわせて diff 取得コマンドを「修正差分が空であるため、コード実物で裏付けられた妥当な反証が示されていない前回 `Important` は `未解消` として報告せよ」へ差し替える。
 
 ## 未追跡ファイル・出力先・`cleanupPaths`
 

@@ -443,6 +443,35 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     ]);
   });
 
+  it("omits project instruction files and Pass 1 / per-angle / total caps on rereview-rebuttal-only (#7)", () => {
+    const sectionsDir = makeStubSectionsDir();
+    for (const effort of ["standard", "deep"] as const) {
+      const prompt = composeFinderPrompt({
+        ctx: baseContext({
+          targetKind: "revision-range",
+          targetSpec: "HEAD..HEAD",
+          diffEmpty: true,
+          scope: { kind: "rereview-rebuttal-only" },
+        }),
+        effort,
+        hops: 1,
+        rereview: true,
+        caps: caps(effort, 1),
+        includeNits: false,
+        includePreExisting: false,
+        focus: null,
+        sectionsDir,
+      });
+      expect(prompt).not.toContain("プロジェクト指示ファイル候補");
+      expect(prompt).not.toContain("AGENTS.md");
+      expect(prompt).not.toContain("各観点の目安件数");
+      expect(prompt).not.toContain("Pass 1 上限");
+      expect(prompt).not.toContain("最終合計上限");
+      expect(prompt).toContain("再レビューの上限適用範囲");
+      expect(prompt).toContain("上限対象外");
+    }
+  });
+
   it("composes quick path-audit without effort-quick.md contradiction, Angle B, or Conventions (P0-3a)", () => {
     const sectionsDir = makeStubSectionsDir();
     const prompt = composeFinderPrompt({

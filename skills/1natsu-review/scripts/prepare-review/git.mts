@@ -72,12 +72,20 @@ export function resolveCommitSha(cwd: string, ref: string): string | null {
 }
 
 const SAFE_SHELL_ARG_RE = /^[A-Za-z0-9_./:@~+-]+$/;
+const PATHSPEC_MAGIC_RE = /^:|[?*[\]\\]/;
 
 export function shellQuoteArg(arg: string): string {
   if (arg.length > 0 && SAFE_SHELL_ARG_RE.test(arg) && !arg.startsWith("~")) {
     return arg;
   }
   return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
+export function formatGitPathspecArg(posixPath: string): string {
+  const pathspec = PATHSPEC_MAGIC_RE.test(posixPath)
+    ? `:(literal)${posixPath}`
+    : posixPath;
+  return shellQuoteArg(pathspec);
 }
 
 function listRemotes(cwd: string): string[] {
@@ -104,7 +112,9 @@ export function getCurrentBranch(cwd: string): string | null {
   return branch.length > 0 ? branch : null;
 }
 
-function resolveOriginHeadShortRef(cwd: string): string | null {
+function resolveOriginHeadRef(
+  cwd: string,
+): { fullRef: string; sha: string } | null {
   const sym = runGit(cwd, [
     "symbolic-ref",
     "--quiet",
@@ -112,22 +122,22 @@ function resolveOriginHeadShortRef(cwd: string): string | null {
   ]);
   if (!sym.ok) return null;
   const fullRef = sym.stdout.trim();
-  if (fullRef.length === 0) return null;
-  if (resolveCommitSha(cwd, fullRef) === null) return null;
-  return fullRef.startsWith("refs/remotes/")
-    ? fullRef.slice("refs/remotes/".length)
-    : fullRef;
+  if (!fullRef.startsWith("refs/remotes/")) return null;
+  const sha = resolveCommitSha(cwd, fullRef);
+  if (sha === null) return null;
+  return { fullRef, sha };
 }
 
 function resolveUniqueLocalDefault(
   cwd: string,
   currentBranch: string | null,
-): { name: string; sha: string } | null {
-  const candidates: Array<{ name: string; sha: string }> = [];
+): { fullRef: string; name: string; sha: string } | null {
+  const candidates: Array<{ fullRef: string; name: string; sha: string }> = [];
   for (const name of ["main", "master"] as const) {
-    const sha = resolveCommitSha(cwd, `refs/heads/${name}`);
+    const fullRef = `refs/heads/${name}`;
+    const sha = resolveCommitSha(cwd, fullRef);
     if (sha !== null) {
-      candidates.push({ name, sha });
+      candidates.push({ fullRef, name, sha });
     }
   }
   if (candidates.length !== 1) return null;
@@ -139,9 +149,10 @@ function resolveUniqueLocalDefault(
 function resolveUniqueRemoteDefault(cwd: string): string | null {
   const candidates: string[] = [];
   for (const name of ["origin/main", "origin/master"] as const) {
-    const sha = resolveCommitSha(cwd, `refs/remotes/${name}`);
+    const fullRef = `refs/remotes/${name}`;
+    const sha = resolveCommitSha(cwd, fullRef);
     if (sha !== null) {
-      candidates.push(name);
+      candidates.push(fullRef);
     }
   }
   return candidates.length === 1 ? candidates[0]! : null;
@@ -181,18 +192,15 @@ export function resolveTrustedBase(
   }
 
   if (hasRemote) {
-    const originHeadRef = resolveOriginHeadShortRef(repoRoot);
-    if (originHeadRef !== null) {
-      const sha = resolveCommitSha(repoRoot, originHeadRef);
-      if (sha !== null) {
-        return {
-          hasRemote,
-          hasOriginRemote: originExists,
-          currentBranch,
-          trustedBaseSha: sha,
-          trustSource: "origin-head",
-        };
-      }
+    const originHead = resolveOriginHeadRef(repoRoot);
+    if (originHead !== null) {
+      return {
+        hasRemote,
+        hasOriginRemote: originExists,
+        currentBranch,
+        trustedBaseSha: originHead.sha,
+        trustSource: "origin-head",
+      };
     }
     return {
       hasRemote,
@@ -233,13 +241,13 @@ export function resolveDiffBaseRef(
     return explicitBase;
   }
   if (hasRemote) {
-    const originHeadRef = resolveOriginHeadShortRef(repoRoot);
-    if (originHeadRef !== null) return originHeadRef;
+    const originHead = resolveOriginHeadRef(repoRoot);
+    if (originHead !== null) return originHead.fullRef;
     const remoteDefault = resolveUniqueRemoteDefault(repoRoot);
     if (remoteDefault !== null) return remoteDefault;
   }
   const localDefault = resolveUniqueLocalDefault(repoRoot, currentBranch);
-  return localDefault !== null ? localDefault.name : null;
+  return localDefault !== null ? localDefault.fullRef : null;
 }
 
 export interface ClassifiedTarget {
@@ -267,6 +275,52 @@ function safeRealpath(p: string): string {
   }
 }
 
+function isInsideRepoRoot(realRoot: string, targetPath: string): boolean {
+  const rel = path.relative(realRoot, targetPath);
+  return !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function assertRealPathInsideRepo(
+  realRoot: string,
+  abs: string,
+  rawSpec: string,
+): void {
+  let probe = abs;
+  while (true) {
+    let exists = false;
+    try {
+      lstatSync(probe);
+      exists = true;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        throw new PrepareError(
+          `--target パス "${rawSpec}" の実体を確認できませんでした。`,
+        );
+      }
+    }
+    if (exists) {
+      let realTarget: string;
+      try {
+        realTarget = realpathSync(probe);
+      } catch {
+        throw new PrepareError(
+          `--target パス "${rawSpec}" は解決できないシンボリックリンクです。`,
+        );
+      }
+      if (!isInsideRepoRoot(realRoot, realTarget)) {
+        throw new PrepareError(
+          `--target パス "${rawSpec}" はリポジトリルート外を指しています。`,
+        );
+      }
+      return;
+    }
+    const parent = path.dirname(probe);
+    if (parent === probe) return;
+    probe = parent;
+  }
+}
+
 function normalizeTargetPath(
   repoRoot: string,
   cwd: string,
@@ -281,6 +335,7 @@ function normalizeTargetPath(
       `--target パス "${rawSpec}" はリポジトリルート外を指しています。`,
     );
   }
+  assertRealPathInsideRepo(realRoot, abs, rawSpec);
   if (rel === "" || rel === ".") {
     return ".";
   }
@@ -425,7 +480,7 @@ export function getTargetChangedPaths(
 
   // path target
   const targetPath = target.spec!;
-  const pathspec = targetPath === "." ? [] : [targetPath];
+  const pathspec = targetPath === "." ? [] : [`:(literal)${targetPath}`];
   const unique = new Set<string>();
   if (diffBaseRef !== null) {
     const branchDiff = runGit(repoRoot, [
@@ -437,9 +492,12 @@ export function getTargetChangedPaths(
       "--",
       ...pathspec,
     ]);
-    if (branchDiff.ok) {
-      for (const p of splitNul(branchDiff.stdout)) unique.add(p);
+    if (!branchDiff.ok) {
+      throw new PrepareError(
+        `差分取得に失敗しました（git diff ${diffBaseRef}...HEAD -- ${targetPath}）: ${branchDiff.stderr.trim()}`,
+      );
     }
+    for (const p of splitNul(branchDiff.stdout)) unique.add(p);
   }
   const wtDiff = runGit(repoRoot, [
     "diff",
@@ -450,9 +508,12 @@ export function getTargetChangedPaths(
     "--",
     ...pathspec,
   ]);
-  if (wtDiff.ok) {
-    for (const p of splitNul(wtDiff.stdout)) unique.add(p);
+  if (!wtDiff.ok) {
+    throw new PrepareError(
+      `差分取得に失敗しました（git diff HEAD -- ${targetPath}）: ${wtDiff.stderr.trim()}`,
+    );
   }
+  for (const p of splitNul(wtDiff.stdout)) unique.add(p);
   const diffPaths = [...unique].sort();
   return { paths: diffPaths, diffEmpty: diffPaths.length === 0 };
 }
@@ -610,6 +671,7 @@ export function collectInstructionFilePaths(
   posixPaths: readonly string[],
   includeSelfDirs: readonly string[] = [],
 ): string[] {
+  const realRoot = safeRealpath(repoRoot);
   const dirs = ["", ...collectAncestorDirs(posixPaths, includeSelfDirs)];
   const result: string[] = [];
 
@@ -634,6 +696,9 @@ export function collectInstructionFilePaths(
       try {
         real = realpathSync(absPath);
       } catch {
+        continue;
+      }
+      if (!isInsideRepoRoot(realRoot, real)) {
         continue;
       }
       const existing = byRealPath.get(real);

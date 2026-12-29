@@ -76,13 +76,12 @@ export type ParseResult =
 
 function parseEffort(value: string): EffortLevel {
   const normalized = value.trim().toLowerCase();
-  const mapped = EFFORT_ALIASES[normalized];
-  if (!mapped) {
+  if (!Object.hasOwn(EFFORT_ALIASES, normalized)) {
     throw new CliUsageError(
       `--effort "${value}" は無効です（quick | standard | deep、互換: low | medium | high | xhigh | max）。`,
     );
   }
-  return mapped;
+  return EFFORT_ALIASES[normalized]!;
 }
 
 function parseMaxFindings(value: string): number | "all" {

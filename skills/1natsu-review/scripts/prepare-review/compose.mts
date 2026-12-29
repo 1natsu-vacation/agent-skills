@@ -201,7 +201,13 @@ function buildInstructionFilesBlock(
   ctx: ReviewContext,
   effort: EffortLevel,
 ): string | null {
-  if (effort === "quick" || ctx.instructionFilePaths.length === 0) return null;
+  if (
+    effort === "quick" ||
+    ctx.scope.kind === "rereview-rebuttal-only" ||
+    ctx.instructionFilePaths.length === 0
+  ) {
+    return null;
+  }
   const items = ctx.instructionFilePaths.map((p) => `- \`${p}\``);
   return [
     "## プロジェクト指示ファイル候補（作業ツリー親階層）",
@@ -212,11 +218,18 @@ function buildInstructionFilesBlock(
 
 function buildFinderCapsBlock(
   effort: EffortLevel,
+  scope: ReviewScope,
   caps: CapPlan,
   hops: 1 | 2,
   rereview: boolean,
 ): string {
   const lines = ["## 実行パラメータ（上限）"];
+  if (scope.kind === "rereview-rebuttal-only") {
+    lines.push(
+      "- 再レビューの上限適用範囲: 前回 Important の 3 状態報告（解消済み / 誤検知確認（反証妥当） / 未解消）および未解消の再掲は上限対象外とし、常に全件表示すること。",
+    );
+    return lines.join("\n");
+  }
   const pass1Label =
     caps.finderPass1Cap === null ? "上限なし" : `${caps.finderPass1Cap} 件`;
   const totalLabel =
@@ -369,6 +382,7 @@ export function composeFinderPrompt(options: ComposeFinderOptions): string {
   parts.push(
     buildFinderCapsBlock(
       options.effort,
+      scope,
       options.caps,
       options.hops,
       options.rereview,

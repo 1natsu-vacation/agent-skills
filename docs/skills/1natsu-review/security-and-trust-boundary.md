@@ -13,7 +13,7 @@
 `trustedBaseSha` は必ず 40 桁コミット SHA（`git rev-parse --verify <ref>^{commit}` 等で確定した値）に固定し、ブランチ名や `origin/HEAD` のままコマンド列へ埋め込まない。次の優先順で決定する。
 
 1. **明示 `--base <ref>` あり**: `<ref>^{commit}` を解決する。解決できなければ即座に非 0 終了とする（フェイルクローズ）。解決できたら `trustSource = "explicit-base"`。
-2. **`--base` 未指定かつリモートあり（`hasRemote === true`、`git remote` 出力あり）**: `refs/remotes/origin/HEAD` のシンボリック参照だけを信頼する。`git symbolic-ref --quiet refs/remotes/origin/HEAD` から SHA を解決できれば `trustSource = "origin-head"` とする。未設定または解決不能なら `origin/main` や `origin/master` を推測信頼せず `trustedBaseSha = null`（`trustSource = "untrusted"`）とする。
+2. **`--base` 未指定かつリモートあり（`hasRemote === true`、`git remote` 出力あり）**: `refs/remotes/origin/HEAD` のシンボリック参照だけを信頼する。`refs/remotes/...` のフル参照で解決し、同名ローカル参照によるシャドーイングを防ぐ。SHA を解決できれば `trustSource = "origin-head"` とする。未設定または解決不能なら `origin/main` 等を推測信頼せず `trustedBaseSha = null`（`trustSource = "untrusted"`）とする。
 3. **`--base` 未指定かつ純ローカル（`hasRemote === false`）**: `refs/heads/main` と `refs/heads/master` の実在を確認する。**どちらか一方のみ存在し、現在チェックアウト中のブランチではない**（`currentBranch !== candidate`）場合だけ採用し、`trustSource = "local-default"` とする。両方存在・どちらも不存在・候補が現在ブランチ自身のいずれかなら `trustedBaseSha = null`（`trustSource = "untrusted"`）とする。
 
 ### `diffBaseRef` の 4 段解決順と不変条件
@@ -21,9 +21,9 @@
 `diffBaseRef` は `trustedBaseSha` と分離して次の 4 段で解決する。すべて未解決かつ `--target` 省略時は、空の自己差分や部分レビューへ進まず非 0 終了で `--base` 指定を促す。
 
 1. 明示 `--base <ref>`（解決不能なら非 0 終了）
-2. `refs/remotes/origin/HEAD`（`hasRemote === true` 時）
-3. 一意なリモート `origin/main` / `origin/master`（`hasRemote === true` 時。`origin/main` とローカル `main` が共存する通常のリポジトリで非一意扱いにならないようローカルより先に評価する）
-4. 一意かつ非カレントなローカル `main` / `master`（3 段目で未解決のとき）
+2. `refs/remotes/origin/HEAD` が指す `refs/remotes/...` フル参照（`hasRemote === true` 時）
+3. 一意なリモート `refs/remotes/origin/main` / `refs/remotes/origin/master`（`hasRemote === true` 時。ローカル参照との非一意化やシャドーイングを防ぐ）
+4. 一意かつ非カレントなローカル `refs/heads/main` / `refs/heads/master`（3 段目で未解決のとき）
 
 **必須不変条件**: `hasRemote === true` で `origin/HEAD` 未設定のとき、`diffBaseRef` が `origin/main` へフォールバックして差分レビューを続行してもよい。ただし `trustedBaseSha` は必ず `null` のままとする（`trustSource: "untrusted"`）。
 
@@ -129,7 +129,7 @@
 多くのコーディングエージェントはスキル起動前に作業ツリーのプロジェクト指示ファイルをコンテキストへ自動注入する。`REVIEW.md` とは脅威モデルと権限が異なるため、役割を明確に分離する。
 
 - **読み取り元と探索候補**: 作業ツリーのルートおよび変更対象（または `path` 指定）ファイルの親階層を対象とする。スクリプト（`.mts`）内の探索候補配列は `["AGENTS.md", "AGENTS.local.md", "CLAUDE.md", "CLAUDE.local.md"]` に固定する。
-- **事前列挙と symlink 重複排除**: `prepare` が実在パスを `instructionFilePaths` としてプロンプトへ渡し、モデル側の探索コマンドを削減する。同一ディレクトリ内で複数ファイルが `realpathSync` 上の同一実体を指す場合は実体ファイル側を残す（いずれも symlink の場合は候補配列の先頭順を優先）。
+- **事前列挙と symlink 境界・重複排除**: `prepare` が実在パスを `instructionFilePaths` としてプロンプトへ渡し、モデル側の探索コマンドを削減する。`realpathSync` の実体がリポジトリルート外を指すリンクは除外する。同一ディレクトリ内で複数ファイルが同一実体を指す場合は実体ファイル側を残す（いずれも symlink の場合は候補配列の先頭順を優先）。
 - **ベンダー非依存制約**: 配布スキル配下の Markdown（`SKILL.md`・`sections/*.md`）には特定ベンダー固有語を書かず「プロジェクト指示ファイル」と一般化する（[claude-terms.ts](../../../scripts/validate/rules/claude-terms.ts) 準拠）。ユーザーグローバル指示は、現在のコンテキストにすでに含まれている場合のみ適用し、ホームディレクトリ等を自発探索しない。
 - **`quick` effort での扱い**: `quick` では Conventions を省略し、`instructionFilePaths` を読まない。
 - **権限境界（緩和権限ゼロ）**:

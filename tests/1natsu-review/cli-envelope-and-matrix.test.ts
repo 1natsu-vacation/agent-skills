@@ -354,7 +354,7 @@ describe("ReportNotice[] ordering and edge cases", () => {
       targetSpec: null,
     });
     expect(ctx.trustSource).toBe("untrusted");
-    expect(ctx.diffBaseRef).toBe("origin/main");
+    expect(ctx.diffBaseRef).toBe("refs/remotes/origin/main");
     expect(ctx.reviewMdStatus).toBe("contained");
 
     // 0 untracked -> notices: []
@@ -1003,11 +1003,14 @@ describe("CLI error handling, --help, and unique cleanupPaths", () => {
       ["--max-findings", "-2"],
       ["--max-findings", "abc"],
       ["--effort", "turbo"],
+      ["--effort", "constructor"],
+      ["--effort", "toString"],
+      ["--effort", "__proto__"],
       ["--fact-check", "--no-fact-check"],
       ["extra-positional"],
     ]) {
       const res = runCliInProc(args, repo);
-      expect(res.exitCode).not.toBe(0);
+      expect(res.exitCode).toBe(64);
       expect(res.stdout).toBe("");
       expect(res.stderr).toContain("--help");
     }

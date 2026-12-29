@@ -4,6 +4,7 @@ import {
   collectAncestorDirs,
   collectInstructionFilePaths,
   countUntrackedFiles,
+  formatGitPathspecArg,
   getBlobSizeBytes,
   getBranchChangedPaths,
   getTargetChangedPaths,
@@ -297,7 +298,7 @@ function buildReviewScope(
     // path target
     const targetPath = target.spec ?? ".";
     const pathSuffix =
-      targetPath === "." ? "" : ` -- ${shellQuoteArg(targetPath)}`;
+      targetPath === "." ? "" : ` -- ${formatGitPathspecArg(targetPath)}`;
     const commands: string[] = [];
     if (diffBaseRef !== null) {
       commands.push(
@@ -333,7 +334,7 @@ function buildReviewScope(
     return { kind: "path-audit", targetPath, reason: "empty-diff" };
   }
   const pathSuffix =
-    targetPath === "." ? "" : ` -- ${shellQuoteArg(targetPath)}`;
+    targetPath === "." ? "" : ` -- ${formatGitPathspecArg(targetPath)}`;
   return {
     kind: "diff",
     commands: [
