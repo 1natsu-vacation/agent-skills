@@ -168,13 +168,16 @@ export function parseCliArgs(argv: readonly string[]): ParseResult {
         : null;
   const base =
     typeof v.base === "string" ? parseNonEmptyOption(v.base, "--base") : null;
-  if (base !== null && base.startsWith("-")) {
-    throw new CliUsageError(`--base "${base}" は無効な参照です。`);
+  if (base !== null && base.trim().startsWith("-")) {
+    throw new CliUsageError(`--base "${base.trim()}" は無効な参照です。`);
   }
   const target =
     typeof v.target === "string"
       ? parseNonEmptyOption(v.target, "--target")
       : null;
+  if (target !== null && target.trim().startsWith("-")) {
+    throw new CliUsageError(`--target "${target.trim()}" は無効な指定です。`);
+  }
   const maxFindings =
     typeof v["max-findings"] === "string"
       ? parseMaxFindings(v["max-findings"])

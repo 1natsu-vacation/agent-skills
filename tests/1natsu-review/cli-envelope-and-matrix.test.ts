@@ -621,7 +621,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       repo,
       stubSections,
     );
-    expect(rrFcErr.exitCode).not.toBe(0);
+    expect(rrFcErr.exitCode).toBe(64);
     expect(rrFcErr.stdout).toBe("");
     expect(rrFcErr.stderr).toContain("--rereview");
     expect(rrFcErr.stderr).toContain("--help");
@@ -1007,6 +1007,12 @@ describe("CLI error handling, --help, and unique cleanupPaths", () => {
       ["--effort", "toString"],
       ["--effort", "__proto__"],
       ["--fact-check", "--no-fact-check"],
+      ["--base", "-x"],
+      ["--base=-x"],
+      ["--base", " -x"],
+      ["--target", "-x"],
+      ["--target=-x"],
+      ["--target", " -x"],
       ["extra-positional"],
     ]) {
       const res = runCliInProc(args, repo);
@@ -1019,7 +1025,7 @@ describe("CLI error handling, --help, and unique cleanupPaths", () => {
   it("rejects PR number/URL targets with empty stdout and checkout guidance on stderr", () => {
     const repo = initRepoWithFeature();
     const res = runCliInProc(["--target", "#42"], repo);
-    expect(res.exitCode).not.toBe(0);
+    expect(res.exitCode).toBe(1);
     expect(res.stdout).toBe("");
     expect(res.stderr).toMatch(/checkout|worktree/i);
     expect(res.stderr).toContain("--help");
@@ -1028,7 +1034,7 @@ describe("CLI error handling, --help, and unique cleanupPaths", () => {
   it("fails closed when explicit --base is invalid or diffBaseRef cannot be resolved", () => {
     const repo = initRepoWithFeature();
     const badBase = runCliInProc(["--base", "no-such-ref"], repo);
-    expect(badBase.exitCode).not.toBe(0);
+    expect(badBase.exitCode).toBe(1);
     expect(badBase.stdout).toBe("");
     expect(badBase.stderr).toContain("--help");
 
@@ -1042,7 +1048,7 @@ describe("CLI error handling, --help, and unique cleanupPaths", () => {
     git(noDefault, "commit", "-m", "init");
     git(noDefault, "checkout", "-b", "topic");
     const unresolved = runCliInProc([], noDefault);
-    expect(unresolved.exitCode).not.toBe(0);
+    expect(unresolved.exitCode).toBe(1);
     expect(unresolved.stdout).toBe("");
     expect(unresolved.stderr).toContain("--base");
   });
