@@ -29,9 +29,19 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 - `--once` / `--watch`: 1 回だけ評価して終了するか、終端まで監視し続けるかを切り替える（省略時は `--watch`）。
 - `--pr <number>` / `-R, --repo <[HOST/]OWNER/REPO>`: 対象 PR とリポジトリを指定する（`-R` 指定時は `--pr` 必須）。
-- `--interval <seconds>` / `--timeout <seconds>`: 監視時のポーリング間隔（既定 `60` 秒）と全体の制限時間（既定 `0` = 無制限）。
+- `--interval <seconds>` / `--timeout <seconds>`: 監視時のポーリング間隔（既定 `120` 秒）と全体の制限時間（既定 `0` = 無制限）。
 - `--allow-draft`: `Draft PR` であることを停止理由にせず、チェックやコメントを評価・監視する。
 - `--pretty`: JSON の代わりに人間が見やすい要約表を表示する（エージェント実行では省略する）。
+
+## 監視中に出力が止まったとき
+
+`--watch` は起動直後に PR を確認します。同じ PR で同じ待機理由が続く間は、最初の `WAITING` だけを表示し、出力せずに監視を続けます。待機理由が変わると再び `WAITING` が出ます。NDJSON と `--pretty` で共通の動作です。
+
+一時エラー時は再試行のたびに `RETRY` が出ます。既定の待ち時間は順に 120 秒、240 秒、300 秒、300 秒です。復旧後も待機が必要なら、同じ理由でも `WAITING` が出ます。
+
+`--timeout` は待機中も進みます。たとえば `--timeout 90` では、初回が `WAITING` なら既定の次回確認を待たずに `TIMEOUT` で終了します。短い期限内に再確認したい場合は `--interval 30` などを指定してください。
+
+`TIMEOUT` は CLI の終端イベント（`terminal: true`、終了コード `5`）です。実行環境が終端イベントの出力前にプロセスを中断した場合は、[PR Steward の再実行と停止の条件](./pr-steward.md#実行環境のタイムアウトで監視が中断したとき)を参照してください。
 
 ## GitHub PR 画面と各トラックの対応
 

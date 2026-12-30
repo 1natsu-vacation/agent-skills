@@ -711,6 +711,41 @@ describe("runOnce, runWatch, retries, and deadline", () => {
     expect(sleeps).toEqual([]);
   });
 
+  it("emits changed waiting reasons even when a previous reason returns", async () => {
+    const base = fakeProvider({ checks: [pendingCheck()] });
+    let poll = 0;
+    const { clock } = fakeClock();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runWatch({
+      provider: {
+        ...base,
+        async pullRequest(t, opts) {
+          const facts = await base.pullRequest(t, opts);
+          poll++;
+          return {
+            ...facts,
+            context: { ...facts.context },
+            mergeability: poll === 3 ? "computing" : "clean",
+          };
+        },
+      },
+      clock,
+      emit: (event) => emitted.push(event),
+      target,
+      options: { ...defaultPolling, timeout: 40 },
+    });
+    expect(emitted).toMatchObject([
+      { kind: "WAITING", sequence: 1, reasons: ["checks:pending"] },
+      {
+        kind: "WAITING",
+        sequence: 2,
+        reasons: ["git:computing", "checks:pending"],
+      },
+      { kind: "WAITING", sequence: 3, reasons: ["checks:pending"] },
+    ]);
+    expect(verdict).toMatchObject({ kind: "TIMEOUT", sequence: 4 });
+  });
+
   it("pins PrContext after the first poll and transitions WAITING -> READY", async () => {
     let poll = 0;
     const base = fakeProvider();

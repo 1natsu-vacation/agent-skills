@@ -50,7 +50,7 @@ describe("parseCliArgs", () => {
         repo: null,
         pretty: false,
         polling: {
-          interval: 60,
+          interval: 120,
           timeout: 0,
           maxQueryErrors: 5,
           allowDraft: false,
@@ -145,7 +145,79 @@ describe("main exit codes", () => {
     expect(await main(["--help"], harness.runtime)).toBe(0);
     expect(harness.stdout.join("")).toContain("Usage: watch-pr.mts");
     expect(harness.stdout.join("")).toContain("human display only");
+    expect(harness.stdout.join("")).toContain(
+      "Poll interval in seconds (default: 120)",
+    );
     expect(provider.calls).toEqual([]);
+  });
+
+  it("keeps polling silently until the deadline in both output formats", async () => {
+    for (const format of [[], ["--pretty"]]) {
+      const provider = fakeProvider({ checks: [pendingCheck()] });
+      const { runtime, stdout, sleeps } = testRuntime(provider);
+      expect(
+        await main(["--watch", "--timeout", "250", ...format], runtime),
+      ).toBe(5);
+      expect(sleeps).toEqual([120_000, 120_000, 10_000]);
+      expect(
+        provider.calls.filter((call) => call.startsWith("checks:")),
+      ).toHaveLength(3);
+      expect(stdout).toHaveLength(2);
+      if (format.length) {
+        expect(stdout[0]).toStartWith("WAITING:");
+        expect(stdout[1]).toStartWith("TIMEOUT:");
+      } else {
+        expect(JSON.parse(stdout[0]!)).toMatchObject({
+          kind: "WAITING",
+          sequence: 1,
+        });
+        expect(JSON.parse(stdout[1]!)).toMatchObject({
+          kind: "TIMEOUT",
+          sequence: 2,
+          exitCode: 5,
+          reasons: ["checks:pending"],
+        });
+      }
+    }
+  });
+
+  it("reports every retry and repeats the wait after recovery", async () => {
+    let poll = 0;
+    const { runtime, stdout, sleeps } = testRuntime({
+      ...fakeProvider(),
+      async checks() {
+        poll++;
+        if (poll === 3 || poll === 4) {
+          throw new WatcherQueryError({
+            kind: "missing-key",
+            retryable: true,
+            detail: "missing data",
+          });
+        }
+        if (poll === 6)
+          return { checks: [failedCheck()], rollupState: "failed" };
+        return { checks: [pendingCheck()], rollupState: "pending" };
+      },
+    });
+    expect(await main(["--watch", "--timeout", "900"], runtime)).toBe(2);
+    expect(sleeps).toEqual([120_000, 120_000, 120_000, 240_000, 120_000]);
+    expect(stdout.map((line) => JSON.parse(line))).toMatchObject([
+      { kind: "WAITING", sequence: 1 },
+      {
+        kind: "RETRY",
+        sequence: 2,
+        consecutiveFailures: 1,
+        retryInSeconds: 120,
+      },
+      {
+        kind: "RETRY",
+        sequence: 3,
+        consecutiveFailures: 2,
+        retryInSeconds: 240,
+      },
+      { kind: "WAITING", sequence: 4 },
+      { kind: "ACTION_REQUIRED", sequence: 5, exitCode: 2 },
+    ]);
   });
 
   it("returns 0, 2, 3, 4, 5, 7 accurately for each terminal state with schemaVersion=2", async () => {
