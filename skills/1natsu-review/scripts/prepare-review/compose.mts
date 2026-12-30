@@ -217,7 +217,6 @@ function buildInstructionFilesBlock(
 }
 
 function buildFinderCapsBlock(
-  effort: EffortLevel,
   scope: ReviewScope,
   caps: CapPlan,
   hops: 1 | 2,
@@ -230,26 +229,17 @@ function buildFinderCapsBlock(
     );
     return lines.join("\n");
   }
-  const pass1Label =
-    caps.finderPass1Cap === null ? "上限なし" : `${caps.finderPass1Cap} 件`;
   const totalLabel =
     caps.finderTotalCap === null ? "上限なし" : `${caps.finderTotalCap} 件`;
-  if (effort === "quick") {
-    if (hops === 1) {
-      lines.push(`- 最終合計上限: ${totalLabel}`);
-    } else {
-      lines.push(`- 候補合計上限: ${pass1Label}`);
-    }
+  if (caps.finderPerAngleCap !== null) {
+    lines.push(
+      `- 観点ごとの候補目安: 1 観点あたり最大 ${caps.finderPerAngleCap} 件`,
+    );
+  }
+  if (hops === 1) {
+    lines.push(`- 最終合計上限: ${totalLabel}`);
   } else {
-    if (caps.finderPerAngleCap !== null) {
-      lines.push(`- 各観点の目安件数: 最大 ${caps.finderPerAngleCap} 件`);
-    }
-    lines.push(`- Pass 1 上限: ${pass1Label}`);
-    if (hops === 1) {
-      lines.push(`- 最終合計上限: ${totalLabel}`);
-    } else {
-      lines.push(`- Pass 2 込み候補合計上限: ${totalLabel}`);
-    }
+    lines.push(`- 候補合計上限: ${totalLabel}`);
   }
   if (rereview) {
     lines.push(
@@ -380,13 +370,7 @@ export function composeFinderPrompt(options: ComposeFinderOptions): string {
   if (focusBlock !== null) parts.push(focusBlock);
 
   parts.push(
-    buildFinderCapsBlock(
-      options.effort,
-      scope,
-      options.caps,
-      options.hops,
-      options.rereview,
-    ),
+    buildFinderCapsBlock(scope, options.caps, options.hops, options.rereview),
   );
 
   // 10. hop1-json-output (hops === 2 Hop 1 only)

@@ -178,8 +178,8 @@ describe("exact 12-file sections concat contract", () => {
     expect(prompt).not.toContain("--include-pre-existing");
     expect(prompt).not.toContain("--include-nits");
     expect(prompt).not.toContain("Stage 2 緩和");
-    expect(prompt).toContain("Pass 1 上限: 15 件");
-    expect(prompt).toContain("Pass 2 込み候補合計上限: 25 件");
+    expect(prompt).toContain("観点ごとの候補目安: 1 観点あたり最大 8 件");
+    expect(prompt).toContain("候補合計上限: 25 件");
   });
 
   it("composes deep hops=2 Hop 2 (Fact-Checker) WITH stage1, stage2, hop2-fact-check, final-output-contract, and filter notice", () => {
@@ -443,7 +443,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     ]);
   });
 
-  it("omits project instruction files and Pass 1 / per-angle / total caps on rereview-rebuttal-only", () => {
+  it("omits project instruction files and per-angle / total caps on rereview-rebuttal-only", () => {
     const sectionsDir = makeStubSectionsDir();
     for (const effort of ["standard", "deep"] as const) {
       const prompt = composeFinderPrompt({
@@ -464,9 +464,9 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
       });
       expect(prompt).not.toContain("プロジェクト指示ファイル候補");
       expect(prompt).not.toContain("AGENTS.md");
-      expect(prompt).not.toContain("各観点の目安件数");
-      expect(prompt).not.toContain("Pass 1 上限");
+      expect(prompt).not.toContain("観点ごとの候補目安");
       expect(prompt).not.toContain("最終合計上限");
+      expect(prompt).not.toContain("候補合計上限");
       expect(prompt).toContain("再レビューの上限適用範囲");
       expect(prompt).toContain("上限対象外");
     }
@@ -578,7 +578,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(prompt).not.toContain("差分は空です");
   });
 
-  it("emits per-angle guideline caps (6 standard, 8 deep, capped to pass1Cap when smaller, omitted for quick)", () => {
+  it("emits per-angle guideline caps (6 standard, 8 deep, capped to maxFindings on 1-hop, omitted for quick)", () => {
     const quick = composeFinderPrompt({
       ctx: baseContext(),
       effort: "quick",
@@ -589,7 +589,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
       includePreExisting: false,
       focus: null,
     });
-    expect(quick).not.toContain("各観点の目安件数");
+    expect(quick).not.toContain("観点ごとの候補目安");
 
     const std = composeFinderPrompt({
       ctx: baseContext(),
@@ -601,8 +601,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
       includePreExisting: false,
       focus: null,
     });
-    expect(std).toContain("各観点の目安件数: 最大 6 件");
-    expect(std).toContain("Pass 1 上限: 10 件");
+    expect(std).toContain("観点ごとの候補目安: 1 観点あたり最大 6 件");
     expect(std).toContain("最終合計上限: 25 件");
 
     const deep = composeFinderPrompt({
@@ -615,7 +614,8 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
       includePreExisting: false,
       focus: null,
     });
-    expect(deep).toContain("各観点の目安件数: 最大 8 件");
+    expect(deep).toContain("観点ごとの候補目安: 1 観点あたり最大 8 件");
+    expect(deep).toContain("候補合計上限: 25 件");
 
     const capped = composeFinderPrompt({
       ctx: baseContext(),
@@ -627,7 +627,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
       includePreExisting: false,
       focus: null,
     });
-    expect(capped).toContain("各観点の目安件数: 最大 3 件");
+    expect(capped).toContain("観点ごとの候補目安: 1 観点あたり最大 3 件");
   });
 
   it("verifies standard 1-hop real prompt satisfies 04 §5 F and 03 §7.7", () => {
@@ -673,6 +673,11 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(prompt).toContain("ルール原文と違反行の両方をそのまま引用");
     expect(prompt).toContain("チェック追加以外の権限を与えない");
     expect(prompt).toContain("ホームディレクトリなどを自発的に探索しない");
+    // Anti-self-censorship, gap-sweep discipline, and no Pass 1 / Pass 2 labels
+    expect(prompt).toContain("自己検閲して捨てる");
+    expect(prompt).toContain("開いて確認していないコードへの推測");
+    expect(prompt).not.toContain("Pass 1");
+    expect(prompt).not.toContain("Pass 2");
     // No vendor-specific paths in static section prose (separated from data path injection)
     expect(prompt).not.toContain("~/.claude");
     expect(prompt).not.toContain(".claude/");
@@ -737,6 +742,9 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
       includePreExisting: false,
       focus: null,
     });
+    expect(hop1).toContain("自己判断で削り落とさない");
+    expect(hop1).not.toContain("Pass 1");
+    expect(hop1).not.toContain("Pass 2");
     // Hop 1 pure JSON array schema
     expect(hop1).toContain("純粋な JSON 配列だけ");
     expect(hop1).toContain("最終出力上限カット");
@@ -864,7 +872,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: null,
       expected: {
         finderPerAngleCap: null,
-        finderPass1Cap: 4,
         finderTotalCap: 4,
         finalOutputCap: 4,
       },
@@ -875,7 +882,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 2,
       expected: {
         finderPerAngleCap: null,
-        finderPass1Cap: 2,
         finderTotalCap: 2,
         finalOutputCap: 2,
       },
@@ -886,7 +892,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 10,
       expected: {
         finderPerAngleCap: null,
-        finderPass1Cap: 10,
         finderTotalCap: 10,
         finalOutputCap: 10,
       },
@@ -897,7 +902,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: "all",
       expected: {
         finderPerAngleCap: null,
-        finderPass1Cap: null,
         finderTotalCap: null,
         finalOutputCap: null,
       },
@@ -908,7 +912,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 2,
       expected: {
         finderPerAngleCap: null,
-        finderPass1Cap: 4,
         finderTotalCap: 4,
         finalOutputCap: 2,
       },
@@ -919,7 +922,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 10,
       expected: {
         finderPerAngleCap: null,
-        finderPass1Cap: 10,
         finderTotalCap: 10,
         finalOutputCap: 10,
       },
@@ -930,7 +932,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: "all",
       expected: {
         finderPerAngleCap: null,
-        finderPass1Cap: null,
         finderTotalCap: null,
         finalOutputCap: null,
       },
@@ -941,7 +942,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: null,
       expected: {
         finderPerAngleCap: 6,
-        finderPass1Cap: 10,
         finderTotalCap: 25,
         finalOutputCap: 25,
       },
@@ -952,7 +952,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 3,
       expected: {
         finderPerAngleCap: 3,
-        finderPass1Cap: 3,
         finderTotalCap: 3,
         finalOutputCap: 3,
       },
@@ -963,7 +962,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 8,
       expected: {
         finderPerAngleCap: 6,
-        finderPass1Cap: 8,
         finderTotalCap: 8,
         finalOutputCap: 8,
       },
@@ -974,7 +972,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 20,
       expected: {
         finderPerAngleCap: 6,
-        finderPass1Cap: 10,
         finderTotalCap: 20,
         finalOutputCap: 20,
       },
@@ -985,7 +982,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: "all",
       expected: {
         finderPerAngleCap: 6,
-        finderPass1Cap: 10,
         finderTotalCap: null,
         finalOutputCap: null,
       },
@@ -996,7 +992,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 3,
       expected: {
         finderPerAngleCap: 6,
-        finderPass1Cap: 10,
         finderTotalCap: 25,
         finalOutputCap: 3,
       },
@@ -1007,9 +1002,18 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 40,
       expected: {
         finderPerAngleCap: 6,
-        finderPass1Cap: 10,
         finderTotalCap: 40,
         finalOutputCap: 40,
+      },
+    },
+    {
+      effort: "standard",
+      hops: 2,
+      maxFindings: "all",
+      expected: {
+        finderPerAngleCap: 6,
+        finderTotalCap: null,
+        finalOutputCap: null,
       },
     },
     {
@@ -1018,7 +1022,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: null,
       expected: {
         finderPerAngleCap: 8,
-        finderPass1Cap: 15,
         finderTotalCap: 25,
         finalOutputCap: 25,
       },
@@ -1029,7 +1032,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 3,
       expected: {
         finderPerAngleCap: 3,
-        finderPass1Cap: 3,
         finderTotalCap: 3,
         finalOutputCap: 3,
       },
@@ -1040,7 +1042,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: "all",
       expected: {
         finderPerAngleCap: 8,
-        finderPass1Cap: 15,
         finderTotalCap: null,
         finalOutputCap: null,
       },
@@ -1051,7 +1052,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: null,
       expected: {
         finderPerAngleCap: 8,
-        finderPass1Cap: 15,
         finderTotalCap: 25,
         finalOutputCap: 25,
       },
@@ -1062,7 +1062,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 3,
       expected: {
         finderPerAngleCap: 8,
-        finderPass1Cap: 15,
         finderTotalCap: 25,
         finalOutputCap: 3,
       },
@@ -1073,7 +1072,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: 40,
       expected: {
         finderPerAngleCap: 8,
-        finderPass1Cap: 15,
         finderTotalCap: 40,
         finalOutputCap: 40,
       },
@@ -1084,7 +1082,6 @@ describe("resolveCaps effort x hops x max-findings matrix (CapPlan)", () => {
       maxFindings: "all",
       expected: {
         finderPerAngleCap: 8,
-        finderPass1Cap: 15,
         finderTotalCap: null,
         finalOutputCap: null,
       },
@@ -1267,6 +1264,35 @@ describe("structural snapshots (stub sectionsDir)", () => {
         sectionsDir,
       }),
     ).toMatchSnapshot();
+  });
+
+  it("matches deep --max-findings all (Hop 1 and Hop 2)", () => {
+    const sectionsDir = makeStubSectionsDir();
+    const allCaps = caps("deep", 2, "all");
+    expect(
+      composeFinderPrompt({
+        ctx: baseContext(),
+        effort: "deep",
+        hops: 2,
+        rereview: false,
+        caps: allCaps,
+        includeNits: false,
+        includePreExisting: false,
+        focus: null,
+        sectionsDir,
+      }),
+    ).toMatchSnapshot("deep-all-hop1");
+    expect(
+      composeFactCheckerPrompt({
+        ctx: baseContext(),
+        effort: "deep",
+        finalCap: allCaps.finalOutputCap,
+        includeNits: false,
+        includePreExisting: false,
+        focus: null,
+        sectionsDir,
+      }),
+    ).toMatchSnapshot("deep-all-hop2");
   });
 });
 

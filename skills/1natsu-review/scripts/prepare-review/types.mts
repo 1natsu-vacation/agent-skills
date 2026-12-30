@@ -82,7 +82,6 @@ export type ReviewScope =
 
 export interface CapPlan {
   readonly finderPerAngleCap: number | null;
-  readonly finderPass1Cap: number | null;
   readonly finderTotalCap: number | null;
   readonly finalOutputCap: number | null;
 }
@@ -108,7 +107,6 @@ export interface ReviewContext {
 }
 
 export interface EffortConfig {
-  readonly pass1Cap: number;
   readonly finalCap: number;
   readonly perAngleCap: number | null;
   readonly defaultFactCheck: boolean;
@@ -116,19 +114,16 @@ export interface EffortConfig {
 
 export const EFFORT_CONFIGS: Readonly<Record<EffortLevel, EffortConfig>> = {
   quick: {
-    pass1Cap: 4,
     finalCap: 4,
     perAngleCap: null,
     defaultFactCheck: false,
   },
   standard: {
-    pass1Cap: 10,
     finalCap: 25,
     perAngleCap: 6,
     defaultFactCheck: false,
   },
   deep: {
-    pass1Cap: 15,
     finalCap: 25,
     perAngleCap: 8,
     defaultFactCheck: true,
@@ -233,38 +228,9 @@ export function resolveCaps(
   maxFindings: number | "all" | null,
 ): CapPlan {
   const cfg = EFFORT_CONFIGS[effort];
-  if (effort === "quick") {
-    if (maxFindings === "all") {
-      return {
-        finderPerAngleCap: null,
-        finderPass1Cap: null,
-        finderTotalCap: null,
-        finalOutputCap: null,
-      };
-    }
-    if (maxFindings !== null) {
-      const finderCap =
-        hops === 2 ? Math.max(cfg.pass1Cap, maxFindings) : maxFindings;
-      return {
-        finderPerAngleCap: null,
-        finderPass1Cap: finderCap,
-        finderTotalCap: finderCap,
-        finalOutputCap: maxFindings,
-      };
-    }
-    return {
-      finderPerAngleCap: null,
-      finderPass1Cap: cfg.pass1Cap,
-      finderTotalCap: cfg.finalCap,
-      finalOutputCap: cfg.finalCap,
-    };
-  }
-
-  const defaultPerAngle = cfg.perAngleCap!;
   if (maxFindings === "all") {
     return {
-      finderPerAngleCap: defaultPerAngle,
-      finderPass1Cap: cfg.pass1Cap,
+      finderPerAngleCap: cfg.perAngleCap,
       finderTotalCap: null,
       finalOutputCap: null,
     };
@@ -272,24 +238,22 @@ export function resolveCaps(
   if (maxFindings !== null) {
     if (hops === 2) {
       return {
-        finderPerAngleCap: defaultPerAngle,
-        finderPass1Cap: cfg.pass1Cap,
+        finderPerAngleCap: cfg.perAngleCap,
         finderTotalCap: Math.max(cfg.finalCap, maxFindings),
         finalOutputCap: maxFindings,
       };
     }
-    const pass1Cap = Math.min(cfg.pass1Cap, maxFindings);
-    const perAngleCap = Math.min(defaultPerAngle, pass1Cap);
     return {
-      finderPerAngleCap: perAngleCap,
-      finderPass1Cap: pass1Cap,
+      finderPerAngleCap:
+        cfg.perAngleCap === null
+          ? null
+          : Math.min(cfg.perAngleCap, maxFindings),
       finderTotalCap: maxFindings,
       finalOutputCap: maxFindings,
     };
   }
   return {
-    finderPerAngleCap: defaultPerAngle,
-    finderPass1Cap: cfg.pass1Cap,
+    finderPerAngleCap: cfg.perAngleCap,
     finderTotalCap: cfg.finalCap,
     finalOutputCap: cfg.finalCap,
   };

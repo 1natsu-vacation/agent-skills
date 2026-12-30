@@ -635,7 +635,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       { "src/a.ts": "2\n" },
     );
 
-    // quick: single-pass follows N / "all" directly (no Pass 1 line on hops=1)
+    // quick: follows N / "all" directly without per-angle guideline cap
     const quickCases: Array<{ args: string[]; expectedFinal: string }> = [
       { args: ["--effort", "quick"], expectedFinal: "最終合計上限: 4 件" },
       {
@@ -663,8 +663,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       if (parsed.status !== "ready") throw new Error("expected ready");
       const prompt = readFileSync(parsed.execution.finderPromptPath, "utf8");
       expect(prompt).toContain(qc.expectedFinal);
-      expect(prompt).not.toContain("Pass 1 上限");
-      expect(prompt).not.toContain("各観点の目安件数");
+      expect(prompt).not.toContain("観点ごとの候補目安");
       cleanupResultPaths(parsed);
     }
 
@@ -722,18 +721,16 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
     ).toContain("最終合計上限: 2 件");
     cleanupResultPaths(pQFcSmall);
 
-    // standard: Pass 1 (10, perAngle 6) + Pass 2 (default final 25)
+    // standard: 4 angles (per-angle 6) + gap-sweep (default final 25)
     const stdCases: Array<{
       args: string[];
       perAngle: number;
-      pass1: string;
       final: string;
       focus?: string;
     }> = [
       {
         args: ["--effort", "standard"],
         perAngle: 6,
-        pass1: "10 件",
         final: "25 件",
       },
       {
@@ -746,26 +743,22 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
           "check rounding",
         ],
         perAngle: 3,
-        pass1: "3 件",
         final: "3 件",
         focus: "check rounding",
       },
       {
         args: ["--effort", "standard", "--max-findings", "8"],
         perAngle: 6,
-        pass1: "8 件",
         final: "8 件",
       },
       {
         args: ["--effort", "standard", "--max-findings", "20"],
         perAngle: 6,
-        pass1: "10 件",
         final: "20 件",
       },
       {
         args: ["--effort", "standard", "--max-findings", "all"],
         perAngle: 6,
-        pass1: "10 件",
         final: "上限なし",
       },
     ];
@@ -780,8 +773,9 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       expect(parsed.status).toBe("ready");
       if (parsed.status !== "ready") throw new Error("expected ready");
       const prompt = readFileSync(parsed.execution.finderPromptPath, "utf8");
-      expect(prompt).toContain(`各観点の目安件数: 最大 ${sc.perAngle} 件`);
-      expect(prompt).toContain(`Pass 1 上限: ${sc.pass1}`);
+      expect(prompt).toContain(
+        `観点ごとの候補目安: 1 観点あたり最大 ${sc.perAngle} 件`,
+      );
       expect(prompt).toContain(`最終合計上限: ${sc.final}`);
       if (sc.focus) expect(prompt).toContain(sc.focus);
       cleanupResultPaths(parsed);
@@ -791,49 +785,42 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
     const deepCases: Array<{
       args: string[];
       perAngle: number;
-      pass1: string;
       finderTotal: string;
       final: string;
     }> = [
       {
         args: ["--effort", "deep"],
         perAngle: 8,
-        pass1: "15 件",
         finderTotal: "25 件",
         final: "25 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "3"],
         perAngle: 8,
-        pass1: "15 件",
         finderTotal: "25 件",
         final: "3 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "10"],
         perAngle: 8,
-        pass1: "15 件",
         finderTotal: "25 件",
         final: "10 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "20"],
         perAngle: 8,
-        pass1: "15 件",
         finderTotal: "25 件",
         final: "20 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "40"],
         perAngle: 8,
-        pass1: "15 件",
         finderTotal: "40 件",
         final: "40 件",
       },
       {
         args: ["--effort", "deep", "--max-findings", "all"],
         perAngle: 8,
-        pass1: "15 件",
         finderTotal: "上限なし",
         final: "上限なし",
       },
@@ -851,9 +838,10 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
         throw new Error("expected ready hops 2");
       const hop1 = readFileSync(parsed.execution.finderPromptPath, "utf8");
       const hop2 = readFileSync(parsed.execution.factCheckerPromptPath, "utf8");
-      expect(hop1).toContain(`各観点の目安件数: 最大 ${dc.perAngle} 件`);
-      expect(hop1).toContain(`Pass 1 上限: ${dc.pass1}`);
-      expect(hop1).toContain(`Pass 2 込み候補合計上限: ${dc.finderTotal}`);
+      expect(hop1).toContain(
+        `観点ごとの候補目安: 1 観点あたり最大 ${dc.perAngle} 件`,
+      );
+      expect(hop1).toContain(`候補合計上限: ${dc.finderTotal}`);
       expect(hop2).toContain(`最終合計上限: ${dc.final}`);
       cleanupResultPaths(parsed);
     }

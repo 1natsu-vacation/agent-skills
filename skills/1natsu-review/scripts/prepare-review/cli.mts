@@ -36,8 +36,9 @@ Options:
                            (always 1 hop; incompatible with --fact-check)
                            Pass prior [Important #k] items (and any rebuttal memo as data) in the subagent message
   --max-findings <n|all>   Override final total finding cap (positive integer or "all")
-                           For 1-hop standard/deep, Pass 1 stays capped (<= n, or default on "all")
-                           For 2-hop (--fact-check), Hop 1 keeps at least default budget as buffer; final cut runs in Hop 2
+                           On "all", removes total/final caps (standard/deep keep per-angle 6/8)
+                           For 1-hop standard/deep with finite n, per-angle guideline is capped to <= n
+                           For 2-hop (--fact-check) with finite n, Hop 1 keeps at least default budget as buffer; final cut runs in Hop 2
                            For 1-hop quick (single-pass), follows n or "all" directly
   --include-nits           Include plain Nit findings suppressed by Default-Quiet
   --include-pre-existing   Include plain Pre-existing findings suppressed by Default-Quiet

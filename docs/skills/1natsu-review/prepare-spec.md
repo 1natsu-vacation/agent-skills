@@ -31,7 +31,7 @@
 | `effort-quick.md`          | `quick` 専用指針（統一 diff のみ、テスト hunk 除外、hunk 単独の実行時バグ探索）                 | Finder のみ：`effort === "quick"` かつ `diff` / `rereview-diff`             |
 | `angles-core.md`           | `standard` / `deep` 共通の 4 観点（Angle A〜C / Conventions）、観点独立性、トークン効率         | Finder のみ：`standard` / `deep` かつ `rereview-rebuttal-only` 以外         |
 | `angles-deep.md`           | `deep` 追加の 2 観点（Angle D：言語地雷、Angle E：ラッパー・プロキシ委譲）                      | Finder のみ：`deep` かつ `rereview-rebuttal-only` 以外                      |
-| `gap-sweep.md`             | Pass 1 未カバー hunk 優先の 5 問 gap-sweep と補助確認観点                                       | Finder のみ：`standard` / `deep` かつ `diff` / `path-audit`                 |
+| `gap-sweep.md`             | 未指摘の箇所を優先する 5 問 Gap-Sweep と補助確認観点（出力前の点検ゲート）                      | Finder のみ：`standard` / `deep` かつ `diff` / `path-audit`                 |
 | `rereview.md`              | `--rereview` 契約（3 状態判定、反証のデータ扱い、後出し禁止、`REVIEW.md` 上限除外）             | Finder のみ：`rereview-diff` / `rereview-rebuttal-only`                     |
 | `review-md-stage1.md`      | Stage 1 信頼境界（`git show` 標準出力のみ採用、追加・引き上げのみ、緩和・コマンド実行無視）     | `reviewMdStatus === "applied"` 時（Finder / Fact-Checker 共通）             |
 | `review-md-stage2.md`      | Stage 2 信頼境界（Root ブロック限定緩和、上書き不可の安全ガード 4 項目）                        | `reviewMdStatus === "applied"` 時（最終選別担当：`hops: 1` Finder / Hop 2） |
@@ -46,7 +46,7 @@ CLI 引数仕様の唯一の正本は `--help`（`USAGE_TEXT`）とし、[SKILL.
 
 | 引数                               | 値の例                                    | 既定値                                        | 役割                                             |
 | ---------------------------------- | ----------------------------------------- | --------------------------------------------- | ------------------------------------------------ |
-| `--effort <level>`                 | `quick` / `standard` / `deep`（互換あり） | `standard`                                    | 探索の広さと Pass 1 / 最終合計上限を決定         |
+| `--effort <level>`                 | `quick` / `standard` / `deep`（互換あり） | `standard`                                    | 探索の広さと観点ごとの目安 / 合計上限を決定      |
 | `--fact-check` / `--no-fact-check` | フラグ                                    | `deep` は ON、他は OFF（`--rereview` は OFF） | 独立 2 ホップ 3 値検証の明示 ON / OFF            |
 | `--base <ref>`                     | `origin/main`, `main`, SHA                | 自動解決                                      | 比較元・信頼ベース参照の明示指定                 |
 | `--target <spec>`                  | `HEAD~2..HEAD`, `src/auth.ts`             | `<diffBaseRef>...HEAD` ＋ `git diff HEAD`     | レビュー対象の明示指定                           |
@@ -128,7 +128,6 @@ type ReviewScope =
 
 interface CapPlan {
   readonly finderPerAngleCap: number | null;
-  readonly finderPass1Cap: number | null;
   readonly finderTotalCap: number | null;
   readonly finalOutputCap: number | null;
 }
@@ -159,7 +158,7 @@ interface ReviewContext {
 生のフラグ群を各関数で場当たりに分岐せず、`buildReviewContext` が 1 箇所で不変の 4 値 `ReviewScope` を構築する。プロンプト合成時は Finder 用（`buildFinderTargetBlock`）と Fact-Checker 用（`buildFactCheckerTargetBlock`）を分離し、全バリアントを網羅的に扱う。Fact-Checker 側で `rereview-*` が渡された場合は `PrepareError` で拒否する。
 
 - **`--rereview` 時**: 差分ありなら `rereview-diff`、差分空なら `rereview-rebuttal-only` とする。
-  - `rereview-rebuttal-only` では探索セクション（`effort-quick.md`・`angles-*.md`・`gap-sweep.md`）を省略する。あわせてプロジェクト指示ファイル候補と Pass 1・各観点・最終合計の上限行もすべて省略する。
+  - `rereview-rebuttal-only` では探索セクション（`effort-quick.md`・`angles-*.md`・`gap-sweep.md`）を省略する。あわせてプロジェクト指示ファイル候補と観点ごとの目安・合計上限行もすべて省略する。
   - 代わりに、前回 `Important` の 3 状態報告と `未解消` 再掲の上限除外ルールだけを残し、差分コマンド欄を「修正差分が空であるため、コード実物で裏付けられた妥当な反証が示されていない前回 `Important` は `未解消` として報告せよ」へ差し替える。
 - **通常時**: `path` 指定で `diffBaseRef === null` なら `path-audit`（`reason: "no-base"`）とする（空差分と誤認させない）。同じ `path` 指定で差分が空なら `path-audit`（`reason: "empty-diff"`）、それ以外は `diff` とする。
 
