@@ -45,7 +45,7 @@
     {
       "name": "1natsu-ship",
       "source": "./",
-      "description": "End-to-end shipping suite for adversarial diff review, real-surface verification, maintaining project-local verify harnesses, PR creation, PR stewardship, and shipping orchestration.",
+      "description": "End-to-end shipping suite for fresh-context multi-angle diff review, real-surface verification, maintaining project-local verify harnesses, PR creation, PR stewardship, and shipping orchestration.",
       "category": "engineering",
       "license": "MIT",
       "keywords": [
