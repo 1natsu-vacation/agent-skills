@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import {
   PrepareError,
@@ -460,18 +467,30 @@ export function composeFactCheckerPrompt(
   return `${parts.join("\n\n")}\n`;
 }
 
-function writeUniqueFile(dir: string, suffix: string, content: string): string {
+function writeUniqueFile(
+  dir: string,
+  suffix: string,
+  content: string,
+  created: string[],
+): string {
   for (let attempt = 0; attempt < 5; attempt++) {
     const filename = `${TEMP_FILE_PREFIX}${Date.now()}-${randomUUID().slice(0, 8)}-${suffix}.md`;
     const fullPath = path.join(dir, filename);
+    let fd: number;
     try {
-      writeFileSync(fullPath, content, { encoding: "utf8", flag: "wx" });
-      return fullPath;
+      fd = openSync(fullPath, "wx");
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (code === "EEXIST") continue;
       throw error;
     }
+    created.push(fullPath);
+    try {
+      writeFileSync(fd, content, { encoding: "utf8" });
+    } finally {
+      closeSync(fd);
+    }
+    return fullPath;
   }
   throw new PrepareError("一時プロンプトファイルの一意名作成に失敗しました。");
 }
@@ -489,16 +508,20 @@ export function writePromptFiles(
   mkdirSync(absDir, { recursive: true });
   const created: string[] = [];
   try {
-    const finderPromptPath = writeUniqueFile(absDir, "finder", finderContent);
-    created.push(finderPromptPath);
+    const finderPromptPath = writeUniqueFile(
+      absDir,
+      "finder",
+      finderContent,
+      created,
+    );
     let factCheckerPromptPath: string | null = null;
     if (factCheckerContent !== null) {
       factCheckerPromptPath = writeUniqueFile(
         absDir,
         "fact-checker",
         factCheckerContent,
+        created,
       );
-      created.push(factCheckerPromptPath);
     }
     return { finderPromptPath, factCheckerPromptPath, cleanupPaths: created };
   } catch (error) {

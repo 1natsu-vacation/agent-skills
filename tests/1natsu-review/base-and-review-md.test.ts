@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -36,7 +36,36 @@ function makeTempDir(prefix = "review-test-"): string {
   return dir;
 }
 
+const GIT_REPO_ENV_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_COMMON_DIR",
+  "GIT_NAMESPACE",
+  "GIT_SUPER_PREFIX",
+  "GIT_PREFIX",
+] as const;
+
+let savedGitEnv: Map<string, string | undefined>;
+
+beforeEach(() => {
+  savedGitEnv = new Map();
+  for (const key of GIT_REPO_ENV_VARS) {
+    savedGitEnv.set(key, process.env[key]);
+    delete process.env[key];
+  }
+});
+
 afterEach(() => {
+  for (const [key, value] of savedGitEnv) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
@@ -45,9 +74,18 @@ afterEach(() => {
   }
 });
 
+function cleanGitEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const key of GIT_REPO_ENV_VARS) {
+    delete env[key];
+  }
+  return env;
+}
+
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
     cwd,
+    env: cleanGitEnv(),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
@@ -765,7 +803,7 @@ describe("subdirectory REVIEW.md resolution", () => {
     });
     expect(ctxPartial.scope).toEqual({
       kind: "rereview-diff",
-      commands: [`git diff ${prevSha}..HEAD`],
+      commands: [`git diff ${prevSha}..HEAD --`],
     });
     expect(ctxPartial.subdirReviewCommands).toEqual([
       `git show ${baseSha}:src/api/REVIEW.md`,
@@ -1236,5 +1274,60 @@ describe("classifyTarget (PR rejection, range, path)", () => {
     expect(() => classifyTarget(repo, repo, "..escape.ts")).toThrow(
       /リポジトリルート外/,
     );
+  });
+
+  it("emits '--' after revision range so generated git diff works even when a tracked file shares the range name", () => {
+    const repo = initRepo("main", {
+      "HEAD~1..HEAD": "same name as revision range\n",
+      "src/a.ts": "export const a = 1;\n",
+    });
+    git(repo, "checkout", "-b", "feature");
+    commitFile(repo, "src/a.ts", "export const a = 2;\n", "update a");
+
+    const ctxRange = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: null,
+      targetSpec: "HEAD~1..HEAD",
+    });
+    expect(ctxRange.scope).toEqual({
+      kind: "diff",
+      commands: ["git diff HEAD~1..HEAD --"],
+    });
+    const out = execFileSync("bash", ["-c", "git diff HEAD~1..HEAD --"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    expect(out).toContain("src/a.ts");
+
+    const ctxDot = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: null,
+      targetSpec: ".",
+    });
+    expect(ctxDot.scope).toEqual({
+      kind: "diff",
+      commands: ["git diff refs/heads/main...HEAD --", "git diff HEAD --"],
+    });
+  });
+
+  it("strips inherited GIT_* repo-selection env vars inside git helper", () => {
+    const fakeDir = makeTempDir("fake-git-env-");
+    const saved = new Map<string, string | undefined>();
+    for (const key of GIT_REPO_ENV_VARS) {
+      saved.set(key, process.env[key]);
+      process.env[key] = fakeDir;
+    }
+    try {
+      const repo = initRepo("main", { "a.ts": "1\n" });
+      expect(git(repo, "rev-parse", "--is-inside-work-tree")).toBe("true");
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
   });
 });

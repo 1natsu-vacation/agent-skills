@@ -6,8 +6,8 @@ exports[`structural snapshots (stub sectionsDir) matches quick (hops=1, applied)
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:effort-quick.md]
 
@@ -39,8 +39,8 @@ exports[`structural snapshots (stub sectionsDir) matches standard (hops=1, appli
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:angles-core.md]
 
@@ -80,8 +80,8 @@ exports[`structural snapshots (stub sectionsDir) matches deep Hop 1 and Hop 2 (h
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:angles-core.md]
 
@@ -117,8 +117,8 @@ exports[`structural snapshots (stub sectionsDir) matches deep Hop 1 and Hop 2 (h
 ## 照合対象と参照コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:review-md-stage1.md]
 
@@ -155,8 +155,8 @@ exports[`structural snapshots (stub sectionsDir) matches unapplied Hop 1 and Hop
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:angles-core.md]
 
@@ -185,8 +185,8 @@ exports[`structural snapshots (stub sectionsDir) matches unapplied Hop 1 and Hop
 ## 照合対象と参照コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:review-md-unapplied.md]
 
@@ -325,8 +325,8 @@ exports[`structural snapshots (stub sectionsDir) matches deep --max-findings all
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:angles-core.md]
 
@@ -362,8 +362,8 @@ exports[`structural snapshots (stub sectionsDir) matches deep --max-findings all
 ## 照合対象と参照コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 [SECTION:review-md-stage1.md]
 
@@ -408,8 +408,8 @@ exports[`default-effort real sections snapshots matches quick default output 1`]
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 ## 探索方針（Quick）
 
@@ -468,7 +468,7 @@ exports[`default-effort real sections snapshots matches quick default output 1`]
 - 指摘あり: \`指摘: N 件（Important: X / Pre-existing: Y / Nit: Z）\`
 - 指摘 0 件: \`指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし\`
 
-別途フィルタ注記の 1 行が指定されている場合は、サマリー行の直下にそのまま置く。
+別途フィルタ注記の 1 行が指定されている場合は、サマリー行の直下にそのまま置く。件数上限により表示対象から \`Important\` を省略した場合のみ、その直下（フィルタ注記がなければサマリー行の直下）に \`（件数上限により一部の Important を省略しました）\` を 1 行置く（省略件数は数えない）。
 
 ### 2. 前回 \`Important\` の解消状況（再レビュー時のみ必須）
 
@@ -525,8 +525,8 @@ exports[`default-effort real sections snapshots matches standard default output 
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 ## コア探索観点
 
@@ -622,7 +622,7 @@ exports[`default-effort real sections snapshots matches standard default output 
 - 指摘あり: \`指摘: N 件（Important: X / Pre-existing: Y / Nit: Z）\`
 - 指摘 0 件: \`指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし\`
 
-別途フィルタ注記の 1 行が指定されている場合は、サマリー行の直下にそのまま置く。
+別途フィルタ注記の 1 行が指定されている場合は、サマリー行の直下にそのまま置く。件数上限により表示対象から \`Important\` を省略した場合のみ、その直下（フィルタ注記がなければサマリー行の直下）に \`（件数上限により一部の Important を省略しました）\` を 1 行置く（省略件数は数えない）。
 
 ### 2. 前回 \`Important\` の解消状況（再レビュー時のみ必須）
 
@@ -679,8 +679,8 @@ exports[`default-effort real sections snapshots matches deep default output (Hop
 ## レビュー対象と差分取得コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 ## コア探索観点
 
@@ -807,8 +807,8 @@ exports[`default-effort real sections snapshots matches deep default output (Hop
 ## 照合対象と参照コマンド
 - 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
-- \`git diff main...HEAD\`
-- \`git diff HEAD\`
+- \`git diff main...HEAD --\`
+- \`git diff HEAD --\`
 
 ## \`REVIEW.md\` 適用ルール（探索・検証段階）
 
@@ -869,7 +869,7 @@ exports[`default-effort real sections snapshots matches deep default output (Hop
 - 指摘あり: \`指摘: N 件（Important: X / Pre-existing: Y / Nit: Z）\`
 - 指摘 0 件: \`指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし\`
 
-別途フィルタ注記の 1 行が指定されている場合は、サマリー行の直下にそのまま置く。
+別途フィルタ注記の 1 行が指定されている場合は、サマリー行の直下にそのまま置く。件数上限により表示対象から \`Important\` を省略した場合のみ、その直下（フィルタ注記がなければサマリー行の直下）に \`（件数上限により一部の Important を省略しました）\` を 1 行置く（省略件数は数えない）。
 
 ### 2. 前回 \`Important\` の解消状況（再レビュー時のみ必須）
 

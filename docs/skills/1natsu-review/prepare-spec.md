@@ -197,6 +197,7 @@ interface PrepareMeta {
   readonly reviewMdStatus: ReviewMdStatus;
   readonly skippedReviewFiles: readonly SkippedReviewFile[];
   readonly untrackedFiles: UntrackedFilesState;
+  readonly filterNotice: string | null;
 }
 
 type PrepareResult =
@@ -261,7 +262,7 @@ type PrepareResult =
 4. **`status: "ready"` かつ `execution.hops === 2`**:
    1. Hop 1（Finder）へ `finderPromptPath` を渡して起動する。
    2. 返答がコードフェンス（` ```json ` 等）で囲まれていれば中身を取り出し、妥当な JSON 配列か確認する。解釈できない破損出力なら推測で進まず、手順 5 の `cleanupPaths` を削除してから破損の事実を報告して停止する。
-   3. 配列が `[]`（0 件）なら Hop 2 を起動せず、結果本文を `指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし` とする。
+   3. 配列が `[]`（0 件）なら Hop 2 を起動せず、結果本文を `指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし` とする（`meta.filterNotice` が `null` でなければ直下にその 1 行を添える）。
    4. 候補が 1 件以上あれば、Finder が返した候補 JSON 原文を要約・編集・反論せずそのまま添え、`factCheckerPromptPath` と一緒に別の新規読み取り専用サブエージェント（Hop 2：Fact-Checker）へ渡して返答を結果本文とする。
 5. **後片付けと結果返却**: `cleanupPaths` があれば正常終了・エラー・中断のいずれでも全ファイルを削除する。その後、`notices` が空でなければどの正常完了経路（`no-changes`・候補 0 件終了・通常完了）でも各 `message` をそのまま先頭に並べてから結果本文を返して終了する。
 

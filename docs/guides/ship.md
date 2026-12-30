@@ -78,7 +78,7 @@ PR の approve や即時マージ（`--auto` なしの `gh pr merge`）は一切
 1. PR URL・PR 状態（`Open PR` / `Draft PR` 等）・`HEAD` SHA・`--auto` の状態（停止理由があれば併記。PR 未作成時はブランチ・`HEAD` SHA・停止理由）
 2. 変更の 1 行サマリー（レビュー修正コミットが 1 件以上ある場合のみ、直下に **レビュー対応コミット** を 1 コミット 1 行で表示）
 3. 検証結果の要点（対象 `HEAD`・未検証範囲があれば併記）
-4. 残リスクと確認事項（未検証 Bot スレッド・残 `Nit`（`[convention]` 含む）・`Pre-existing`・反証や見解割れした `Important` と理由・`1natsu-review` の通知など）
+4. 残リスクと確認事項（未検証 Bot スレッド・残 `Nit`（`[convention]` 含む）・`Pre-existing`・反証や見解割れした `Important` と理由・`1natsu-review` の通知や上限省略注記など）
 
 レビュー対応コミットは、PR 作成済みなら短縮 SHA が `<pr-url>/commits/<full-sha>` のリンクになり（PR 未作成時はプレーンな短縮 SHA）、末尾にローカル確認用の `git show` コマンドが 1 行添えられます。報告の肥大化を防ぐため、生 diff 全文の貼り付けや Artifact の新規作成は行いません。
 

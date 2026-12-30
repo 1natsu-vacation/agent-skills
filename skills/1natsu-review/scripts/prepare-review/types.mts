@@ -55,6 +55,7 @@ export interface PrepareMeta {
   readonly reviewMdStatus: ReviewMdStatus;
   readonly skippedReviewFiles: readonly SkippedReviewFile[];
   readonly untrackedFiles: UntrackedFilesState;
+  readonly filterNotice: string | null;
 }
 
 export type PrepareResult =

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -63,7 +64,7 @@ function baseContext(overrides: Partial<ReviewContext> = {}): ReviewContext {
     targetSpec: null,
     scope: {
       kind: "diff",
-      commands: ["git diff main...HEAD", "git diff HEAD"],
+      commands: ["git diff main...HEAD --", "git diff HEAD --"],
     },
     diffEmpty: false,
     reviewMdStatus: "applied",
@@ -281,7 +282,7 @@ describe("exact 12-file sections concat contract", () => {
         targetSpec: "HEAD~1..HEAD",
         scope: {
           kind: "rereview-diff",
-          commands: ["git diff HEAD~1..HEAD"],
+          commands: ["git diff HEAD~1..HEAD --"],
         },
       }),
       effort: "deep",
@@ -308,7 +309,7 @@ describe("exact 12-file sections concat contract", () => {
     expect(prompt).toContain("誤検知確認（反証妥当）");
     expect(prompt).toContain("未解消");
     expect(prompt).not.toContain("## 再レビュー優先制約");
-    expect(prompt).toContain("git diff HEAD~1..HEAD");
+    expect(prompt).toContain("git diff HEAD~1..HEAD --");
   });
 });
 
@@ -402,7 +403,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
       ctx: baseContext({
         scope: {
           kind: "rereview-diff",
-          commands: ["git diff HEAD~1..HEAD"],
+          commands: ["git diff HEAD~1..HEAD --"],
         },
       }),
       effort: "quick",
@@ -666,6 +667,9 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
     expect(prompt).toContain("[Nit #1]");
     expect(prompt).toContain("`[P1]` のような略記は禁止");
     expect(prompt).toContain("2〜3 の短い文");
+    expect(prompt).toContain(
+      "（件数上限により一部の Important を省略しました）",
+    );
     expect(prompt).toContain("Fix:");
     expect(prompt).toContain("同じミスが複数箇所で繰り返されている場合");
     // Tags 3 kinds & project instruction boundaries (Plan X / A3)
@@ -839,7 +843,7 @@ describe("real skills/1natsu-review/sections/ composition (04 §5 E/F, 03 §7.7,
         targetSpec: "HEAD~1..HEAD",
         scope: {
           kind: "rereview-diff",
-          commands: ["git diff HEAD~1..HEAD"],
+          commands: ["git diff HEAD~1..HEAD --"],
         },
       }),
       effort: "standard",
@@ -1353,5 +1357,47 @@ describe("default-effort real sections snapshots", () => {
         focus: null,
       }),
     ).toMatchSnapshot("deep-default-hop2");
+  });
+});
+
+describe("writePromptFiles partial-write rollback", () => {
+  it("removes partially written Finder and Fact-Checker files when write fails under file-size limit", () => {
+    const outDir = mkdtempSync(path.join(os.tmpdir(), "review-write-fail-"));
+    tempDirs.push(outDir);
+    const composeUrl = `file://${path.resolve(
+      import.meta.dir,
+      "../../skills/1natsu-review/scripts/prepare-review/compose.mts",
+    )}`;
+
+    const script = `
+      import { writePromptFiles } from ${JSON.stringify(composeUrl)};
+      let finderFailed = false;
+      try {
+        writePromptFiles(${JSON.stringify(outDir)}, "a".repeat(4096), null);
+      } catch {
+        finderFailed = true;
+      }
+      if (!finderFailed) throw new Error("expected finder write failure");
+
+      let fcFailed = false;
+      try {
+        writePromptFiles(${JSON.stringify(outDir)}, "ok", "b".repeat(4096));
+      } catch {
+        fcFailed = true;
+      }
+      if (!fcFailed) throw new Error("expected fact-checker write failure");
+    `;
+
+    execFileSync(
+      "bash",
+      [
+        "-c",
+        'ulimit -f 1 && exec node --input-type=module -e "$1"',
+        "--",
+        script,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(readdirSync(outDir)).toEqual([]);
   });
 });

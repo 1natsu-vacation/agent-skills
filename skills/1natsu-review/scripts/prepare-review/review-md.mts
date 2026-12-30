@@ -285,21 +285,21 @@ function buildReviewScope(
     if (target.kind === "revision-range") {
       return {
         kind: "rereview-diff",
-        commands: [`git diff ${shellQuoteArg(target.spec!)}`],
+        commands: [`git diff ${shellQuoteArg(target.spec!)} --`],
       };
     }
     if (target.kind === "default") {
       const commands: string[] = [];
       if (diffBaseRef !== null) {
-        commands.push(`git diff ${shellQuoteArg(`${diffBaseRef}...HEAD`)}`);
+        commands.push(`git diff ${shellQuoteArg(`${diffBaseRef}...HEAD`)} --`);
       }
-      commands.push("git diff HEAD");
+      commands.push("git diff HEAD --");
       return { kind: "rereview-diff", commands };
     }
     // path target
     const targetPath = target.spec ?? ".";
     const pathSuffix =
-      targetPath === "." ? "" : ` -- ${formatGitPathspecArg(targetPath)}`;
+      targetPath === "." ? " --" : ` -- ${formatGitPathspecArg(targetPath)}`;
     const commands: string[] = [];
     if (diffBaseRef !== null) {
       commands.push(
@@ -313,16 +313,16 @@ function buildReviewScope(
   if (target.kind === "default") {
     const commands: string[] = [];
     if (diffBaseRef !== null) {
-      commands.push(`git diff ${shellQuoteArg(`${diffBaseRef}...HEAD`)}`);
+      commands.push(`git diff ${shellQuoteArg(`${diffBaseRef}...HEAD`)} --`);
     }
-    commands.push("git diff HEAD");
+    commands.push("git diff HEAD --");
     return { kind: "diff", commands };
   }
 
   if (target.kind === "revision-range") {
     return {
       kind: "diff",
-      commands: [`git diff ${shellQuoteArg(target.spec!)}`],
+      commands: [`git diff ${shellQuoteArg(target.spec!)} --`],
     };
   }
 
@@ -335,7 +335,7 @@ function buildReviewScope(
     return { kind: "path-audit", targetPath, reason: "empty-diff" };
   }
   const pathSuffix =
-    targetPath === "." ? "" : ` -- ${formatGitPathspecArg(targetPath)}`;
+    targetPath === "." ? " --" : ` -- ${formatGitPathspecArg(targetPath)}`;
   return {
     kind: "diff",
     commands: [

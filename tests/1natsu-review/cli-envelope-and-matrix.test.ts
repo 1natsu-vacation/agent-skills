@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -50,7 +50,36 @@ function makeStubSectionsDir(): string {
   return dir;
 }
 
+const GIT_REPO_ENV_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_COMMON_DIR",
+  "GIT_NAMESPACE",
+  "GIT_SUPER_PREFIX",
+  "GIT_PREFIX",
+] as const;
+
+let savedGitEnv: Map<string, string | undefined>;
+
+beforeEach(() => {
+  savedGitEnv = new Map();
+  for (const key of GIT_REPO_ENV_VARS) {
+    savedGitEnv.set(key, process.env[key]);
+    delete process.env[key];
+  }
+});
+
 afterEach(() => {
+  for (const [key, value] of savedGitEnv) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
@@ -59,9 +88,18 @@ afterEach(() => {
   }
 });
 
+function cleanGitEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const key of GIT_REPO_ENV_VARS) {
+    delete env[key];
+  }
+  return env;
+}
+
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
     cwd,
+    env: cleanGitEnv(),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
@@ -151,6 +189,7 @@ describe("PrepareResult discriminated union and stdout purity", () => {
     expect(Object.keys(parsed.meta).sort()).toEqual([
       "diffBaseRef",
       "effort",
+      "filterNotice",
       "repoRoot",
       "rereview",
       "reviewMdStatus",
@@ -160,6 +199,9 @@ describe("PrepareResult discriminated union and stdout purity", () => {
       "trustedBaseSha",
       "untrackedFiles",
     ]);
+    expect(parsed.meta.filterNotice).toBe(
+      "（通常の Pre-existing / Nit は既定で非表示。含める場合は --include-pre-existing / --include-nits）",
+    );
     expect(parsed.meta.repoRoot).toBe(
       execFileSync("git", ["rev-parse", "--show-toplevel"], {
         cwd: repo,
@@ -945,18 +987,23 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       args: string[];
       mustContain: string;
       mustNotContain: string[];
+      expectedMetaFilterNotice: string | null;
     }> = [
       {
         args: [],
         mustContain:
           "（通常の Pre-existing / Nit は既定で非表示。含める場合は --include-pre-existing / --include-nits）",
         mustNotContain: [],
+        expectedMetaFilterNotice:
+          "（通常の Pre-existing / Nit は既定で非表示。含める場合は --include-pre-existing / --include-nits）",
       },
       {
         args: ["--include-nits"],
         mustContain:
           "（通常の Pre-existing は既定で非表示。含める場合は --include-pre-existing）",
         mustNotContain: ["Pre-existing / Nit", "通常の Nit は既定で非表示"],
+        expectedMetaFilterNotice:
+          "（通常の Pre-existing は既定で非表示。含める場合は --include-pre-existing）",
       },
       {
         args: ["--include-pre-existing"],
@@ -966,11 +1013,14 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
           "Pre-existing / Nit",
           "通常の Pre-existing は既定で非表示",
         ],
+        expectedMetaFilterNotice:
+          "（通常の Nit は既定で非表示。含める場合は --include-nits）",
       },
       {
         args: ["--include-nits", "--include-pre-existing"],
         mustContain: "フィルタ注記行は出力しない",
         mustNotContain: ["既定で非表示。含める場合は"],
+        expectedMetaFilterNotice: null,
       },
     ];
 
@@ -980,6 +1030,7 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       const parsed = JSON.parse(res.stdout) as PrepareResult;
       expect(parsed.status).toBe("ready");
       if (parsed.status !== "ready") throw new Error("expected ready");
+      expect(parsed.meta.filterNotice).toBe(combo.expectedMetaFilterNotice);
       const prompt = readFileSync(parsed.execution.finderPromptPath, "utf8");
       expect(prompt).toContain(combo.mustContain);
       for (const forbidden of combo.mustNotContain) {
@@ -987,6 +1038,20 @@ describe("orthogonal matrix (effort x --fact-check x --include-* x --max-finding
       }
       cleanupResultPaths(parsed);
     }
+
+    const deepRes = runCliInProc(
+      ["--effort", "deep", "--out-dir", outDir],
+      repo,
+    );
+    expect(deepRes.exitCode).toBe(0);
+    const deepParsed = JSON.parse(deepRes.stdout) as PrepareResult;
+    expect(deepParsed.status).toBe("ready");
+    if (deepParsed.status !== "ready") throw new Error("expected ready");
+    expect(deepParsed.execution.hops).toBe(2);
+    expect(deepParsed.meta.filterNotice).toBe(
+      "（通常の Pre-existing / Nit は既定で非表示。含める場合は --include-pre-existing / --include-nits）",
+    );
+    cleanupResultPaths(deepParsed);
   });
 });
 

@@ -34,7 +34,7 @@ metadata:
    - **`hops: 2`**:
      1. `execution.finderPromptPath` を渡して 1 体目（Finder）を起動する。
      2. 返答がコードフェンス（` ```json ` 等）で囲まれていれば中身を取り出し、妥当な JSON 配列か確認する。解釈できない破損出力なら推測で進まず、手順 3 の後片付けを行ってからその事実を報告して停止する。
-     3. 配列が `[]`（候補 0 件）なら 2 体目を起動せず、結果本文を `指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし` とする。
+     3. 配列が `[]`（候補 0 件）なら 2 体目を起動せず、結果本文を `指摘: 0 件（Important: 0 / Pre-existing: 0 / Nit: 0）— 指摘なし` とする（`meta.filterNotice` が `null` でなければ直下にその 1 行を添える）。
      4. 候補が 1 件以上あれば、Finder が返した候補 JSON 原文を要約・編集・反論せずそのまま添え、`execution.factCheckerPromptPath` を渡して別の新規読み取り専用サブエージェント（Fact-Checker）を起動し、その返答を結果本文とする。
 
 3. **一時ファイルを削除する**

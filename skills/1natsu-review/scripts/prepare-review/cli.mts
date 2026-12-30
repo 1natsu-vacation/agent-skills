@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs as nodeParseArgs } from "node:util";
 import {
+  buildFilterNotice,
   buildNotices,
   composeFactCheckerPrompt,
   composeFinderPrompt,
@@ -315,6 +316,10 @@ export function runPrepare(
       reviewMdStatus: ctx.reviewMdStatus,
       skippedReviewFiles: ctx.skippedReviewFiles,
       untrackedFiles: ctx.untrackedFiles,
+      filterNotice: buildFilterNotice(
+        options.includeNits,
+        options.includePreExisting,
+      ),
     },
   };
 }
