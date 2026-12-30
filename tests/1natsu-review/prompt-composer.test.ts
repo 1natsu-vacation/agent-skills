@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   resolveCaps,
   type CapPlan,
@@ -1364,10 +1365,12 @@ describe("writePromptFiles partial-write rollback", () => {
   it("removes partially written Finder and Fact-Checker files when write fails under file-size limit", () => {
     const outDir = mkdtempSync(path.join(os.tmpdir(), "review-write-fail-"));
     tempDirs.push(outDir);
-    const composeUrl = `file://${path.resolve(
-      import.meta.dir,
-      "../../skills/1natsu-review/scripts/prepare-review/compose.mts",
-    )}`;
+    const composeUrl = pathToFileURL(
+      path.resolve(
+        import.meta.dir,
+        "../../skills/1natsu-review/scripts/prepare-review/compose.mts",
+      ),
+    ).href;
 
     const script = `
       import { writePromptFiles } from ${JSON.stringify(composeUrl)};
