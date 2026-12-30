@@ -4,6 +4,7 @@ exports[`structural snapshots (stub sectionsDir) matches quick (hops=1, applied)
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -36,6 +37,7 @@ exports[`structural snapshots (stub sectionsDir) matches standard (hops=1, appli
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -76,6 +78,7 @@ exports[`structural snapshots (stub sectionsDir) matches deep Hop 1 and Hop 2 (h
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -112,6 +115,7 @@ exports[`structural snapshots (stub sectionsDir) matches deep Hop 1 and Hop 2 (h
 "[SECTION:preamble.md]
 
 ## 照合対象と参照コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -149,6 +153,7 @@ exports[`structural snapshots (stub sectionsDir) matches unapplied Hop 1 and Hop
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -178,6 +183,7 @@ exports[`structural snapshots (stub sectionsDir) matches unapplied Hop 1 and Hop
 "[SECTION:preamble.md]
 
 ## 照合対象と参照コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -206,6 +212,7 @@ exports[`structural snapshots (stub sectionsDir) matches --rereview (standard, r
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff HEAD~1..HEAD\`
 
@@ -246,6 +253,7 @@ exports[`structural snapshots (stub sectionsDir) matches --rereview with empty f
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 修正差分が空であるため、コード実物で裏付けられた妥当な反証が示されていない前回 Important は 未解消 として報告せよ。
 
 [SECTION:rereview.md]
@@ -276,6 +284,7 @@ exports[`structural snapshots (stub sectionsDir) matches path target with empty 
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 指定パス \`src/auth.ts\` の差分は空です。diff hunk が存在しないため、Angle B（削除行監査）を自動スキップし、指定パス全体を対象に残りの Angle・REVIEW.md・Conventions でコード監査を実施してください。
 
 [SECTION:angles-core.md]
@@ -314,6 +323,7 @@ exports[`structural snapshots (stub sectionsDir) matches deep --max-findings all
 "[SECTION:preamble.md]
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -350,6 +360,7 @@ exports[`structural snapshots (stub sectionsDir) matches deep --max-findings all
 "[SECTION:preamble.md]
 
 ## 照合対象と参照コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -395,6 +406,7 @@ exports[`default-effort real sections snapshots matches quick default output 1`]
 - **捏造の禁止**: コード実物と具体的な失敗経路で裏付けられない指摘は出さない。問題がなければ 0 件として報告する。
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -511,6 +523,7 @@ exports[`default-effort real sections snapshots matches standard default output 
 - **捏造の禁止**: コード実物と具体的な失敗経路で裏付けられない指摘は出さない。問題がなければ 0 件として報告する。
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -664,6 +677,7 @@ exports[`default-effort real sections snapshots matches deep default output (Hop
 - **捏造の禁止**: コード実物と具体的な失敗経路で裏付けられない指摘は出さない。問題がなければ 0 件として報告する。
 
 ## レビュー対象と差分取得コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`
@@ -791,6 +805,7 @@ exports[`default-effort real sections snapshots matches deep default output (Hop
 - **捏造の禁止**: コード実物と具体的な失敗経路で裏付けられない指摘は出さない。問題がなければ 0 件として報告する。
 
 ## 照合対象と参照コマンド
+- 対象リポジトリ: \`/repo\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）
 以下の git コマンドはシェル変数展開やループで包み直さず、そのまま 1 つずつ実行すること。
 - \`git diff main...HEAD\`
 - \`git diff HEAD\`

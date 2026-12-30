@@ -305,6 +305,7 @@ export function runPrepare(
     notices: buildNotices(ctx, "ready"),
     cleanupPaths: written.cleanupPaths,
     meta: {
+      repoRoot: ctx.repoRoot,
       effort: options.effort,
       rereview: options.rereview,
       targetKind: ctx.targetKind,

@@ -166,6 +166,7 @@ export function resolveRootReviewMd(
   let acceptedIncludes = 0;
 
   for (const filename of includes) {
+    if (filename === "REVIEW.md") continue;
     const entry = inspectTreeEntry(repoRoot, trustedBaseSha, filename);
     if (!entry) continue;
     if (entry.mode === "120000") {
@@ -428,6 +429,7 @@ export function buildReviewContext(
   }
 
   return {
+    repoRoot,
     hasRemote: trust.hasRemote,
     hasOriginRemote: trust.hasOriginRemote,
     currentBranch: trust.currentBranch,

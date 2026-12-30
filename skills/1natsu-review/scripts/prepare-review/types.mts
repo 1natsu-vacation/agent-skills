@@ -45,6 +45,7 @@ export type ExecutionPlan =
     };
 
 export interface PrepareMeta {
+  readonly repoRoot: string;
   readonly effort: EffortLevel;
   readonly rereview: boolean;
   readonly targetKind: TargetKind;
@@ -87,6 +88,7 @@ export interface CapPlan {
 }
 
 export interface ReviewContext {
+  readonly repoRoot: string;
   readonly hasRemote: boolean;
   readonly hasOriginRemote: boolean;
   readonly currentBranch: string | null;

@@ -79,11 +79,19 @@ function assertNever(value: never): never {
   throw new PrepareError(`未対応の ReviewScope です: ${String(value)}`);
 }
 
+function formatRepoRootLine(repoRoot: string): string {
+  return `- 対象リポジトリ: \`${repoRoot}\`（現在の作業ディレクトリが異なる場合は、このディレクトリを基準にしてコマンド実行・ファイル読み取りを行うこと）`;
+}
+
 function buildFinderTargetBlock(
+  repoRoot: string,
   scope: ReviewScope,
   effort: EffortLevel,
 ): string {
-  const lines: string[] = ["## レビュー対象と差分取得コマンド"];
+  const lines: string[] = [
+    "## レビュー対象と差分取得コマンド",
+    formatRepoRootLine(repoRoot),
+  ];
 
   switch (scope.kind) {
     case "diff":
@@ -121,8 +129,14 @@ function buildFinderTargetBlock(
   }
 }
 
-function buildFactCheckerTargetBlock(scope: ReviewScope): string {
-  const lines: string[] = ["## 照合対象と参照コマンド"];
+function buildFactCheckerTargetBlock(
+  repoRoot: string,
+  scope: ReviewScope,
+): string {
+  const lines: string[] = [
+    "## 照合対象と参照コマンド",
+    formatRepoRootLine(repoRoot),
+  ];
 
   switch (scope.kind) {
     case "diff": {
@@ -307,7 +321,9 @@ export function composeFinderPrompt(options: ComposeFinderOptions): string {
   parts.push(loadSection(sectionsDir, "preamble.md"));
 
   // Dynamic run target/diff block
-  parts.push(buildFinderTargetBlock(scope, options.effort));
+  parts.push(
+    buildFinderTargetBlock(options.ctx.repoRoot, scope, options.effort),
+  );
 
   // 2. effort-quick (diff / rereview-diff only; omitted on path-audit and rereview-rebuttal-only)
   if (
@@ -407,7 +423,9 @@ export function composeFactCheckerPrompt(
   parts.push(loadSection(sectionsDir, "preamble.md"));
 
   // Dynamic target block (Fact-Checker specific)
-  parts.push(buildFactCheckerTargetBlock(options.ctx.scope));
+  parts.push(
+    buildFactCheckerTargetBlock(options.ctx.repoRoot, options.ctx.scope),
+  );
 
   // 7-9. REVIEW.md sections + dynamic blocks (Hop 2 is final-selection owner)
   if (options.ctx.reviewMdStatus === "applied") {

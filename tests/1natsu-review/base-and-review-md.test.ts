@@ -559,6 +559,26 @@ describe("root @include parsing, limits, and symlinks", () => {
     ]);
   });
 
+  it("skips self-include @REVIEW.md without duplicate git show or double byte count", () => {
+    const body = "@REVIEW.md\n" + "a".repeat(100_000);
+    const repo = initRepo("main", {
+      "REVIEW.md": body,
+      "src/a.ts": "1\n",
+    });
+    const baseSha = git(repo, "rev-parse", "main^{commit}");
+    git(repo, "checkout", "-b", "feature");
+    commitFile(repo, "src/a.ts", "2\n", "edit");
+
+    const ctx = buildReviewContext({
+      repoRoot: repo,
+      explicitBase: null,
+      targetSpec: null,
+    });
+    expect(ctx.reviewMdStatus).toBe("applied");
+    expect(ctx.rootReviewCommands).toEqual([`git show ${baseSha}:REVIEW.md`]);
+    expect(ctx.skippedReviewFiles).toEqual([]);
+  });
+
   it("skips oversized root REVIEW.md without expanding @include", () => {
     const repo = initRepo("main", {
       "REVIEW.md": "@ok.md\n" + "a".repeat(150_000),
@@ -1160,5 +1180,61 @@ describe("classifyTarget (PR rejection, range, path)", () => {
         "git diff HEAD -- ':(literal):(foo).ts'",
       ],
     });
+  });
+
+  it("falls back to existing repo path when revision-range syntax fails to parse or resolve", () => {
+    const repo = initRepo("main", {
+      "app/pages/[...slug].tsx": "export default 1;\n",
+      "src/foo..bar.ts": "export const fb = 1;\n",
+      "src/a..b..c.ts": "export const abc = 1;\n",
+    });
+
+    expect(classifyTarget(repo, repo, "app/pages/[...slug].tsx")).toEqual({
+      kind: "path",
+      spec: "app/pages/[...slug].tsx",
+      isDirectory: false,
+    });
+    expect(classifyTarget(repo, repo, "src/foo..bar.ts")).toEqual({
+      kind: "path",
+      spec: "src/foo..bar.ts",
+      isDirectory: false,
+    });
+    expect(classifyTarget(repo, repo, "src/a..b..c.ts")).toEqual({
+      kind: "path",
+      spec: "src/a..b..c.ts",
+      isDirectory: false,
+    });
+    expect(() => classifyTarget(repo, repo, "badref..HEAD")).toThrow(
+      /リビジョンを解決できませんでした/,
+    );
+    expect(() => classifyTarget(repo, repo, "a..b..c")).toThrow(
+      /有効な Git revision range/,
+    );
+  });
+
+  it("allows root-level filenames starting with '..' while rejecting parent traversal", () => {
+    const repo = initRepo("main", {
+      "..foo.ts": "export const dotdot = 1;\n",
+      "AGENTS.md": "# root\n",
+    });
+    const outsideDir = makeTempDir("outside-dotdot-");
+    const outsideFile = path.join(outsideDir, "outside.ts");
+    writeFileSync(outsideFile, "export const x = 1;\n", "utf8");
+    symlinkSync(outsideFile, path.join(repo, "..escape.ts"));
+
+    expect(classifyTarget(repo, repo, "..foo.ts")).toEqual({
+      kind: "path",
+      spec: "..foo.ts",
+      isDirectory: false,
+    });
+    expect(collectInstructionFilePaths(repo, ["..foo.ts"])).toEqual([
+      "AGENTS.md",
+    ]);
+    expect(() => classifyTarget(repo, repo, "../outside.ts")).toThrow(
+      /リポジトリルート外/,
+    );
+    expect(() => classifyTarget(repo, repo, "..escape.ts")).toThrow(
+      /リポジトリルート外/,
+    );
   });
 });

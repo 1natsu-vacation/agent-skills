@@ -277,7 +277,13 @@ function safeRealpath(p: string): string {
 
 function isInsideRepoRoot(realRoot: string, targetPath: string): boolean {
   const rel = path.relative(realRoot, targetPath);
-  return !rel.startsWith("..") && !path.isAbsolute(rel);
+  return (
+    rel !== ".." &&
+    !rel.startsWith(`..${path.sep}`) &&
+    !rel.startsWith("../") &&
+    !rel.startsWith("..\\") &&
+    !path.isAbsolute(rel)
+  );
 }
 
 function assertRealPathInsideRepo(
@@ -330,7 +336,7 @@ function normalizeTargetPath(
   const realCwd = safeRealpath(cwd);
   const abs = path.resolve(realCwd, rawSpec);
   const rel = path.relative(realRoot, abs);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+  if (!isInsideRepoRoot(realRoot, abs)) {
     throw new PrepareError(
       `--target パス "${rawSpec}" はリポジトリルート外を指しています。`,
     );
@@ -340,6 +346,30 @@ function normalizeTargetPath(
     return ".";
   }
   return rel.split(path.sep).join("/");
+}
+
+function tryResolveExistingRepoPath(
+  repoRoot: string,
+  cwd: string,
+  trimmed: string,
+): ClassifiedTarget | null {
+  const posixRel = normalizeTargetPath(repoRoot, cwd, trimmed);
+  const absPath = posixRel === "." ? repoRoot : path.join(repoRoot, posixRel);
+  let isDirectory = false;
+  if (existsSync(absPath)) {
+    isDirectory = statSync(absPath).isDirectory();
+  } else {
+    const treeCheck =
+      posixRel === "."
+        ? { ok: true, stdout: "040000 tree\n" }
+        : runGit(repoRoot, ["ls-tree", "-z", "HEAD", "--", posixRel]);
+    if (!treeCheck.ok || treeCheck.stdout.trim().length === 0) {
+      return null;
+    }
+    isDirectory = treeCheck.stdout.startsWith("040000 ");
+  }
+
+  return { kind: "path", spec: posixRel, isDirectory };
 }
 
 export function classifyTarget(
@@ -368,6 +398,8 @@ export function classifyTarget(
     const sep = trimmed.includes("...") ? "..." : "..";
     const parts = trimmed.split(sep);
     if (parts.length !== 2) {
+      const existing = tryResolveExistingRepoPath(repoRoot, cwd, trimmed);
+      if (existing !== null) return existing;
       throw new PrepareError(
         `--target "${trimmed}" を有効な Git revision range として解析できませんでした。`,
       );
@@ -378,6 +410,8 @@ export function classifyTarget(
       resolveCommitSha(repoRoot, left) === null ||
       resolveCommitSha(repoRoot, right) === null
     ) {
+      const existing = tryResolveExistingRepoPath(repoRoot, cwd, trimmed);
+      if (existing !== null) return existing;
       throw new PrepareError(
         `--target "${trimmed}" のリビジョンを解決できませんでした。`,
       );
@@ -385,25 +419,13 @@ export function classifyTarget(
     return { kind: "revision-range", spec: trimmed, isDirectory: false };
   }
 
-  const posixRel = normalizeTargetPath(repoRoot, cwd, trimmed);
-  const absPath = posixRel === "." ? repoRoot : path.join(repoRoot, posixRel);
-  let isDirectory = false;
-  if (existsSync(absPath)) {
-    isDirectory = statSync(absPath).isDirectory();
-  } else {
-    const treeCheck =
-      posixRel === "."
-        ? { ok: true, stdout: "040000 tree\n" }
-        : runGit(repoRoot, ["ls-tree", "-z", "HEAD", "--", posixRel]);
-    if (!treeCheck.ok || treeCheck.stdout.trim().length === 0) {
-      throw new PrepareError(
-        `--target パス "${trimmed}" が作業ツリーにも HEAD にも見つかりません。`,
-      );
-    }
-    isDirectory = treeCheck.stdout.startsWith("040000 ");
+  const resolved = tryResolveExistingRepoPath(repoRoot, cwd, trimmed);
+  if (resolved === null) {
+    throw new PrepareError(
+      `--target パス "${trimmed}" が作業ツリーにも HEAD にも見つかりません。`,
+    );
   }
-
-  return { kind: "path", spec: posixRel, isDirectory };
+  return resolved;
 }
 
 export function getBranchChangedPaths(

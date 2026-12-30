@@ -151,6 +151,7 @@ describe("PrepareResult discriminated union and stdout purity", () => {
     expect(Object.keys(parsed.meta).sort()).toEqual([
       "diffBaseRef",
       "effort",
+      "repoRoot",
       "rereview",
       "reviewMdStatus",
       "skippedReviewFiles",
@@ -159,6 +160,12 @@ describe("PrepareResult discriminated union and stdout purity", () => {
       "trustedBaseSha",
       "untrackedFiles",
     ]);
+    expect(parsed.meta.repoRoot).toBe(
+      execFileSync("git", ["rev-parse", "--show-toplevel"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim(),
+    );
     expect(parsed.meta.effort).toBe("standard");
     expect(parsed.meta.rereview).toBe(false);
     expect(parsed.meta.targetKind).toBe("default");
@@ -240,6 +247,7 @@ describe("PrepareResult discriminated union and stdout purity", () => {
     expect(parsed1.cleanupPaths).toHaveLength(1);
     const prompt1 = readFileSync(parsed1.execution.finderPromptPath, "utf8");
     expect(prompt1).toContain("## 基本前提と制約");
+    expect(prompt1).toContain(`対象リポジトリ: \`${parsed1.meta.repoRoot}\``);
     expect(prompt1).toContain("最終レポート出力契約");
     cleanupResultPaths(parsed1);
     expect(existsSync(parsed1.execution.finderPromptPath)).toBe(false);
@@ -258,7 +266,9 @@ describe("PrepareResult discriminated union and stdout purity", () => {
     expect(parsed2.cleanupPaths).toHaveLength(2);
     const hop1 = readFileSync(parsed2.execution.finderPromptPath, "utf8");
     const hop2 = readFileSync(parsed2.execution.factCheckerPromptPath, "utf8");
+    expect(hop1).toContain(`対象リポジトリ: \`${parsed2.meta.repoRoot}\``);
     expect(hop1).toContain("純粋な JSON 配列だけ");
+    expect(hop2).toContain(`対象リポジトリ: \`${parsed2.meta.repoRoot}\``);
     expect(hop2).toContain("CONFIRMED");
     expect(hop2).toContain("最終レポート出力契約");
     cleanupResultPaths(parsed2);

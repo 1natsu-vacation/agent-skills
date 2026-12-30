@@ -133,6 +133,7 @@ interface CapPlan {
 }
 
 interface ReviewContext {
+  readonly repoRoot: string;
   readonly hasRemote: boolean;
   readonly hasOriginRemote: boolean;
   readonly currentBranch: string | null; // detached HEAD は null
@@ -160,6 +161,7 @@ interface ReviewContext {
 - **`--rereview` 時**: 差分ありなら `rereview-diff`、差分空なら `rereview-rebuttal-only` とする。
   - `rereview-rebuttal-only` では探索セクション（`effort-quick.md`・`angles-*.md`・`gap-sweep.md`）を省略する。あわせてプロジェクト指示ファイル候補と観点ごとの目安・合計上限行もすべて省略する。
   - 代わりに、前回 `Important` の 3 状態報告と `未解消` 再掲の上限除外ルールだけを残し、差分コマンド欄を「修正差分が空であるため、コード実物で裏付けられた妥当な反証が示されていない前回 `Important` は `未解消` として報告せよ」へ差し替える。
+- **対象リポジトリの明示**: Finder と Fact-Checker の対象ブロック見出し直下に `- 対象リポジトリ: <repoRoot>` を常に出力する。作業ディレクトリが異なる環境では、そのパスを基準にコマンド実行とファイル読み取りを行うよう指示する。
 - **通常時**: `path` 指定で `diffBaseRef === null` なら `path-audit`（`reason: "no-base"`）とする（空差分と誤認させない）。同じ `path` 指定で差分が空なら `path-audit`（`reason: "empty-diff"`）、それ以外は `diff` とする。
 
 `CapPlan` は `resolveCaps(effort, hops, maxFindings)` が 1 箇所で算出する（解決表の正本は [review-methodology.md](./review-methodology.md#capplan-の解決仕様) を参照）。
@@ -185,6 +187,7 @@ type ExecutionPlan =
     };
 
 interface PrepareMeta {
+  readonly repoRoot: string;
   readonly effort: EffortLevel;
   readonly rereview: boolean;
   readonly targetKind: TargetKind;
@@ -228,7 +231,7 @@ type PrepareResult =
 ### 種別ごとの詳細と境界防御
 
 - **PR 番号・PR / MR URL の拒否**: `PR_NUMBER_RE`（`^#?[1-9]\d*$`）や `PR_URL_RE`（`pull` / `pulls` / `merge_requests` URL）に一致した場合は終了コード `1` とする。`gh` やネットワークは一切呼ばず、stderr には作業ツリーを汚さない形でのチェックアウト（クリーン確認後の `gh pr checkout` や別 worktree、必要ならユーザー確認）を案内する（背景は [integrations.md](./integrations.md#純ローカル-git-原則と-pr-指定の境界)）。
-- **Git revision range**: `".."` / `"..."` 単独や相対パス移動（`../`・`./`・`/../`・末尾 `/..`）を除外したうえで `..` を含む文字列をレンジとみなす。省略された左辺・右辺は `HEAD` とみなし、両端を `resolveCommitSha` で検証する（解決不能なら終了コード `1`）。`untrackedFiles` は `{ status: "not-applicable" }` とする。
+- **Git revision range**: `".."` / `"..."` 単独や相対パス移動（`../`・`./`・`/../`・末尾 `/..`）を除外したうえで `..` を含む文字列をレンジとみなす。省略された左辺・右辺は `HEAD` とみなし、両端を `resolveCommitSha` で検証する。解析または解決に失敗した場合は、作業ツリーまたは `HEAD` に実在するパス（例: `app/pages/[...slug].tsx` や `src/foo..bar.ts`）へフォールバックし、実在しなければ終了コード `1` とする。`untrackedFiles` は `{ status: "not-applicable" }` とする。
 - **ファイル／ディレクトリパス**:
   - 相対パスは実行時の `cwd` 基準で解決し、リポジトリルート外への逸脱を拒否する。
   - 対象パス（未存在時は既存の上位ディレクトリ）を `lstatSync` / `realpathSync` で検証し、リポジトリルート外を指すシンボリックリンクや壊れたリンクを拒否する。

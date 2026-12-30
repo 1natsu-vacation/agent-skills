@@ -52,6 +52,7 @@ afterEach(() => {
 
 function baseContext(overrides: Partial<ReviewContext> = {}): ReviewContext {
   return {
+    repoRoot: "/repo",
     hasRemote: false,
     hasOriginRemote: false,
     currentBranch: "feature",
@@ -117,6 +118,7 @@ describe("exact 12-file sections concat contract", () => {
       "final-output-contract.md",
     ]);
     // Both root and subdir REVIEW.md are included in quick
+    expect(prompt).toContain("対象リポジトリ: `/repo`");
     expect(prompt).toContain("git show " + "a".repeat(40) + ":REVIEW.md");
     expect(prompt).toContain("git show " + "a".repeat(40) + ":src/REVIEW.md");
     // Root and subdir blocks have separate headings
@@ -201,6 +203,7 @@ describe("exact 12-file sections concat contract", () => {
       "hop2-fact-check.md",
       "final-output-contract.md",
     ]);
+    expect(prompt).toContain("対象リポジトリ: `/repo`");
     expect(prompt).toContain("最終合計上限: 25 件");
     expect(prompt).toContain("--include-pre-existing");
     expect(prompt).toContain("--include-nits");
