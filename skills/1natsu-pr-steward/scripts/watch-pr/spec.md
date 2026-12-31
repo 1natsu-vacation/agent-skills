@@ -43,7 +43,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 全外部呼び出しは `spawn` のストリーミング受信で実行する。タイムアウトは既定 30,000 ms（共有デッドライン残余で短縮、`MAX_TIMEOUT_MS = 2_147_483_647` 上限）で `SIGTERM` を送り、2,000 ms 後に `SIGKILL` で終了させる。
 
 1. **`pullRequest(target, options)`**:
-   - `gh pr view [pr] [-R repo]` で取得する。`PR_VIEW_FIELDS` には `baseRefOid`・`headRefOid`・`potentialMergeCommit` を含める。
+   - `gh pr view [pr] [-R repo]` で取得する。`PR_VIEW_FIELDS` には `baseRefOid`・`headRefOid`・`potentialMergeCommit` を含める。旧版の gh が JSON フィールドに未対応の場合は URL で対象を解決して GraphQL で同じ情報を取得し、以後も GraphQL を使う。
    - `url` を `parsePrUrl` で厳密検証（`https://<host>/<owner>/<repo>/pull/<number>`）して `PrContext` を抽出する。`github.com` を含むすべての `gh api` 呼び出しへ `--hostname <host>` を付ける。継続の `gh pr view` には `-R <repoSlug(context)>` を自動付与する。
    - `headRepository` と `headRepositoryOwner` から `headRepo`（`PrRepoRef | null`）を構築する（削除済みフォーク等で `null` の場合は `null`）。`headRepo` は出力メタデータ専用とし、以降の監視や API 取得には常に `context`（PR 側リポジトリ）を使う。
    - `mergeStateStatus` は Git の `reportedState` に保存する。Checks の失敗や拒否の推測には使わない。
@@ -59,7 +59,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
    - `contexts(first:100, after:$after)` を終端まで読む。最初のページの null rollup は 0 件。継続時の null、コミット欠落、不明なノード、カーソル循環、同一取得元の ID 重複、総数・種別件数の不足は取得エラー。ページ間で集約や件数が変わった観測は判定に使わず、再観測する。
    - `CheckRun` と `StatusContext` は `id`・`sourceOid`・`reportedState` を保持する。PR 番号を渡した `isRequired` を `reportedRequired` に保存し、評価元と合わせて有効な必須性 `requirement`（`required` / `optional` / `unknown`）を得る。評価元以外の HEAD の実行も監視するが、必須判定には使わない。取得元をまたぐ同一 ID は評価元を優先する。同名の実行をまとめず、再実行後の一覧は毎回取り直す。
    - `CheckRun` の実行中・待機中は `pending` とする。完了時は `SUCCESS` → `passed`、`NEUTRAL` / `SKIPPED` → `skipped`、`CANCELLED` → `cancelled` とする。`FAILURE` / `TIMED_OUT` / `STARTUP_FAILURE` / `ACTION_REQUIRED` → `failed`。その他は `unknown` とする。
-   - `StatusContext` は `PENDING` / `EXPECTED` → `pending`、`SUCCESS` → `passed`、`ERROR` / `FAILURE` → `failed`、その他は `unknown`。評価元の集約値も同じ対応で成功だけ `clean` とする。状態別件数が利用できれば個別結果と照合する。
+   - `StatusContext` は `PENDING` / `EXPECTED` → `pending`、`SUCCESS` → `passed`、`ERROR` / `FAILURE` → `failed`、その他は `unknown`。評価元の集約値も同じ対応で成功だけ `clean` とする。監視対象のいずれかで集約が進行中なら、評価元によらず `rollupState` を `pending` とする。状態別件数は取得できた種別ごとに照合し、各取得元で集約成功と個別の失敗・キャンセルの矛盾も検出する。
    - Open / Draft で終端候補になったら、チェック全件・レビュースレッド・PR 情報を再取得する。チェックの並び順だけの違いは無視し、HEAD・ベース・評価元・状態などに変化があれば `WAITING`（`snapshot:changing`）とする。通常の変化は取得エラー回数に含めない。未登録の将来のチェックは予測しない。
 4. **`viewerLogin(host, options)`**:
    - `gh api user --hostname <host>`（`github.com` 含む）で実行ユーザーを取得し、ホスト単位でインスタンス内にキャッシュする。
@@ -79,7 +79,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 ## 4. スナップショット取得と 5 つの直交トラック
 
-`readSnapshot` は `provider.pullRequest` 実行後に `onContext` でコンテキストを確定し、`merged` または `closed` なら残りの呼び出しを省略して短絡する。`Open PR` / `Draft PR` では `headRefOid !== null` を検証したうえで `reviewThreads`・`checks`・`viewerLogin` を `Promise.allSettled` で並列取得する。複数失敗時は **予期しない例外 > 恒久 `WatcherQueryError` > 一時 `WatcherQueryError`** の順で代表エラーを送出する。
+`readSnapshot` は `provider.pullRequest` 実行後に `onContext` でコンテキストを確定し、`merged` または `closed` なら残りの呼び出しを省略して短絡する。`Open PR` / `Draft PR` では `headRefOid !== null` を検証したうえで `reviewThreads`・`checks`・`viewerLogin` を `Promise.allSettled` で並列取得する。初回と終端候補の再取得のどちらも複数失敗時は **予期しない例外 > 恒久 `WatcherQueryError` > 一時 `WatcherQueryError`** の順で代表エラーを送出する。
 
 `evaluatePr` は `Open PR` / `Draft PR` の事実から互いに独立な 5 トラックを構築する。
 

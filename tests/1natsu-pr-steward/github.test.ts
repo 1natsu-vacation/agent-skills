@@ -68,6 +68,35 @@ describe("PR URL & PullRequestFacts normalization", () => {
     headRepositoryOwner: { login: "1natsu-vacation" },
   };
 
+  it("uses GraphQL for gh versions without baseRefOid support and caches the capability", async () => {
+    const calls: string[][] = [];
+    const provider = new GhPrProvider({
+      runJson: async (argv) => {
+        calls.push([...argv]);
+        if (argv[1] === "pr") {
+          if (argv.at(-1) === "url") return { url: baseRaw.url };
+          throw new WatcherQueryError({
+            kind: "command-exit",
+            code: 1,
+            retryable: false,
+            detail: 'Unknown JSON field: "baseRefOid"',
+          });
+        }
+        expect(argv.join(" ")).toContain("query PrFacts");
+        expect(argv).toContain("pr=76");
+        return { data: { repository: { pullRequest: baseRaw } } };
+      },
+    });
+    const target = { kind: "query", pr: null, repo: null } as const;
+    const facts = await provider.pullRequest(target);
+    expect(facts.baseRefOid).toBe("base");
+    expect(
+      await provider.pullRequest({ kind: "context", context: facts.context }),
+    ).toEqual(facts);
+    expect(calls.map((a) => a[1])).toEqual(["pr", "pr", "api", "api"]);
+    expect(isPermanentGhError('Unknown JSON field: "url"')).toBe(true);
+  });
+
   it("extracts host/owner/repo/number from github.com and GHES URLs", () => {
     expect(parsePrUrl("https://github.com/org/repo/pull/12")).toEqual({
       host: "github.com",
@@ -1217,4 +1246,112 @@ it("flags a stable mismatch even when another optional failure explains a red ro
   expect((await provider.checks(defaultContext(), "head")).inconsistent).toBe(
     true,
   );
+});
+
+it("validates each available histogram even if the other kind is unavailable", async () => {
+  for (const run of [true, false]) {
+    const page = checkPage(
+      run
+        ? [runNode(1, "FAILURE"), runNode(2)]
+        : [
+            {
+              __typename: "StatusContext",
+              id: "s",
+              context: "lint",
+              state: "FAILURE",
+              isRequired: false,
+            },
+          ],
+      run ? 2 : 1,
+    );
+    const { contexts } = page.data.repository.object.statusCheckRollup;
+    Object.assign(
+      contexts,
+      run
+        ? { checkRunCountsByState: [{ state: "FAILURE", count: 2 }] }
+        : {
+            checkRunCount: 0,
+            statusContextCount: 1,
+            statusContextCountsByState: [{ state: "SUCCESS", count: 1 }],
+          },
+    );
+    const provider = new GhPrProvider({ runJson: async () => page });
+    expect((await provider.checks(defaultContext(), "head")).inconsistent).toBe(
+      true,
+    );
+  }
+});
+
+it("waits for aggregate-only progress from either source", async () => {
+  for (const pendingOid of ["head", "merge"]) {
+    for (const state of ["PENDING", "EXPECTED"]) {
+      const provider = new GhPrProvider({
+        runJson: async (argv) =>
+          argv.includes("oid=" + pendingOid)
+            ? checkPage([], 0, null, state)
+            : checkPage([runNode(1)], 1, null, "SUCCESS"),
+      });
+      const result = await provider.checks(
+        defaultContext(),
+        "head",
+        undefined,
+        "merge",
+      );
+      expect(result.rollupState).toBe("pending");
+      expect(result.sources?.find((s) => s.evaluated)?.oid).not.toBe(
+        pendingOid,
+      );
+    }
+  }
+});
+
+it("does not trust a green aggregate that contradicts an optional failure", async () => {
+  for (const badOid of ["head", "merge"]) {
+    const provider = new GhPrProvider({
+      runJson: async (argv) =>
+        argv.includes("oid=" + badOid)
+          ? checkPage([runNode(2, "FAILURE")], 1, null, "SUCCESS")
+          : checkPage([runNode(1)], 1, null, "SUCCESS"),
+    });
+    const result = await provider.checks(
+      defaultContext(),
+      "head",
+      undefined,
+      "merge",
+    );
+    expect(result.inconsistent).toBe(true);
+  }
+});
+
+it("waits for both confirmation queries and prioritizes permanent failures", async () => {
+  const context = defaultContext(42);
+  const fake = fakeProvider();
+  const facts = await fake.pullRequest({ kind: "context", context });
+  const provider = new GhPrProvider();
+  const permanent = new WatcherQueryError({
+    kind: "graphql-error",
+    retryable: false,
+    detail: "FORBIDDEN",
+  });
+  provider.checks = async () => {
+    throw new WatcherQueryError({
+      kind: "graphql-error",
+      retryable: true,
+      detail: "rate limit",
+    });
+  };
+  provider.reviewThreads = async () => {
+    await Promise.resolve();
+    throw permanent;
+  };
+  await expect(
+    provider.confirm({
+      kind: "open",
+      context,
+      facts,
+      viewerLogin: "pr-author",
+      ...(await fake.reviewThreads(context, facts.authorLogin)),
+      checks: await fake.checks(context, "abc1234"),
+    }),
+  ).rejects.toBe(permanent);
 });
