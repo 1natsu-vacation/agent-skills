@@ -16,7 +16,11 @@ import {
   runJson,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/adapters/github.mts";
 import { WatcherQueryError } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
-import { defaultContext, fakeProvider, reviewThread } from "./fakes.test-helper.ts";
+import {
+  defaultContext,
+  fakeProvider,
+  reviewThread,
+} from "./fakes.test-helper.ts";
 
 function rawThread(overrides: Partial<RawReviewThread> = {}): RawReviewThread {
   const firstComment =
@@ -37,7 +41,10 @@ function rawThread(overrides: Partial<RawReviewThread> = {}): RawReviewThread {
     line: overrides.line !== undefined ? overrides.line : 10,
     commentCount: overrides.commentCount ?? 1,
     firstComment,
-    lastComment: overrides.lastComment !== undefined ? overrides.lastComment : firstComment,
+    lastComment:
+      overrides.lastComment !== undefined
+        ? overrides.lastComment
+        : firstComment,
   };
 }
 
@@ -98,13 +105,17 @@ describe("PR URL & PullRequestFacts normalization", () => {
   });
 
   it("normalizes lifecycle, mergeability, approvalState, and nullable author", () => {
-    expect(parsePullRequest({ ...baseRaw, reviewDecision: "", author: null })).toMatchObject({
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "", author: null }),
+    ).toMatchObject({
       lifecycle: "open",
       mergeability: "clean",
       approvalState: "none",
       authorLogin: null,
     });
-    expect(parsePullRequest({ ...baseRaw, author: { login: "" } }).authorLogin).toBeNull();
+    expect(
+      parsePullRequest({ ...baseRaw, author: { login: "" } }).authorLogin,
+    ).toBeNull();
     expect(
       parsePullRequest({
         ...baseRaw,
@@ -112,7 +123,9 @@ describe("PR URL & PullRequestFacts normalization", () => {
         mergedAt: "2026-12-08T00:00:00Z",
       }).lifecycle,
     ).toBe("merged");
-    expect(parsePullRequest({ ...baseRaw, state: "CLOSED" }).lifecycle).toBe("closed");
+    expect(parsePullRequest({ ...baseRaw, state: "CLOSED" }).lifecycle).toBe(
+      "closed",
+    );
 
     expect(
       parsePullRequest({
@@ -121,18 +134,20 @@ describe("PR URL & PullRequestFacts normalization", () => {
         mergeStateStatus: "CLEAN",
       }).mergeability,
     ).toBe("conflicts");
-    expect(parsePullRequest({ ...baseRaw, mergeStateStatus: "DIRTY" }).mergeability).toBe(
-      "conflicts",
-    );
-    expect(parsePullRequest({ ...baseRaw, mergeStateStatus: "CONFLICTING" }).mergeability).toBe(
-      "conflicts",
-    );
-    expect(parsePullRequest({ ...baseRaw, mergeStateStatus: "BEHIND" }).mergeability).toBe(
-      "behind",
-    );
-    expect(parsePullRequest({ ...baseRaw, mergeStateStatus: "UNKNOWN" }).mergeability).toBe(
-      "computing",
-    );
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "DIRTY" }).mergeability,
+    ).toBe("conflicts");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "CONFLICTING" })
+        .mergeability,
+    ).toBe("conflicts");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "BEHIND" }).mergeability,
+    ).toBe("behind");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "UNKNOWN" })
+        .mergeability,
+    ).toBe("computing");
     expect(
       parsePullRequest({
         ...baseRaw,
@@ -140,23 +155,30 @@ describe("PR URL & PullRequestFacts normalization", () => {
         mergeStateStatus: "CLEAN",
       }).mergeability,
     ).toBe("computing");
-    expect(parsePullRequest({ ...baseRaw, mergeStateStatus: "BLOCKED" }).mergeability).toBe(
-      "blocked",
-    );
-    expect(parsePullRequest({ ...baseRaw, mergeStateStatus: "UNSTABLE" }).mergeability).toBe(
-      "clean",
-    );
-
-    expect(parsePullRequest({ ...baseRaw, reviewDecision: "APPROVED" }).approvalState).toBe(
-      "approved",
-    );
-    expect(parsePullRequest({ ...baseRaw, reviewDecision: "REVIEW_REQUIRED" }).approvalState).toBe(
-      "review-required",
-    );
     expect(
-      parsePullRequest({ ...baseRaw, reviewDecision: "CHANGES_REQUESTED" }).approvalState,
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "BLOCKED" })
+        .mergeability,
+    ).toBe("blocked");
+    expect(
+      parsePullRequest({ ...baseRaw, mergeStateStatus: "UNSTABLE" })
+        .mergeability,
+    ).toBe("clean");
+
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "APPROVED" })
+        .approvalState,
+    ).toBe("approved");
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "REVIEW_REQUIRED" })
+        .approvalState,
+    ).toBe("review-required");
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: "CHANGES_REQUESTED" })
+        .approvalState,
     ).toBe("changes-requested");
-    expect(parsePullRequest({ ...baseRaw, reviewDecision: null }).approvalState).toBe("none");
+    expect(
+      parsePullRequest({ ...baseRaw, reviewDecision: null }).approvalState,
+    ).toBe("none");
   });
 
   it("fails closed on unknown enums or mismatched PR number as WatcherQueryError", () => {
@@ -233,9 +255,15 @@ it("does not derive a rejection from the git track", () => {
 describe("isBotAuthor and 10-case awaitingResolution truth table", () => {
   it("detects Bot via __typename=Bot or non-User [bot] suffix only", () => {
     expect(isBotAuthor({ typename: "Bot", login: "coderabbitai" })).toBe(true);
-    expect(isBotAuthor({ typename: "Bot", login: "qodo-code-review" })).toBe(true);
-    expect(isBotAuthor({ typename: null, login: "dependabot[bot]" })).toBe(true);
-    expect(isBotAuthor({ typename: "Mannequin", login: "ci-app[BOT]" })).toBe(true);
+    expect(isBotAuthor({ typename: "Bot", login: "qodo-code-review" })).toBe(
+      true,
+    );
+    expect(isBotAuthor({ typename: null, login: "dependabot[bot]" })).toBe(
+      true,
+    );
+    expect(isBotAuthor({ typename: "Mannequin", login: "ci-app[BOT]" })).toBe(
+      true,
+    );
     expect(isBotAuthor({ typename: "User", login: "human[bot]" })).toBe(false);
     expect(isBotAuthor({ typename: "User", login: "bugbot" })).toBe(false);
     expect(isBotAuthor(null)).toBe(false);
@@ -338,7 +366,9 @@ describe("isBotAuthor and 10-case awaitingResolution truth table", () => {
       "pr-author",
     );
 
-    expect(built.map((t) => [t.id, t.isBot, t.isOutdated, t.awaitingResolution])).toEqual([
+    expect(
+      built.map((t) => [t.id, t.isBot, t.isOutdated, t.awaitingResolution]),
+    ).toEqual([
       ["1_bot_only", true, false, false],
       ["2_bot_author", true, false, true],
       ["3_bot_rebutted", true, false, false],
@@ -351,7 +381,9 @@ describe("isBotAuthor and 10-case awaitingResolution truth table", () => {
       ["10_outdated", false, true, true],
     ]);
 
-    expect(buildReviewThreads([humanAuthorReply], null)[0]?.awaitingResolution).toBe(false);
+    expect(
+      buildReviewThreads([humanAuthorReply], null)[0]?.awaitingResolution,
+    ).toBe(false);
   });
 });
 
@@ -382,7 +414,13 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
     const permProvider = new GhPrProvider({
       runJson: async (argv) => {
         ghesCalls += 1;
-        expect(argv).toEqual(["gh", "api", "user", "--hostname", "ghe.example.com"]);
+        expect(argv).toEqual([
+          "gh",
+          "api",
+          "user",
+          "--hostname",
+          "ghe.example.com",
+        ]);
         throw new WatcherQueryError({
           kind: "command-exit",
           retryable: false,
@@ -410,9 +448,9 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
         return { login: "alice" };
       },
     });
-    await expect(transientProvider.viewerLogin("github.com")).rejects.toBeInstanceOf(
-      WatcherQueryError,
-    );
+    await expect(
+      transientProvider.viewerLogin("github.com"),
+    ).rejects.toBeInstanceOf(WatcherQueryError);
     expect(await transientProvider.viewerLogin("github.com")).toBe("alice");
     expect(transientCalls).toBe(2);
   });
@@ -531,7 +569,9 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
     await provider.checks(ctx, "deadbeef");
     expect(seenArgvs).toHaveLength(4);
     expect(seenArgvs[0]).toContain("-R");
-    expect(seenArgvs[0]?.[seenArgvs[0].indexOf("-R") + 1]).toBe("github.com/owner/repo");
+    expect(seenArgvs[0]?.[seenArgvs[0].indexOf("-R") + 1]).toBe(
+      "github.com/owner/repo",
+    );
     for (const argv of seenArgvs.slice(1)) {
       const idx = argv.indexOf("--hostname");
       expect(idx).toBeGreaterThan(-1);
@@ -610,14 +650,17 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
         };
       },
     });
-    await expect(checkProvider.checks(ctx, "deadbeef", { getTimeoutMs })).rejects.toMatchObject({
+    await expect(
+      checkProvider.checks(ctx, "deadbeef", { getTimeoutMs }),
+    ).rejects.toMatchObject({
       failure: { kind: "command-timeout", retryable: true },
     });
     expect(seenTimeouts).toEqual([4_000]);
   });
 });
 
-const mapNode = (v: Record<string, unknown>) => mapRollupNode({ id: "c", ...v }, "sha");
+const mapNode = (v: Record<string, unknown>) =>
+  mapRollupNode({ id: "c", ...v }, "sha");
 describe("GraphQL thread & rollup parsing and pagination", () => {
   it("parses review threads with reviewCount and issueCommentCount", () => {
     const page = parseReviewThreadPage({
@@ -745,12 +788,17 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
         state: "ERROR",
       }),
     ).toMatchObject({ kind: "failed", reportedState: "ERROR" });
-    expect(() => mapNode({ __typename: "FutureNode" })).toThrow(WatcherQueryError);
+    expect(() => mapNode({ __typename: "FutureNode" })).toThrow(
+      WatcherQueryError,
+    );
   });
 
   it("treats null statusCheckRollup as clean zero-CI on page 1 and rejects null on continuation pages or null commit", () => {
     expect(
-      parseCheckRollupPage({ data: { repository: { object: { statusCheckRollup: null } } } }, true),
+      parseCheckRollupPage(
+        { data: { repository: { object: { statusCheckRollup: null } } } },
+        true,
+      ),
     ).toEqual({
       headRollupState: null,
       totals: null,
@@ -764,18 +812,22 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
         false,
       ),
     ).toThrow(WatcherQueryError);
-    expect(() => parseCheckRollupPage({ data: { repository: { object: null } } })).toThrow(
-      WatcherQueryError,
-    );
+    expect(() =>
+      parseCheckRollupPage({ data: { repository: { object: null } } }),
+    ).toThrow(WatcherQueryError);
     expect(() => mapNode({ name: "broken" })).toThrow(WatcherQueryError);
     expect(() => mapNode({ __typename: 123 })).toThrow(WatcherQueryError);
-    expect(() => mapNode({ __typename: "WorkflowRun" })).toThrow(WatcherQueryError);
+    expect(() => mapNode({ __typename: "WorkflowRun" })).toThrow(
+      WatcherQueryError,
+    );
   });
 
   it("classifies GraphQL errors into permanent vs transient", () => {
     try {
       parseCheckRollupPage({
-        errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }],
+        errors: [
+          { type: "NOT_FOUND", message: "Could not resolve to a Repository" },
+        ],
       });
       throw new Error("expected throw");
     } catch (error) {
@@ -899,7 +951,9 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
         },
       }),
     });
-    await expect(cyclic.checks(ctx, "sha1")).rejects.toBeInstanceOf(WatcherQueryError);
+    await expect(cyclic.checks(ctx, "sha1")).rejects.toBeInstanceOf(
+      WatcherQueryError,
+    );
   });
 });
 
@@ -907,13 +961,21 @@ describe("error classification and subprocess execution", () => {
   it("distinguishes permanent gh errors from retryable rate-limit / network errors", () => {
     expect(isPermanentGhError("HTTP 401: Bad credentials")).toBe(true);
     expect(isPermanentGhError("HTTP 404: Not Found")).toBe(true);
-    expect(isPermanentGhError("no pull requests found for branch feat")).toBe(true);
-    expect(isPermanentGhError("HTTP 403: Resource not accessible")).toBe(true);
-    expect(isPermanentGhError("gh: Resource not accessible by integration")).toBe(true);
-    expect(isPermanentGhError("gh: Your token has not been granted the required scopes")).toBe(
+    expect(isPermanentGhError("no pull requests found for branch feat")).toBe(
       true,
     );
-    expect(isPermanentGhError("Resource protected by organization SAML enforcement")).toBe(true);
+    expect(isPermanentGhError("HTTP 403: Resource not accessible")).toBe(true);
+    expect(
+      isPermanentGhError("gh: Resource not accessible by integration"),
+    ).toBe(true);
+    expect(
+      isPermanentGhError(
+        "gh: Your token has not been granted the required scopes",
+      ),
+    ).toBe(true);
+    expect(
+      isPermanentGhError("Resource protected by organization SAML enforcement"),
+    ).toBe(true);
     expect(isPermanentGhError("HTTP 403: API rate limit exceeded")).toBe(false);
     expect(isPermanentGhError("HTTP 429: Too Many Requests")).toBe(false);
     expect(isPermanentGhError("HTTP 502: Bad Gateway")).toBe(false);
@@ -931,7 +993,10 @@ describe("error classification and subprocess execution", () => {
 
   it("kills timed-out commands and throws retryable command-timeout", async () => {
     try {
-      await runCommand([process.execPath, "-e", "setTimeout(() => {}, 10_000)"], 100);
+      await runCommand(
+        [process.execPath, "-e", "setTimeout(() => {}, 10_000)"],
+        100,
+      );
       throw new Error("expected timeout");
     } catch (error) {
       expect(error).toBeInstanceOf(WatcherQueryError);
@@ -1005,7 +1070,11 @@ function checkPage(
   };
 }
 
-function runNode(id: number, conclusion: string | null = "SUCCESS", isRequired = false) {
+function runNode(
+  id: number,
+  conclusion: string | null = "SUCCESS",
+  isRequired = false,
+) {
   return {
     __typename: "CheckRun",
     id: String(id),
@@ -1024,7 +1093,9 @@ it("reads all pages without deduplicating names or depending on order", async ()
     for (const ordered of [nodes, [...nodes].reverse()]) {
       const provider = new GhPrProvider({
         runJson: async (argv) => {
-          const offset = Number(argv.find((x) => x.startsWith("after="))?.slice(6) ?? 0);
+          const offset = Number(
+            argv.find((x) => x.startsWith("after="))?.slice(6) ?? 0,
+          );
           return checkPage(
             ordered.slice(offset, offset + 100),
             n,
@@ -1035,8 +1106,12 @@ it("reads all pages without deduplicating names or depending on order", async ()
       });
       const result = await provider.checks(defaultContext(), "head");
       expect(result.checks).toHaveLength(n);
-      expect(result.checks.filter((c) => c.kind === "cancelled")).toHaveLength(n > 0 ? 1 : 0);
-      expect(result.checks.filter((c) => c.kind === "pending")).toHaveLength(n > 1 ? 1 : 0);
+      expect(result.checks.filter((c) => c.kind === "cancelled")).toHaveLength(
+        n > 0 ? 1 : 0,
+      );
+      expect(result.checks.filter((c) => c.kind === "pending")).toHaveLength(
+        n > 1 ? 1 : 0,
+      );
       expect(result.changing).toBe(false);
     }
   }
@@ -1047,9 +1122,17 @@ it("observes head apps but evaluates required checks on the test merge when pres
     runJson: async (argv) =>
       argv.includes("oid=merge")
         ? checkPage([runNode(1), runNode(3, "FAILURE", true)], 2)
-        : checkPage([runNode(1), runNode(2, null), runNode(4, "CANCELLED", true)], 3),
+        : checkPage(
+            [runNode(1), runNode(2, null), runNode(4, "CANCELLED", true)],
+            3,
+          ),
   });
-  const result = await provider.checks(defaultContext(), "head", undefined, "merge");
+  const result = await provider.checks(
+    defaultContext(),
+    "head",
+    undefined,
+    "merge",
+  );
   expect(result.checks).toHaveLength(4);
   expect(result.checks.find((c) => c.id === "3")).toMatchObject({
     kind: "failed",
@@ -1070,9 +1153,9 @@ it("rejects incomplete or duplicate pages and recognizes normal progress", async
     const provider = new GhPrProvider({
       runJson: async () => checkPage(nodes, 2),
     });
-    await expect(provider.checks(defaultContext(), "sha")).rejects.toBeInstanceOf(
-      WatcherQueryError,
-    );
+    await expect(
+      provider.checks(defaultContext(), "sha"),
+    ).rejects.toBeInstanceOf(WatcherQueryError);
   }
   const provider = new GhPrProvider({
     runJson: async (argv) =>
@@ -1088,7 +1171,10 @@ it("confirms the complete observation, including late reviews and same-SHA rerun
   const fake = fakeProvider();
   const context = defaultContext(42);
   const facts = await fake.pullRequest({ kind: "context", context });
-  const checks = [mapRollupNode(runNode(1), "abc1234"), mapRollupNode(runNode(2), "abc1234")];
+  const checks = [
+    mapRollupNode(runNode(1), "abc1234"),
+    mapRollupNode(runNode(2), "abc1234"),
+  ];
   const snapshot = {
     kind: "open",
     context,
@@ -1099,9 +1185,14 @@ it("confirms the complete observation, including late reviews and same-SHA rerun
   } as const;
   provider.pullRequest = fake.pullRequest;
   provider.reviewThreads = fake.reviewThreads;
-  provider.checks = async () => ({ checks: [...checks].reverse(), rollupState: "clean" });
+  provider.checks = async () => ({
+    checks: [...checks].reverse(),
+    rollupState: "clean",
+  });
   expect(await provider.confirm(snapshot)).toBe(true);
-  provider.reviewThreads = fakeProvider({ threads: [reviewThread()] }).reviewThreads;
+  provider.reviewThreads = fakeProvider({
+    threads: [reviewThread()],
+  }).reviewThreads;
   expect(await provider.confirm(snapshot)).toBe(false);
   provider.reviewThreads = fake.reviewThreads;
   for (const field of ["baseRefOid", "headRefOid", "comparisonOid"]) {
@@ -1123,5 +1214,7 @@ it("flags a stable mismatch even when another optional failure explains a red ro
     statusContextCountsByState: [],
   });
   const provider = new GhPrProvider({ runJson: async () => page });
-  expect((await provider.checks(defaultContext(), "head")).inconsistent).toBe(true);
+  expect((await provider.checks(defaultContext(), "head")).inconsistent).toBe(
+    true,
+  );
 });

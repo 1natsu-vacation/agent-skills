@@ -104,9 +104,9 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 
 1. **ライフサイクル短絡**: `merged` → `MERGED`（`reasons: []`）、`closed` → `CLOSED`（`reasons: ["lifecycle:closed"]`）。
 2. **適格性ゲート**: `ownership !== "self"` なら `"eligibility:not-pr-author"`、`draft === "draft"` なら `"eligibility:draft"` を収集し、1 つ以上あれば `NEEDS_HUMAN`。
-3. **Git 計算待ち**: `git.status === "computing"` → `WAITING`。個別または集約の進行中 を兼ねるときは `["git:computing", "checks:pending"]`、それ以外は `["git:computing"]`。
+3. **Git 計算待ち**: `git.status === "computing"` → `WAITING`。個別チェックまたは集約状態も進行中なら `["git:computing", "checks:pending"]`、それ以外は `["git:computing"]`。
 4. **要対応ブロッカー（先行失敗優先）**: 他チェックが `pending` でも待たず、`git:conflicts`・`git:behind`・`comments:actionable`・必須の実失敗 `checks:failing` を収集する。1 つ以上あれば `ACTION_REQUIRED`。
-5. **チェック完了待ち**: 個別または集約の進行中 → `WAITING`（`reasons: ["checks:pending"]`）。
+5. **チェック完了待ち**: 個別チェックまたは集約状態が進行中なら `WAITING`（`reasons: ["checks:pending"]`）。
 6. **チェック後 Human ゲート**: 必須キャンセルは `checks:cancelled`、未知の状態・異常結果の必須性不明・個別結果と整合しない集約は `checks:unverified` を積む。 `comments.status === "awaiting-resolution"` で Bot スレッドを含みかつ `checks.skipped` が 1 件以上あるときは `comments:unverified-bot-threads` を積む。人間スレッドがあるか `checks.skipped` が 0 件のときは `comments:awaiting-resolution` を積む。さらに `approvals:review-required`・`approvals:changes-requested`・`git:blocked` を収集し、1 つ以上あれば `NEEDS_HUMAN`。
 7. **準備完了**: 全トラックが `ReadyTracks` 条件を満たすことを検証して `READY`（`reasons: []`）を返す。条件は `ownership: "self"`、`draft !== "draft"`、`git: "clean"`、監視対象の完了、`comments: "clear"`、`approvals: "approved" | "none"` とする。
 
@@ -127,7 +127,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 | `3`        | `NEEDS_HUMAN`       | 両モードで適格性ゲートまたは人手判断ゲートにより停止                  |
 | `4`        | `CLOSED`            | 両モードで未マージの `Closed PR` を確認                               |
 | `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過（待機中または一時エラー継続中）         |
-| `6`        | `WAITING`           | `--once` で計算中またはチェック進行中                                 |
+| `6`        | `WAITING`           | `--once` で計算中・チェック進行中・観測中の更新                       |
 | `7`        | `ERROR`             | `--once` 取得失敗、`--watch` 恒久エラー、または連続一時エラー上限到達 |
 | `64`       | なし（stderr のみ） | CLI 引数不正                                                          |
 
