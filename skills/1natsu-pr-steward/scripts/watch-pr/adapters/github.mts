@@ -5,6 +5,7 @@ import {
   DEFAULT_QUERY_TIMEOUT_MS,
   WatcherQueryError,
   parsePrNumber,
+  parallelQueries,
   repoSlug,
 } from "../types.mts";
 
@@ -12,6 +13,15 @@ export const DEFAULT_COMMAND_TIMEOUT_MS = DEFAULT_QUERY_TIMEOUT_MS;
 const KILL_GRACE_MS = 2_000;
 export const PR_VIEW_FIELDS =
   "number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,baseRefOid,potentialMergeCommit,headRefOid,headRefName,baseRefName,author,mergedAt,headRepository,headRepositoryOwner";
+
+// Older gh versions expose fewer fields through pr view than GraphQL.
+const PR_FACTS_QUERY = `query PrFacts($owner:String!,$repo:String!,$pr:Int!){
+  repository(owner:$owner,name:$repo){pullRequest(number:$pr){
+    number url state isDraft mergeable mergeStateStatus reviewDecision
+    baseRefOid potentialMergeCommit{oid} headRefOid headRefName baseRefName
+    author{login} mergedAt headRepository{name} headRepositoryOwner{login}
+  }}
+}`;
 
 export type GitHubMergeStateStatus =
   | "BEHIND"
@@ -51,7 +61,8 @@ export interface CheckRollupPage {
     total: number;
     runs: number;
     statuses: number;
-    counts: Record<string, number> | null;
+    counts: Record<string, number>;
+    countedTypes: readonly string[];
   } | null;
   readonly headRollupState: GitHubRollupState;
   readonly checks: readonly T.Check[];
@@ -103,7 +114,7 @@ const firstLine = (value: string): string =>
 const RATE_LIMIT_RE =
   /rate limit|secondary rate limit|abuse detection|http 429|too many requests/i;
 const PERMANENT_GH_RE =
-  /gh auth login|not logged into any github hosts|bad credentials|authentication failed|requires authentication|token.*expired|http 401\b|http 403\b|http 404\b|resource not accessible|insufficient scopes|required scopes|saml enforcement|no pull requests found|could not resolve to a (?:pullrequest|repository)|not a git repository|none of the git remotes configured|invalid repository|expected the "\[HOST\/\]OWNER\/REPO" format/i;
+  /unknown json field|gh auth login|not logged into any github hosts|bad credentials|authentication failed|requires authentication|token.*expired|http 401\b|http 403\b|http 404\b|resource not accessible|insufficient scopes|required scopes|saml enforcement|no pull requests found|could not resolve to a (?:pullrequest|repository)|not a git repository|none of the git remotes configured|invalid repository|expected the "\[HOST\/\]OWNER\/REPO" format/i;
 
 export const isPermanentGhError = (stderr: string): boolean =>
   !RATE_LIMIT_RE.test(stderr) && PERMANENT_GH_RE.test(stderr);
@@ -751,19 +762,20 @@ function parseTotals(contexts: Record<string, unknown>) {
   );
   if (total !== runs + statuses) missing("contexts.totalCount", total);
   const counts: Record<string, number> = {};
+  const countedTypes: string[] = [];
   for (const [field, prefix] of [
     ["checkRunCountsByState", "CheckRun"],
     ["statusContextCountsByState", "StatusContext"],
   ]) {
-    if (contexts[field] === null)
-      return { total, runs, statuses, counts: null };
+    if (contexts[field] === null) continue;
+    countedTypes.push(prefix);
     for (const item of list(contexts[field], field)) {
       const row = record(item, field);
       const count = nonNegativeInt(row.count, field);
       if (count) counts[prefix + ":" + str(row.state, field)] = count;
     }
   }
-  return { total, runs, statuses, counts };
+  return { total, runs, statuses, counts, countedTypes };
 }
 
 export function parseCheckRollupPage(
@@ -851,8 +863,13 @@ function combinePages(pages: readonly CheckRollupPage[]) {
     new Set(checks.map((c) => c.id)).size !== checks.length
   )
     missing("incomplete or duplicate check contexts", checks.length);
+  const comparable = Object.fromEntries(
+    Object.entries(observed).filter(([key]) =>
+      totals?.countedTypes.includes(key.split(":")[0]),
+    ),
+  );
   const inconsistent =
-    !!totals?.counts && !isDeepStrictEqual(observed, totals.counts);
+    !!totals && !isDeepStrictEqual(comparable, totals.counts);
   return { state, checks, changing: false, inconsistent };
 }
 
@@ -916,6 +933,7 @@ export class GhPrProvider implements T.PrProvider {
     argv: readonly [string, ...string[]],
     timeoutMs?: number,
   ) => Promise<unknown>;
+  private useGraphqlFacts = false;
   private readonly viewerCache = new Map<string, string | null>();
 
   constructor(deps: GhPrProviderDeps = {}) {
@@ -933,9 +951,46 @@ export class GhPrProvider implements T.PrProvider {
       if (target.pr !== null) argv.push(String(target.pr));
       if (target.repo !== null) argv.push("-R", target.repo);
     }
-    argv.push("--json", PR_VIEW_FIELDS);
+    if (!this.useGraphqlFacts) {
+      try {
+        return parsePullRequest(
+          await this.runJsonFn(
+            [...argv, "--json", PR_VIEW_FIELDS],
+            resolveTimeoutMs(options),
+          ),
+        );
+      } catch (error) {
+        if (
+          !(error instanceof WatcherQueryError) ||
+          error.failure.kind !== "command-exit" ||
+          !/^unknown json field:/i.test(error.failure.detail)
+        )
+          throw error;
+        this.useGraphqlFacts = true;
+      }
+    }
+    const context =
+      target.kind === "context"
+        ? target.context
+        : parsePrUrl(
+            str(
+              at(
+                await this.runJsonFn(
+                  [...argv, "--json", "url"],
+                  resolveTimeoutMs(options),
+                ),
+                ["url"],
+              ),
+              "pull request.url",
+            ),
+          );
+    const response = await this.runJsonFn(
+      graphqlArgs(context, PR_FACTS_QUERY, ["-F", `pr=${context.number}`]),
+      resolveTimeoutMs(options),
+    );
+    checkGraphQlErrors(response);
     return parsePullRequest(
-      await this.runJsonFn(argv, resolveTimeoutMs(options)),
+      at(response, ["data", "repository", "pullRequest"]),
     );
   }
 
@@ -1020,21 +1075,24 @@ export class GhPrProvider implements T.PrProvider {
         state: merge.state,
         evaluated: useMerge,
       });
-    const unresolved = [head, merge].some(
-      (source) =>
-        source &&
-        normalizeRollup(source.state) === "failed" &&
-        !source.checks.some(
-          (c) =>
-            c.kind === "failed" ||
-            c.kind === "cancelled" ||
-            c.kind === "unknown",
-        ),
-    );
+    const observations = merge ? [head, merge] : [head];
+    const unresolved = observations.some((source) => {
+      const state = normalizeRollup(source.state);
+      const hasFailure = source.checks.some(
+        (c) => c.kind === "failed" || c.kind === "cancelled",
+      );
+      return (
+        (state === "failed" && !hasFailure) || (state === "clean" && hasFailure)
+      );
+    });
     return {
       sources,
       checks,
-      rollupState: normalizeRollup(primary.state),
+      rollupState: observations.some(
+        (source) => normalizeRollup(source.state) === "pending",
+      )
+        ? "pending"
+        : normalizeRollup(primary.state),
       changing: head.changing || !!merge?.changing,
       inconsistent: !!head.inconsistent || !!merge?.inconsistent || unresolved,
     };
@@ -1046,10 +1104,11 @@ export class GhPrProvider implements T.PrProvider {
   ): Promise<boolean> {
     const { context, facts } = snapshot;
     if (!facts.headRefOid) return false;
-    const [current, reviews] = await Promise.all([
-      this.checks(context, facts.headRefOid, options, facts.comparisonOid),
-      this.reviewThreads(context, facts.authorLogin, options),
-    ]);
+    const [current, reviews] = await parallelQueries(
+      () =>
+        this.checks(context, facts.headRefOid!, options, facts.comparisonOid),
+      () => this.reviewThreads(context, facts.authorLogin, options),
+    );
     if (
       reviews.reviewCount !== snapshot.reviewCount ||
       reviews.issueCommentCount !== snapshot.issueCommentCount ||

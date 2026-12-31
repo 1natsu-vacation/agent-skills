@@ -411,6 +411,27 @@ export class WatcherQueryError extends Error {
   }
 }
 
+// Wait for every branch, including synchronous failures during query setup.
+// Never retry a transient error if another branch failed permanently.
+export async function parallelQueries<V extends unknown[]>(
+  ...queries: { [I in keyof V]: () => Promise<V[I]> }
+): Promise<V> {
+  const results = await Promise.allSettled(
+    queries.map(async (query) => query()),
+  );
+  let permanent: WatcherQueryError | undefined;
+  for (const r of results) {
+    if (r.status !== "rejected") continue;
+    if (!(r.reason instanceof WatcherQueryError)) throw r.reason;
+    if (!r.reason.failure.retryable) permanent ??= r.reason;
+  }
+  if (permanent) throw permanent;
+  return results.map((r) => {
+    if (r.status === "rejected") throw r.reason;
+    return r.value;
+  }) as V;
+}
+
 export type WatchMode = "once" | "watch";
 
 interface EventBase<K extends string, M extends WatchMode = WatchMode> {

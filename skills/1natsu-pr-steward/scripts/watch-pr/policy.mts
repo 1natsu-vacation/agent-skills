@@ -4,6 +4,7 @@ import {
   DEFAULT_QUERY_TIMEOUT_MS,
   WatcherQueryError,
   nonEmpty,
+  parallelQueries,
 } from "./types.mts";
 
 export interface WatchClock {
@@ -170,7 +171,20 @@ export async function readSnapshot(args: {
   ) => Promise<string | null>;
 }): Promise<T.PrSnapshot> {
   const getOptions = readOptionsProvider(args);
-  const facts = await args.provider.pullRequest(args.target, getOptions());
+  const nextCallOptions = (): T.ReadOptions | undefined => {
+    const current = getOptions();
+    if (current === undefined) return undefined;
+    return args.clock !== undefined &&
+      args.deadlineMs !== undefined &&
+      args.deadlineMs !== null
+      ? {
+          timeoutMs: current.timeoutMs,
+          getTimeoutMs: () => getOptions()?.timeoutMs,
+        }
+      : current;
+  };
+
+  const facts = await args.provider.pullRequest(args.target, nextCallOptions());
   args.onContext?.(facts.context);
 
   if (facts.lifecycle === "merged" || facts.mergedAt !== null) {
@@ -187,61 +201,28 @@ export async function readSnapshot(args: {
     });
   }
 
-  const nextCallOptions = (): T.ReadOptions | undefined => {
-    const current = getOptions();
-    if (current === undefined) return undefined;
-    return args.clock !== undefined &&
-      args.deadlineMs !== undefined &&
-      args.deadlineMs !== null
-      ? {
-          timeoutMs: current.timeoutMs,
-          getTimeoutMs: () => getOptions()?.timeoutMs,
-        }
-      : current;
-  };
-
   const resolveViewer = args.resolveViewerLogin
     ? (host: string, opts?: T.ReadOptions) =>
         args.resolveViewerLogin!(host, opts)
     : (host: string, opts?: T.ReadOptions) =>
         readViewerLogin(args.provider, host, opts);
 
-  const [threadsRes, checksRes, viewerRes] = await Promise.allSettled([
-    (async () =>
+  const [threadData, checksData, viewerLogin] = await parallelQueries(
+    () =>
       args.provider.reviewThreads(
         facts.context,
         facts.authorLogin,
         nextCallOptions(),
-      ))(),
-    (async () =>
+      ),
+    () =>
       args.provider.checks(
         facts.context,
         facts.headRefOid!,
         nextCallOptions(),
         facts.comparisonOid,
-      ))(),
-    (async () => resolveViewer(facts.context.host, nextCallOptions()))(),
-  ]);
-
-  const rejected = [threadsRes, checksRes, viewerRes]
-    .filter((r): r is PromiseRejectedResult => r.status === "rejected")
-    .map((r) => r.reason);
-  if (rejected.length > 0) {
-    const unexpected = rejected.find((e) => !(e instanceof WatcherQueryError));
-    if (unexpected !== undefined) throw unexpected;
-    const permanent = rejected.find(
-      (e) => e instanceof WatcherQueryError && !e.failure.retryable,
-    );
-    throw permanent ?? rejected[0];
-  }
-
-  const threadData = (
-    threadsRes as PromiseFulfilledResult<T.ReviewThreadsSnapshot>
-  ).value;
-  const checksData = (checksRes as PromiseFulfilledResult<T.ChecksSnapshot>)
-    .value;
-  const viewerLogin = (viewerRes as PromiseFulfilledResult<string | null>)
-    .value;
+      ),
+    () => resolveViewer(facts.context.host, nextCallOptions()),
+  );
 
   const snapshot: Extract<T.PrSnapshot, { kind: "open" }> = {
     kind: "open",
