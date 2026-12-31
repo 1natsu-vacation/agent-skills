@@ -1,12 +1,11 @@
 name: Watch PR probe
 on:
-  pull_request:
-    branches: [test/watch-pr-98-base]
+  push:
+    branches: [test/watch-pr-98-head]
 permissions:
   contents: read
 jobs:
   probe:
-    if: github.head_ref == 'test/watch-pr-98-head' && github.event.pull_request.head.repo.full_name == github.repository
     name: watch-pr-98-probe
     runs-on: ubuntu-latest
     timeout-minutes: 5
