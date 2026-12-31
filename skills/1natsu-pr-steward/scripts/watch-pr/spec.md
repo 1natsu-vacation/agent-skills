@@ -57,10 +57,10 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
 3. **`checks(context, headRefOid, options, comparisonOid)`**:
    - HEAD と、存在すればテストマージコミットの `statusCheckRollup` を OID ごとに取得する。[GitHub の評価元](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#conflicts-between-head-commit-and-test-merge-commit)に従い、テストマージにチェックがあればそちらを評価元とする。それ以外は HEAD を使う。各取得元の OID・生の集約状態・評価対象かどうかを `sources` に記録する。
    - `contexts(first:100, after:$after)` を終端まで読む。最初のページの null rollup は 0 件。継続時の null、コミット欠落、不明なノード、カーソル循環、同一取得元の ID 重複、総数・種別件数の不足は取得エラー。ページ間で集約や件数が変わった観測は判定に使わず、再観測する。
-   - `CheckRun` と `StatusContext` は `id`・`sourceOid`・`reportedState` を保持する。PR 番号を渡した `isRequired` から有効な必須性 `requirement`（`required` / `optional` / `unknown`）を得る。評価元以外の HEAD の実行も監視するが、必須判定には使わない。取得元をまたぐ同一 ID は評価元を優先する。同名の実行をまとめず、再実行後の一覧は毎回取り直す。
+   - `CheckRun` と `StatusContext` は `id`・`sourceOid`・`reportedState` を保持する。PR 番号を渡した `isRequired` を `reportedRequired` に保存し、評価元と合わせて有効な必須性 `requirement`（`required` / `optional` / `unknown`）を得る。評価元以外の HEAD の実行も監視するが、必須判定には使わない。取得元をまたぐ同一 ID は評価元を優先する。同名の実行をまとめず、再実行後の一覧は毎回取り直す。
    - `CheckRun` の実行中・待機中は `pending` とする。完了時は `SUCCESS` → `passed`、`NEUTRAL` / `SKIPPED` → `skipped`、`CANCELLED` → `cancelled` とする。`FAILURE` / `TIMED_OUT` / `STARTUP_FAILURE` / `ACTION_REQUIRED` → `failed`。その他は `unknown` とする。
    - `StatusContext` は `PENDING` / `EXPECTED` → `pending`、`SUCCESS` → `passed`、`ERROR` / `FAILURE` → `failed`、その他は `unknown`。評価元の集約値も同じ対応で成功だけ `clean` とする。状態別件数が利用できれば個別結果と照合する。
-   - Open / Draft で終端候補になったら、チェック全件と PR 情報を再取得する。並び順だけの違いは無視し、HEAD・ベース・評価元・状態などに変化があれば `WAITING`（`snapshot:changing`）とする。通常の変化は取得エラー回数に含めない。未登録の将来のチェックは予測しない。
+   - Open / Draft で終端候補になったら、チェック全件・レビュースレッド・PR 情報を再取得する。チェックの並び順だけの違いは無視し、HEAD・ベース・評価元・状態などに変化があれば `WAITING`（`snapshot:changing`）とする。通常の変化は取得エラー回数に含めない。未登録の将来のチェックは予測しない。
 4. **`viewerLogin(host, options)`**:
    - `gh api user --hostname <host>`（`github.com` 含む）で実行ユーザーを取得し、ホスト単位でインスタンス内にキャッシュする。
    - `401` / `403` などの非リトライエラー時は `null` を返してキャッシュし、一時エラーは上位へ伝播させる。

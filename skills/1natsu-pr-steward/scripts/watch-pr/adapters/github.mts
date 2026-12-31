@@ -1,12 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { spawn } from "node:child_process";
 import type * as T from "../types.mts";
-import {
-  DEFAULT_QUERY_TIMEOUT_MS,
-  WatcherQueryError,
-  parsePrNumber,
-  repoSlug,
-} from "../types.mts";
+import { DEFAULT_QUERY_TIMEOUT_MS, WatcherQueryError, parsePrNumber, repoSlug } from "../types.mts";
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = DEFAULT_QUERY_TIMEOUT_MS;
 const KILL_GRACE_MS = 2_000;
@@ -24,8 +19,7 @@ export type GitHubMergeStateStatus =
   | "UNKNOWN"
   | "UNSTABLE";
 
-export type GitHubRollupState =
-  "ERROR" | "EXPECTED" | "FAILURE" | "PENDING" | "SUCCESS" | null;
+export type GitHubRollupState = "ERROR" | "EXPECTED" | "FAILURE" | "PENDING" | "SUCCESS" | null;
 
 export interface RawReviewThread {
   readonly id: string;
@@ -97,11 +91,9 @@ interface CommandResult {
   readonly stderr: string;
 }
 
-const firstLine = (value: string): string =>
-  value.trim().split(/\r?\n/, 1)[0]?.slice(0, 240) ?? "";
+const firstLine = (value: string): string => value.trim().split(/\r?\n/, 1)[0]?.slice(0, 240) ?? "";
 
-const RATE_LIMIT_RE =
-  /rate limit|secondary rate limit|abuse detection|http 429|too many requests/i;
+const RATE_LIMIT_RE = /rate limit|secondary rate limit|abuse detection|http 429|too many requests/i;
 const PERMANENT_GH_RE =
   /gh auth login|not logged into any github hosts|bad credentials|authentication failed|requires authentication|token.*expired|http 401\b|http 403\b|http 404\b|resource not accessible|insufficient scopes|required scopes|saml enforcement|no pull requests found|could not resolve to a (?:pullrequest|repository)|not a git repository|none of the git remotes configured|invalid repository|expected the "\[HOST\/\]OWNER\/REPO" format/i;
 
@@ -206,9 +198,7 @@ export async function runJson(
       kind: "command-exit",
       retryable: !isPermanentGhError(result.stderr),
       code: result.code,
-      detail:
-        firstLine(result.stderr) ||
-        `${argv.slice(0, 3).join(" ")} exited ${result.code}`,
+      detail: firstLine(result.stderr) || `${argv.slice(0, 3).join(" ")} exited ${result.code}`,
     });
   }
   return parseJson(result.stdout, argv.slice(0, 3).join(" "));
@@ -226,10 +216,7 @@ function missing(path: string, value?: unknown): never {
   throw new WatcherQueryError({
     kind: "missing-key",
     retryable: true,
-    detail:
-      value === undefined
-        ? `missing ${path}`
-        : `invalid ${path}: ${raw(value)}`,
+    detail: value === undefined ? `missing ${path}` : `invalid ${path}: ${raw(value)}`,
     ...(value === undefined ? {} : { rawValue: raw(value) }),
   });
 }
@@ -251,18 +238,14 @@ function at(value: unknown, path: readonly string[]): unknown {
   return cur;
 }
 
-const str = (v: unknown, path: string): string =>
-  typeof v === "string" ? v : missing(path, v);
-const optionalStr = (v: unknown, path: string): string | null =>
-  v === null ? null : str(v, path);
+const str = (v: unknown, path: string): string => (typeof v === "string" ? v : missing(path, v));
+const optionalStr = (v: unknown, path: string): string | null => (v === null ? null : str(v, path));
 const optionalLogin = (v: unknown, path: string): string | null => {
   const s = optionalStr(v, path);
   return s === "" ? null : s;
 };
 const nonNegativeInt = (v: unknown, path: string): number =>
-  typeof v === "number" && Number.isSafeInteger(v) && v >= 0
-    ? v
-    : missing(path, v);
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : missing(path, v);
 
 function enumValue<const V extends readonly string[]>(
   v: unknown,
@@ -296,44 +279,22 @@ const MERGE_STATES = [
   "UNKNOWN",
   "UNSTABLE",
 ] as const satisfies readonly GitHubMergeStateStatus[];
-const ROLLUP_STATES = [
-  "ERROR",
-  "EXPECTED",
-  "FAILURE",
-  "PENDING",
-  "SUCCESS",
-] as const;
-const REVIEW_DECISIONS = [
-  "APPROVED",
-  "CHANGES_REQUESTED",
-  "REVIEW_REQUIRED",
-] as const;
-const PERMANENT_GQL_TYPES = new Set([
-  "NOT_FOUND",
-  "FORBIDDEN",
-  "INSUFFICIENT_SCOPES",
-]);
+const ROLLUP_STATES = ["ERROR", "EXPECTED", "FAILURE", "PENDING", "SUCCESS"] as const;
+const REVIEW_DECISIONS = ["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"] as const;
+const PERMANENT_GQL_TYPES = new Set(["NOT_FOUND", "FORBIDDEN", "INSUFFICIENT_SCOPES"]);
 
 function checkGraphQlErrors(value: unknown): void {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.errors) ||
-    value.errors.length === 0
-  )
-    return;
+  if (!isRecord(value) || !Array.isArray(value.errors) || value.errors.length === 0) return;
   const messages: string[] = [];
   let permanent = false;
   for (const entry of value.errors) {
     if (!isRecord(entry)) continue;
-    const message =
-      typeof entry.message === "string" ? entry.message : raw(entry);
+    const message = typeof entry.message === "string" ? entry.message : raw(entry);
     const type = typeof entry.type === "string" ? entry.type : "";
     messages.push(message);
-    if (PERMANENT_GQL_TYPES.has(type) && !RATE_LIMIT_RE.test(message))
-      permanent = true;
+    if (PERMANENT_GQL_TYPES.has(type) && !RATE_LIMIT_RE.test(message)) permanent = true;
   }
-  const detail =
-    firstLine(messages.join("; ")) || "GraphQL query returned errors";
+  const detail = firstLine(messages.join("; ")) || "GraphQL query returned errors";
   throw new WatcherQueryError({
     kind: "graphql-error",
     retryable: !permanent && !isPermanentGhError(detail),
@@ -387,8 +348,7 @@ export function normalizeMergeability(
     return "conflicts";
   }
   if (mergeStateStatus === "BEHIND") return "behind";
-  if (mergeable === "UNKNOWN" || mergeStateStatus === "UNKNOWN")
-    return "computing";
+  if (mergeable === "UNKNOWN" || mergeStateStatus === "UNKNOWN") return "computing";
   if (mergeStateStatus === "BLOCKED") return "blocked";
   return "clean";
 }
@@ -428,8 +388,7 @@ export function parsePullRequest(value: unknown): T.PullRequestFacts {
   ) {
     missing("pull request.number", object.number);
   }
-  if (typeof object.isDraft !== "boolean")
-    missing("pull request.isDraft", object.isDraft);
+  if (typeof object.isDraft !== "boolean") missing("pull request.isDraft", object.isDraft);
   const author =
     object.author === null || object.author === undefined
       ? null
@@ -460,24 +419,17 @@ export function parsePullRequest(value: unknown): T.PullRequestFacts {
       ? null
       : record(object.headRepository, "pull request.headRepository");
   const rawHeadOwner =
-    object.headRepositoryOwner === null ||
-    object.headRepositoryOwner === undefined
+    object.headRepositoryOwner === null || object.headRepositoryOwner === undefined
       ? null
       : record(object.headRepositoryOwner, "pull request.headRepositoryOwner");
   const headRepoName =
     rawHeadRepo === null
       ? null
-      : optionalLogin(
-          rawHeadRepo.name ?? null,
-          "pull request.headRepository.name",
-        );
+      : optionalLogin(rawHeadRepo.name ?? null, "pull request.headRepository.name");
   const headOwnerLogin =
     rawHeadOwner === null
       ? null
-      : optionalLogin(
-          rawHeadOwner.login ?? null,
-          "pull request.headRepositoryOwner.login",
-        );
+      : optionalLogin(rawHeadOwner.login ?? null, "pull request.headRepositoryOwner.login");
   const headRepo: T.PrRepoRef | null =
     headOwnerLogin !== null && headRepoName !== null
       ? { host: context.host, owner: headOwnerLogin, repo: headRepoName }
@@ -489,10 +441,7 @@ export function parsePullRequest(value: unknown): T.PullRequestFacts {
     comparisonOid:
       object.potentialMergeCommit === null
         ? null
-        : str(
-            at(object, ["potentialMergeCommit", "oid"]),
-            "potentialMergeCommit.oid",
-          ),
+        : str(at(object, ["potentialMergeCommit", "oid"]), "potentialMergeCommit.oid"),
     context,
     headRepo,
     url,
@@ -504,9 +453,7 @@ export function parsePullRequest(value: unknown): T.PullRequestFacts {
     headRefName: str(object.headRefName, "pull request.headRefName"),
     baseRefName: str(object.baseRefName, "pull request.baseRefName"),
     authorLogin:
-      author === null
-        ? null
-        : optionalLogin(author.login ?? null, "pull request.author.login"),
+      author === null ? null : optionalLogin(author.login ?? null, "pull request.author.login"),
     mergedAt,
   };
 }
@@ -534,27 +481,16 @@ export function isBotAuthor(
 
 function parseReviewComment(value: unknown): T.ReviewComment {
   const object = record(value, "review comment");
-  const author =
-    object.author === null
-      ? null
-      : record(object.author, "review comment.author");
+  const author = object.author === null ? null : record(object.author, "review comment.author");
   const typename =
     author === null
       ? null
-      : optionalStr(
-          author.__typename ?? null,
-          "review comment.author.__typename",
-        );
+      : optionalStr(author.__typename ?? null, "review comment.author.__typename");
   const login =
-    author === null
-      ? null
-      : optionalLogin(author.login ?? null, "review comment.author.login");
+    author === null ? null : optionalLogin(author.login ?? null, "review comment.author.login");
   return {
     authorLogin: login,
-    authorAssociation: str(
-      object.authorAssociation,
-      "review comment.authorAssociation",
-    ),
+    authorAssociation: str(object.authorAssociation, "review comment.authorAssociation"),
     isBot: isBotAuthor(author === null ? null : { typename, login }),
     body: str(object.body, "review comment.body"),
     createdAt: str(object.createdAt, "review comment.createdAt"),
@@ -563,8 +499,7 @@ function parseReviewComment(value: unknown): T.ReviewComment {
 
 function parseEndCursor(pageInfo: unknown, path: string): string | null {
   const page = record(pageInfo, path);
-  if (typeof page.hasNextPage !== "boolean")
-    missing(`${path}.hasNextPage`, page.hasNextPage);
+  if (typeof page.hasNextPage !== "boolean") missing(`${path}.hasNextPage`, page.hasNextPage);
   const cursor = optionalStr(page.endCursor, `${path}.endCursor`);
   if (page.hasNextPage && !cursor) missing(`${path}.endCursor`, page.endCursor);
   return page.hasNextPage ? cursor : null;
@@ -572,10 +507,7 @@ function parseEndCursor(pageInfo: unknown, path: string): string | null {
 
 export function parseReviewThreadPage(value: unknown): ReviewThreadPage {
   checkGraphQlErrors(value);
-  const pr = record(
-    at(value, ["data", "repository", "pullRequest"]),
-    "pullRequest",
-  );
+  const pr = record(at(value, ["data", "repository", "pullRequest"]), "pullRequest");
   const reviewCount = nonNegativeInt(
     at(pr, ["reviews", "totalCount"]),
     "pullRequest.reviews.totalCount",
@@ -585,46 +517,40 @@ export function parseReviewThreadPage(value: unknown): ReviewThreadPage {
     "pullRequest.comments.totalCount",
   );
   const reviewThreads = record(pr.reviewThreads, "pullRequest.reviewThreads");
-  const threads: RawReviewThread[] = list(
-    reviewThreads.nodes,
-    "reviewThreads.nodes",
-  ).map((node) => {
-    const thread = record(node, "review thread");
-    if (typeof thread.isResolved !== "boolean") {
-      missing("review thread.isResolved", thread.isResolved);
-    }
-    if (typeof thread.isOutdated !== "boolean") {
-      missing("review thread.isOutdated", thread.isOutdated);
-    }
-    const comments = record(thread.comments, "review thread.comments");
-    const firstNodes = list(comments.nodes, "review thread.comments.nodes");
-    const lastNodes = list(
-      at(thread, ["lastComments", "nodes"]),
-      "review thread.lastComments.nodes",
-    );
-    const firstComment =
-      firstNodes.length === 0 ? null : parseReviewComment(firstNodes[0]);
-    const lastComment =
-      lastNodes.length === 0 ? firstComment : parseReviewComment(lastNodes[0]);
-    return {
-      id: str(thread.id, "review thread.id"),
-      isResolved: thread.isResolved,
-      isOutdated: thread.isOutdated,
-      path: optionalStr(thread.path, "review thread.path"),
-      line:
-        thread.line === null
-          ? null
-          : typeof thread.line === "number" && Number.isSafeInteger(thread.line)
-            ? thread.line
-            : missing("review thread.line", thread.line),
-      commentCount: nonNegativeInt(
-        comments.totalCount,
-        "review thread.comments.totalCount",
-      ),
-      firstComment,
-      lastComment,
-    };
-  });
+  const threads: RawReviewThread[] = list(reviewThreads.nodes, "reviewThreads.nodes").map(
+    (node) => {
+      const thread = record(node, "review thread");
+      if (typeof thread.isResolved !== "boolean") {
+        missing("review thread.isResolved", thread.isResolved);
+      }
+      if (typeof thread.isOutdated !== "boolean") {
+        missing("review thread.isOutdated", thread.isOutdated);
+      }
+      const comments = record(thread.comments, "review thread.comments");
+      const firstNodes = list(comments.nodes, "review thread.comments.nodes");
+      const lastNodes = list(
+        at(thread, ["lastComments", "nodes"]),
+        "review thread.lastComments.nodes",
+      );
+      const firstComment = firstNodes.length === 0 ? null : parseReviewComment(firstNodes[0]);
+      const lastComment = lastNodes.length === 0 ? firstComment : parseReviewComment(lastNodes[0]);
+      return {
+        id: str(thread.id, "review thread.id"),
+        isResolved: thread.isResolved,
+        isOutdated: thread.isOutdated,
+        path: optionalStr(thread.path, "review thread.path"),
+        line:
+          thread.line === null
+            ? null
+            : typeof thread.line === "number" && Number.isSafeInteger(thread.line)
+              ? thread.line
+              : missing("review thread.line", thread.line),
+        commentCount: nonNegativeInt(comments.totalCount, "review thread.comments.totalCount"),
+        firstComment,
+        lastComment,
+      };
+    },
+  );
   return {
     threads,
     reviewCount,
@@ -664,13 +590,7 @@ export function buildReviewThreads(
 
 function checkKind(status: string, conclusion: string): T.Check["kind"] {
   if (status !== "COMPLETED")
-    return [
-      "IN_PROGRESS",
-      "PENDING",
-      "QUEUED",
-      "REQUESTED",
-      "WAITING",
-    ].includes(status)
+    return ["IN_PROGRESS", "PENDING", "QUEUED", "REQUESTED", "WAITING"].includes(status)
       ? "pending"
       : "unknown";
   switch (conclusion) {
@@ -699,17 +619,13 @@ export function mapRollupNode(value: unknown, sourceOid: string): T.Check {
   const common = {
     id,
     sourceOid,
+    reportedRequired: typeof obj.isRequired === "boolean" ? obj.isRequired : null,
     requirement:
-      obj.isRequired === true
-        ? "required"
-        : obj.isRequired === false
-          ? "optional"
-          : "unknown",
+      obj.isRequired === true ? "required" : obj.isRequired === false ? "optional" : "unknown",
   } as const;
   if (type === "CheckRun") {
     const status = str(obj.status, "CheckRun.status").toUpperCase();
-    const conclusion =
-      typeof obj.conclusion === "string" ? obj.conclusion.toUpperCase() : "";
+    const conclusion = typeof obj.conclusion === "string" ? obj.conclusion.toUpperCase() : "";
     return {
       ...common,
       name: str(obj.name, "CheckRun.name"),
@@ -743,18 +659,14 @@ export function mapRollupNode(value: unknown, sourceOid: string): T.Check {
 function parseTotals(contexts: Record<string, unknown>) {
   const total = nonNegativeInt(contexts.totalCount, "contexts.totalCount");
   const runs = nonNegativeInt(contexts.checkRunCount, "contexts.checkRunCount");
-  const statuses = nonNegativeInt(
-    contexts.statusContextCount,
-    "contexts.statusContextCount",
-  );
+  const statuses = nonNegativeInt(contexts.statusContextCount, "contexts.statusContextCount");
   if (total !== runs + statuses) missing("contexts.totalCount", total);
   const counts: Record<string, number> = {};
   for (const [field, prefix] of [
     ["checkRunCountsByState", "CheckRun"],
     ["statusContextCountsByState", "StatusContext"],
   ]) {
-    if (contexts[field] === null)
-      return { total, runs, statuses, counts: null };
+    if (contexts[field] === null) return { total, runs, statuses, counts: null };
     for (const item of list(contexts[field], field)) {
       const row = record(item, field);
       const count = nonNegativeInt(row.count, field);
@@ -770,10 +682,7 @@ export function parseCheckRollupPage(
   sourceOid = "",
 ): CheckRollupPage {
   checkGraphQlErrors(value);
-  const commit = record(
-    at(value, ["data", "repository", "object"]),
-    "repository.object",
-  );
+  const commit = record(at(value, ["data", "repository", "object"]), "repository.object");
   if (commit.statusCheckRollup === null) {
     if (!allowNullRollup) missing("repository.object.statusCheckRollup", null);
     return {
@@ -784,21 +693,13 @@ export function parseCheckRollupPage(
       observed: {},
     };
   }
-  const rollup = record(
-    commit.statusCheckRollup,
-    "repository.object.statusCheckRollup",
-  );
-  const headRollupState = nullableEnum(
-    rollup.state,
-    ROLLUP_STATES,
-    "statusCheckRollup.state",
-  );
+  const rollup = record(commit.statusCheckRollup, "repository.object.statusCheckRollup");
+  const headRollupState = nullableEnum(rollup.state, ROLLUP_STATES, "statusCheckRollup.state");
   const contexts = record(rollup.contexts, "statusCheckRollup.contexts");
   const observed: Record<string, number> = {};
   const checks = list(contexts.nodes, "contexts.nodes").map((node) => {
     const check = mapRollupNode(node, sourceOid);
-    const key =
-      String(record(node, "node").__typename) + ":" + check.reportedState;
+    const key = String(record(node, "node").__typename) + ":" + check.reportedState;
     observed[key] = (observed[key] ?? 0) + 1;
     return check;
   });
@@ -811,9 +712,7 @@ export function parseCheckRollupPage(
   };
 }
 
-export function normalizeRollup(
-  state: GitHubRollupState,
-): T.RollupState | null {
+export function normalizeRollup(state: GitHubRollupState): T.RollupState | null {
   switch (state) {
     case "FAILURE":
     case "ERROR":
@@ -849,8 +748,7 @@ function combinePages(pages: readonly CheckRollupPage[]) {
     new Set(checks.map((c) => c.id)).size !== checks.length
   )
     missing("incomplete or duplicate check contexts", checks.length);
-  const inconsistent =
-    !!totals?.counts && !isDeepStrictEqual(observed, totals.counts);
+  const inconsistent = !!totals?.counts && !isDeepStrictEqual(observed, totals.counts);
   return { state, checks, changing: false, inconsistent };
 }
 
@@ -859,13 +757,7 @@ function graphqlArgs(
   query: string,
   extra: readonly string[],
 ): [string, ...string[]] {
-  const argv: [string, ...string[]] = [
-    "gh",
-    "api",
-    "graphql",
-    "--hostname",
-    context.host,
-  ];
+  const argv: [string, ...string[]] = ["gh", "api", "graphql", "--hostname", context.host];
   argv.push(
     "-f",
     `query=${query}`,
@@ -879,9 +771,7 @@ function graphqlArgs(
 }
 
 const resolveTimeoutMs = (options?: T.ReadOptions): number | undefined =>
-  options?.getTimeoutMs !== undefined
-    ? options.getTimeoutMs()
-    : options?.timeoutMs;
+  options?.getTimeoutMs !== undefined ? options.getTimeoutMs() : options?.timeoutMs;
 
 async function paginate<P extends { readonly endCursor: string | null }>(
   fetchPage: (after: string | null) => Promise<P>,
@@ -903,10 +793,7 @@ async function paginate<P extends { readonly endCursor: string | null }>(
 }
 
 export interface GhPrProviderDeps {
-  readonly runJson?: (
-    argv: readonly [string, ...string[]],
-    timeoutMs?: number,
-  ) => Promise<unknown>;
+  readonly runJson?: (argv: readonly [string, ...string[]], timeoutMs?: number) => Promise<unknown>;
 }
 
 export class GhPrProvider implements T.PrProvider {
@@ -920,10 +807,7 @@ export class GhPrProvider implements T.PrProvider {
     this.runJsonFn = deps.runJson ?? runJson;
   }
 
-  async pullRequest(
-    target: T.PrTarget,
-    options?: T.ReadOptions,
-  ): Promise<T.PullRequestFacts> {
+  async pullRequest(target: T.PrTarget, options?: T.ReadOptions): Promise<T.PullRequestFacts> {
     const argv: [string, ...string[]] = ["gh", "pr", "view"];
     if (target.kind === "context") {
       argv.push(String(target.context.number), "-R", repoSlug(target.context));
@@ -932,9 +816,7 @@ export class GhPrProvider implements T.PrProvider {
       if (target.repo !== null) argv.push("-R", target.repo);
     }
     argv.push("--json", PR_VIEW_FIELDS);
-    return parsePullRequest(
-      await this.runJsonFn(argv, resolveTimeoutMs(options)),
-    );
+    return parsePullRequest(await this.runJsonFn(argv, resolveTimeoutMs(options)));
   }
 
   async reviewThreads(
@@ -947,10 +829,7 @@ export class GhPrProvider implements T.PrProvider {
       if (after !== null) extra.push("-f", `after=${after}`);
       const timeoutMs = resolveTimeoutMs(options);
       return parseReviewThreadPage(
-        await this.runJsonFn(
-          graphqlArgs(context, REVIEW_THREADS_QUERY, extra),
-          timeoutMs,
-        ),
+        await this.runJsonFn(graphqlArgs(context, REVIEW_THREADS_QUERY, extra), timeoutMs),
       );
     }, "reviewThreads.pageInfo.endCursor");
     const last = pages[pages.length - 1];
@@ -962,20 +841,13 @@ export class GhPrProvider implements T.PrProvider {
     };
   }
 
-  private async readSource(
-    context: T.PrContext,
-    headRefOid: string,
-    options?: T.ReadOptions,
-  ) {
+  private async readSource(context: T.PrContext, headRefOid: string, options?: T.ReadOptions) {
     const pages = await paginate(async (after) => {
       const extra = ["-f", `oid=${headRefOid}`, "-F", `pr=${context.number}`];
       if (after !== null) extra.push("-f", `after=${after}`);
       const timeoutMs = resolveTimeoutMs(options);
       return parseCheckRollupPage(
-        await this.runJsonFn(
-          graphqlArgs(context, CHECK_ROLLUP_QUERY, extra),
-          timeoutMs,
-        ),
+        await this.runJsonFn(graphqlArgs(context, CHECK_ROLLUP_QUERY, extra), timeoutMs),
         after === null,
         headRefOid,
       );
@@ -1005,13 +877,10 @@ export class GhPrProvider implements T.PrProvider {
         if (!ids.has(check.id))
           checks.push({
             ...check,
-            requirement:
-              check.requirement === "required" ? "optional" : check.requirement,
+            requirement: check.requirement === "required" ? "optional" : check.requirement,
           });
     }
-    const sources = [
-      { oid: headRefOid, state: head.state, evaluated: !useMerge },
-    ];
+    const sources = [{ oid: headRefOid, state: head.state, evaluated: !useMerge }];
     if (merge && comparisonOid)
       sources.push({
         oid: comparisonOid,
@@ -1023,10 +892,7 @@ export class GhPrProvider implements T.PrProvider {
         source &&
         normalizeRollup(source.state) === "failed" &&
         !source.checks.some(
-          (c) =>
-            c.kind === "failed" ||
-            c.kind === "cancelled" ||
-            c.kind === "unknown",
+          (c) => c.kind === "failed" || c.kind === "cancelled" || c.kind === "unknown",
         ),
     );
     return {
@@ -1044,14 +910,17 @@ export class GhPrProvider implements T.PrProvider {
   ): Promise<boolean> {
     const { context, facts } = snapshot;
     if (!facts.headRefOid) return false;
-    const current = await this.checks(
-      context,
-      facts.headRefOid,
-      options,
-      facts.comparisonOid,
-    );
-    const byId = (checks: readonly T.Check[]) =>
-      new Map(checks.map((c) => [c.id, c]));
+    const [current, reviews] = await Promise.all([
+      this.checks(context, facts.headRefOid, options, facts.comparisonOid),
+      this.reviewThreads(context, facts.authorLogin, options),
+    ]);
+    if (
+      reviews.reviewCount !== snapshot.reviewCount ||
+      reviews.issueCommentCount !== snapshot.issueCommentCount ||
+      !isDeepStrictEqual(reviews.threads, snapshot.threads)
+    )
+      return false;
+    const byId = (checks: readonly T.Check[]) => new Map(checks.map((c) => [c.id, c]));
     if (
       !isDeepStrictEqual(
         { ...current, checks: byId(current.checks) },
@@ -1059,29 +928,15 @@ export class GhPrProvider implements T.PrProvider {
       )
     )
       return false;
-    const latest = await this.pullRequest(
-      { kind: "context", context },
-      options,
-    );
+    const latest = await this.pullRequest({ kind: "context", context }, options);
     return isDeepStrictEqual(latest, facts);
   }
 
-  async viewerLogin(
-    host: string,
-    options?: T.ReadOptions,
-  ): Promise<string | null> {
+  async viewerLogin(host: string, options?: T.ReadOptions): Promise<string | null> {
     if (this.viewerCache.has(host)) return this.viewerCache.get(host) ?? null;
-    const argv: [string, ...string[]] = [
-      "gh",
-      "api",
-      "user",
-      "--hostname",
-      host,
-    ];
+    const argv: [string, ...string[]] = ["gh", "api", "user", "--hostname", host];
     try {
-      const login = parseViewerLogin(
-        await this.runJsonFn(argv, resolveTimeoutMs(options)),
-      );
+      const login = parseViewerLogin(await this.runJsonFn(argv, resolveTimeoutMs(options)));
       this.viewerCache.set(host, login);
       return login;
     } catch (error) {

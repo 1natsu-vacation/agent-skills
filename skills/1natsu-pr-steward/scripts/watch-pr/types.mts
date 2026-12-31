@@ -99,6 +99,7 @@ interface CheckDetails {
   readonly id: string;
   readonly sourceOid: string;
   readonly requirement: Requirement;
+  readonly reportedRequired?: boolean | null;
   readonly name: string;
   readonly reportedState: string;
   readonly title: string | null;
