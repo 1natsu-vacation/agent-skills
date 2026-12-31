@@ -1,7 +1,7 @@
 name: Watch PR probe
 on:
   push:
-    branches: [test/watch-pr-98-head]
+    branches: [test/watch-pr-98-head, test/watch-pr-98-merge]
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,7 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          if [ "$GITHUB_REF_NAME" = "test/watch-pr-98-merge" ]; then sleep 135; exit 0; fi
           if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then exit 0; fi
           case "$(cat probe-mode)" in
             cancel) sleep 180 ;;
