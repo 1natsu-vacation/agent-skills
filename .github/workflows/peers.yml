@@ -1,0 +1,33 @@
+name: Watch PR checks
+on:
+  pull_request:
+    branches: [test/watch-pr-98-base]
+permissions:
+  contents: read
+jobs:
+  peer:
+    if: github.head_ref == 'test/watch-pr-98-head' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        delay: [1,2,3,4,5,6,7,8,120]
+    steps:
+      - run: sleep ${{ matrix.delay }}
+  preflight:
+    if: github.head_ref == 'test/watch-pr-98-head' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.10.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run preflight

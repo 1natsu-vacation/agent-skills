@@ -1,0 +1,22 @@
+name: Watch PR probe
+on:
+  pull_request:
+    branches: [test/watch-pr-98-base]
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.head_ref == 'test/watch-pr-98-head' && github.event.pull_request.head.repo.full_name == github.repository
+    name: watch-pr-98-probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then exit 0; fi
+          case "$(cat probe-mode)" in
+            cancel) sleep 180 ;;
+            fail) exit 1 ;;
+          esac
