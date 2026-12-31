@@ -63,7 +63,7 @@ watch-pr.mts [--once | --watch] [--pr <number>] [-R|--repo <[HOST/]OWNER/REPO>]
    - `CheckRun` の `IN_PROGRESS` / `PENDING` / `QUEUED` / `REQUESTED` / `WAITING` は `pending` とする。`COMPLETED` のときは結論に従い、 `SUCCESS` → `passed`、`NEUTRAL` / `SKIPPED` → `skipped`、`CANCELLED` → `cancelled` とする。`FAILURE` / `TIMED_OUT` / `STARTUP_FAILURE` / `ACTION_REQUIRED` → `failed`。その他は `unknown` とする。
    - `StatusContext` は `PENDING` / `EXPECTED` → `pending`、`SUCCESS` → `passed`、`ERROR` / `FAILURE` → `failed`、その他は `unknown`。集約値は `SUCCESS` → `clean`、`PENDING` / `EXPECTED` → `pending`、`ERROR` / `FAILURE` → `failed`、`null` → `null` とする。評価元の集約値を使うが、いずれかの取得元の集約が `pending` なら `pending` を優先する。
    - `totalCount` と `checkRunCount`・`statusContextCount` の合計が一致しなければ `missing-key` とする。ページ間で変化がなければ実際の取得件数も照合し、総数・種別件数との不一致を `missing-key` とする。状態別件数の配列が `null` の種別だけは状態別の照合を省く。総数・種別件数の検証は省かない。
-4. **`viewerLogin4. **`viewerLogin(host, options)`**:
+4. **`viewerLogin(host, options)`**:
    - `gh api user --hostname <host>`（`github.com` 含む）で実行ユーザーを取得し、ホスト単位でインスタンス内にキャッシュする。
    - `401` / `403` などの非リトライエラー時は `null` を返してキャッシュし、一時エラーは上位へ伝播させる。
 

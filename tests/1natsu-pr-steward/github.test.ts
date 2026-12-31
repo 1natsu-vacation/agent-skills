@@ -1248,6 +1248,41 @@ it("flags a stable mismatch even when another optional failure explains a red ro
   );
 });
 
+for (const available of ["both", "CheckRun", "StatusContext"] as const) {
+  it(`accepts matching histograms when available for ${available}`, async () => {
+    const page = checkPage(
+      [
+        runNode(1),
+        runNode(2),
+        {
+          __typename: "StatusContext",
+          id: "s",
+          context: "lint",
+          state: "SUCCESS",
+          isRequired: false,
+        },
+      ],
+      3,
+      null,
+      "SUCCESS",
+    );
+    const { contexts } = page.data.repository.object.statusCheckRollup;
+    Object.assign(contexts, {
+      checkRunCount: 2,
+      statusContextCount: 1,
+      checkRunCountsByState:
+        available === "StatusContext" ? null : [{ state: "SUCCESS", count: 2 }],
+      statusContextCountsByState:
+        available === "CheckRun" ? null : [{ state: "SUCCESS", count: 1 }],
+    });
+    const provider = new GhPrProvider({ runJson: async () => page });
+    expect(await provider.checks(defaultContext(), "head")).toMatchObject({
+      changing: false,
+      inconsistent: false,
+    });
+  });
+}
+
 it("validates each available histogram even if the other kind is unavailable", async () => {
   for (const run of [true, false]) {
     const page = checkPage(

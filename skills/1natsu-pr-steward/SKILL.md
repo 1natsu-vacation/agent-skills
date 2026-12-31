@@ -4,7 +4,7 @@ description: 作成済みの GitHub PR（Open PR / Draft PR）を自律的に見
 license: MIT
 metadata:
   author: 1natsu
-  version: "3.0.1"
+  version: "3.0.2"
 ---
 
 # PR Steward
