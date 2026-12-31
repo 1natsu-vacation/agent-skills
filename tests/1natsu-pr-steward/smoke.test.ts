@@ -40,6 +40,8 @@ if (args[0] === "pr" && args[1] === "view") {
     mergeable: scenario === "conflict" ? "CONFLICTING" : "MERGEABLE",
     mergeStateStatus: scenario === "conflict" ? "DIRTY" : scenario === "draft" ? "DRAFT" : "CLEAN",
     reviewDecision: "",
+    baseRefOid: "base",
+    potentialMergeCommit: null,
     headRefOid: "deadbeef1234",
     headRefName: "feat/cjs-smoke",
     baseRefName: "main",
@@ -117,6 +119,17 @@ if (args[0] === "api" && args[1] === "graphql") {
         rollupState = "PENDING";
       }
     }
+    const nodes = [{
+      __typename: "CheckRun", id: "c", isRequired: false, name: "review",
+      status: checkStatus, conclusion, detailsUrl: "https://github.com/owner/repo/runs/1", title: "OK",
+    }];
+    if (scenario === "wait-then-ready" || scenario === "always-pending") {
+      rollupState = "FAILURE";
+      nodes.unshift({
+        __typename: "CheckRun", id: "scan", isRequired: false, name: "Analyze",
+        status: "COMPLETED", conclusion: "CANCELLED",
+      });
+    }
     process.stdout.write(JSON.stringify({
       data: {
         repository: {
@@ -124,8 +137,10 @@ if (args[0] === "api" && args[1] === "graphql") {
             statusCheckRollup: {
               state: rollupState,
               contexts: {
+                totalCount: nodes.length, checkRunCount: nodes.length, statusContextCount: 0,
+                checkRunCountsByState: null, statusContextCountsByState: null,
                 pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [{ __typename: "CheckRun", name: "ci", status: checkStatus, conclusion, detailsUrl: "https://github.com/owner/repo/runs/1", title: "OK" }],
+                nodes,
               },
             },
           },
@@ -202,7 +217,7 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         expect(once.status).toBe(0);
         const onceJson = JSON.parse(once.stdout);
         expect(onceJson).toMatchObject({
-          schemaVersion: 2,
+          schemaVersion: 3,
           kind: "READY",
           mode: "once",
           terminal: true,
@@ -217,12 +232,16 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         const onceWaiting = run(["--once", "--pr", "76"], "always-pending");
         expect(onceWaiting.status).toBe(6);
         expect(JSON.parse(onceWaiting.stdout)).toMatchObject({
-          schemaVersion: 2,
+          schemaVersion: 3,
           kind: "WAITING",
           mode: "once",
           terminal: true,
           exitCode: 6,
           reasons: ["checks:pending"],
+        });
+        expect(JSON.parse(onceWaiting.stdout).tracks.checks).toMatchObject({
+          pending: [{ name: "review" }],
+          cancelled: [{ name: "Analyze", requirement: "optional" }],
         });
         const onceCalls = readCalls(logFile);
         expect(
@@ -252,7 +271,7 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(readFileSync(stateFile, "utf8")).toBe("3");
+        expect(readFileSync(stateFile, "utf8")).toBe("4");
         expect(events.map((e) => [e.sequence, e.kind])).toEqual([
           [1, "WAITING"],
           [2, "READY"],
@@ -261,6 +280,10 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
           readCalls(logFile).filter((a) => a[0] === "api" && a[1] === "user"),
         ).toHaveLength(1);
 
+        expect(events[1].tracks.checks).toMatchObject({
+          pending: [],
+          cancelled: [{ name: "Analyze", requirement: "optional" }],
+        });
         const ghesWatch = run(
           [
             "--watch",

@@ -19,25 +19,20 @@ const sanitizeTerminal = (value: string): string => {
 };
 
 function checksCell(checks: T.ChecksTrack): string {
-  switch (checks.status) {
-    case "clean":
-      return checks.all.length === 0 ? "none" : "pass";
-    case "pending":
-      return checks.pending.length > 0
-        ? `pending (${checks.pending.length})`
-        : "pending";
-    case "failing": {
-      const pendingPart =
-        checks.pending.length > 0 ? `, pending (${checks.pending.length})` : "";
-      return `fail (${checks.failed.length})${pendingPart}`;
-    }
-    case "rejected":
-      return "rejected";
-    default: {
-      const exhaustive: never = checks;
-      return exhaustive;
-    }
-  }
+  return (
+    [
+      checks.failed.length && `fail (${checks.failed.length})`,
+      checks.cancelled.length && `cancelled (${checks.cancelled.length})`,
+      checks.pending.length && `pending (${checks.pending.length})`,
+      checks.skipped.length && `skipped (${checks.skipped.length})`,
+      (checks.inconsistent || checks.unknown.length) && "unverified",
+      checks.changing && "changing",
+    ]
+      .filter(Boolean)
+      .join(", ") ||
+    checks.rollupState ||
+    "none"
+  );
 }
 
 function commentsCell(comments: T.CommentsTrack): string {
@@ -69,11 +64,13 @@ function threadLine(t: T.ReviewThread): string {
   ].join(" ");
 }
 
-function checkLine(c: T.FailedCheck): string {
+function checkLine(c: T.Check): string {
   return [
     sanitizeTerminal(c.name),
     sanitizeTerminal(c.reportedState),
     sanitizeTerminal(c.title ?? ""),
+    c.requirement,
+    sanitizeTerminal(c.sourceOid),
     sanitizeTerminal(c.link),
   ]
     .filter(Boolean)
@@ -95,13 +92,15 @@ function renderTrackSummaryLines(
     "| --- | --- | --- | --- | --- | --- |",
     `| [#${pr.context.number}](${sanitizeTerminal(pr.url || prUrl(pr.context))}) | ${tracks.git.status} | ${checksCell(tracks.checks)} | ${commentsCell(tracks.comments)} | ${tracks.approvals.status} | ${outcome} |`,
     `Eligibility: ownership=${tracks.eligibility.ownership} viewer=${sanitizeTerminal(tracks.eligibility.viewerLogin ?? "null")} draft=${tracks.eligibility.draft}`,
+    `Merge: ${tracks.git.mergeGate} (${sanitizeTerminal(tracks.git.reportedState)})`,
     `Outcome: ${outcome}`,
     `Reasons: ${formatReasons(reasons)}`,
     `headRefName=${sanitizeTerminal(pr.headRefName)} baseRefName=${sanitizeTerminal(pr.baseRefName)} headRefOid=${sanitizeTerminal(pr.headRefOid)}`,
     `reviews=${pr.reviewCount} issueComments=${pr.issueCommentCount}`,
   ];
-  if (tracks.checks.failed.length > 0) {
-    lines.push(...tracks.checks.failed.map(checkLine));
+  for (const check of tracks.checks.all) {
+    if (check.kind !== "passed" && check.kind !== "pending")
+      lines.push(checkLine(check));
   }
   if (tracks.comments.actionable.length > 0) {
     lines.push(...tracks.comments.actionable.map(threadLine));

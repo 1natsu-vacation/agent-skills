@@ -1,6 +1,6 @@
 import { parsePrNumber } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
 import type {
-  ChecksClean,
+  ReadyChecks,
   PrContext,
   PrNumber,
   PrTracks,
@@ -28,10 +28,18 @@ const context = {
 } satisfies PrContext;
 
 const cleanChecks = {
-  status: "clean",
+  changing: false,
+  inconsistent: false,
+  sources: [],
+  rollupState: "clean",
+  unknown: [],
+  cancelled: [],
   all: [
     {
       kind: "passed",
+      id: "fixture",
+      sourceOid: "abc",
+      requirement: "optional",
       name: "ci",
       reportedState: "SUCCESS",
       title: null,
@@ -41,7 +49,7 @@ const cleanChecks = {
   failed: [],
   pending: [],
   skipped: [],
-} as const satisfies ChecksClean;
+} as const satisfies ReadyChecks;
 
 const sampleThread: ReviewThread = {
   id: "PRRT_1",
@@ -73,7 +81,7 @@ const readyTracks = {
     viewerLogin: "octocat",
     draft: "ready",
   },
-  git: { status: "clean" },
+  git: { reportedState: "test", mergeGate: "allowed", status: "clean" },
   checks: cleanChecks,
   comments: {
     status: "clear",
@@ -84,7 +92,7 @@ const readyTracks = {
 } satisfies ReadyTracks;
 
 const ready = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   sequence: 1,
   observedAt: "2026-12-08T00:00:00.000Z",
   mode: "watch",
@@ -134,52 +142,48 @@ const draftNotReady: ReadyTracks = draftPr;
 
 const conflictsPr = {
   ...readyTracks,
-  git: { status: "conflicts" },
+  git: { reportedState: "test", mergeGate: "allowed", status: "conflicts" },
 } as const satisfies PrTracks;
 // @ts-expect-error git.status "conflicts" cannot satisfy ReadyTracks.
 const conflictsNotReady: ReadyTracks = conflictsPr;
 
 const behindPr = {
   ...readyTracks,
-  git: { status: "behind" },
+  git: { reportedState: "test", mergeGate: "allowed", status: "behind" },
 } as const satisfies PrTracks;
 // @ts-expect-error git.status "behind" cannot satisfy ReadyTracks.
 const behindNotReady: ReadyTracks = behindPr;
 
 const computingPr = {
   ...readyTracks,
-  git: { status: "computing" },
+  git: { reportedState: "test", mergeGate: "allowed", status: "computing" },
 } as const satisfies PrTracks;
 // @ts-expect-error git.status "computing" cannot satisfy ReadyTracks.
 const computingNotReady: ReadyTracks = computingPr;
 
 const blockedPr = {
   ...readyTracks,
-  git: { status: "blocked" },
+  git: { reportedState: "test", mergeGate: "allowed", status: "blocked" },
 } as const satisfies PrTracks;
 // @ts-expect-error git.status "blocked" cannot satisfy ReadyTracks.
 const blockedNotReady: ReadyTracks = blockedPr;
 
-const pendingChecks = {
-  ...readyTracks,
-  checks: { status: "pending", all: [], failed: [], pending: [], skipped: [] },
-} as const satisfies PrTracks;
-// @ts-expect-error checks.status "pending" cannot satisfy ReadyTracks.
-const pendingChecksNotReady: ReadyTracks = pendingChecks;
-
-const failingChecks = {
-  ...readyTracks,
-  checks: { status: "failing", all: [], failed: [], pending: [], skipped: [] },
-} as const satisfies PrTracks;
-// @ts-expect-error checks.status "failing" cannot satisfy ReadyTracks.
-const failingChecksNotReady: ReadyTracks = failingChecks;
-
-const rejectedChecks = {
-  ...readyTracks,
-  checks: { status: "rejected", all: [], failed: [], pending: [], skipped: [] },
-} as const satisfies PrTracks;
-// @ts-expect-error checks.status "rejected" cannot satisfy ReadyTracks.
-const rejectedChecksNotReady: ReadyTracks = rejectedChecks;
+const issue = { ...cleanChecks.all[0], requirement: "required" } as const;
+const pendingChecksNotReady: ReadyChecks = {
+  ...cleanChecks,
+  // @ts-expect-error Pending cannot be ready.
+  all: [{ ...issue, kind: "pending" }],
+};
+const failingChecksNotReady: ReadyChecks = {
+  ...cleanChecks,
+  // @ts-expect-error Required failure cannot be ready.
+  failed: [{ ...issue, kind: "failed" }],
+};
+const rejectedChecksNotReady: ReadyChecks = {
+  ...cleanChecks,
+  // @ts-expect-error Required cancellation cannot be ready.
+  cancelled: [{ ...issue, kind: "cancelled" }],
+};
 
 const actionableComments = {
   ...readyTracks,
@@ -220,11 +224,11 @@ const changesRequestedNotReady: ReadyTracks = changesRequested;
 // @ts-expect-error READY verdict cannot carry a non-zero exit code.
 const readyWithNonZeroExit: ReadyVerdict = { ...ready, exitCode: 2 };
 
-// @ts-expect-error READY verdict requires schemaVersion 2.
+// @ts-expect-error READY verdict requires schemaVersion 3.
 const readyWithOldSchema: ReadyVerdict = { ...ready, schemaVersion: 1 };
 
 const onceWaiting = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   sequence: 1,
   observedAt: "2026-12-08T00:00:00.000Z",
   mode: "once",
@@ -243,7 +247,7 @@ const onceWaitingZeroExit: OnceWaitingVerdict = {
 };
 
 const watchWaitingTerminal: WatchWaitingProgress = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   sequence: 1,
   observedAt: "2026-12-08T00:00:00.000Z",
   mode: "watch",

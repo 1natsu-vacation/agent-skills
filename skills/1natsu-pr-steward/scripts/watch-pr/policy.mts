@@ -38,28 +38,53 @@ export function buildEligibilityTrack(
 }
 
 export function buildGitTrack(facts: T.PullRequestFacts): T.GitTrack {
-  return { status: facts.mergeability };
+  return {
+    status: facts.mergeability,
+    reportedState: facts.reportedMergeState,
+    mergeGate: facts.isDraft
+      ? "blocked"
+      : facts.mergeability === "computing"
+        ? "unknown"
+        : facts.mergeability === "clean"
+          ? "allowed"
+          : "blocked",
+  };
 }
-
 export function buildChecksTrack(snapshot: T.ChecksSnapshot): T.ChecksTrack {
   const all = snapshot.checks;
-  const failed = all.filter((c): c is T.FailedCheck => c.kind === "failed");
-  const pending = all.filter((c): c is T.PendingCheck => c.kind === "pending");
-  const skipped = all.filter((c): c is T.SkippedCheck => c.kind === "skipped");
+  const failed = all.filter((c) => c.kind === "failed");
+  const cancelled = all.filter((c) => c.kind === "cancelled");
+  return {
+    all,
+    failed,
+    cancelled,
+    pending: all.filter((c) => c.kind === "pending"),
+    skipped: all.filter((c) => c.kind === "skipped"),
+    unknown: all.filter((c) => c.kind === "unknown"),
+    sources: snapshot.sources ?? [],
+    rollupState: snapshot.rollupState,
+    changing: snapshot.changing ?? false,
+    inconsistent:
+      !!snapshot.inconsistent ||
+      (snapshot.rollupState === "failed" &&
+        !failed.length &&
+        !cancelled.length),
+  };
+}
 
-  if (failed.length > 0) {
-    return { status: "failing", all, failed, pending, skipped };
-  }
-  if (snapshot.rollupState === "rejected") {
-    return { status: "rejected", all, failed, pending, skipped };
-  }
-  if (snapshot.rollupState === "failed") {
-    return { status: "failing", all, failed, pending, skipped };
-  }
-  if (pending.length > 0 || snapshot.rollupState === "pending") {
-    return { status: "pending", all, failed: [], pending, skipped };
-  }
-  return { status: "clean", all, failed: [], pending: [], skipped };
+function isReadyChecks(c: T.ChecksTrack): c is T.ReadyChecks {
+  return (
+    !c.changing &&
+    !c.inconsistent &&
+    c.rollupState !== "pending" &&
+    c.all.every(
+      (x) =>
+        x.kind === "passed" ||
+        x.kind === "skipped" ||
+        ((x.kind === "failed" || x.kind === "cancelled") &&
+          x.requirement === "optional"),
+    )
+  );
 }
 
 export function buildCommentsTrack(
@@ -137,6 +162,7 @@ export async function readSnapshot(args: {
   readonly timeoutMs?: number;
   readonly clock?: WatchClock;
   readonly deadlineMs?: number | null;
+  readonly allowDraft?: boolean;
   readonly onContext?: (context: T.PrContext) => void;
   readonly resolveViewerLogin?: (
     host: string,
@@ -192,6 +218,7 @@ export async function readSnapshot(args: {
         facts.context,
         facts.headRefOid!,
         nextCallOptions(),
+        facts.comparisonOid,
       ))(),
     (async () => resolveViewer(facts.context.host, nextCallOptions()))(),
   ]);
@@ -216,7 +243,7 @@ export async function readSnapshot(args: {
   const viewerLogin = (viewerRes as PromiseFulfilledResult<string | null>)
     .value;
 
-  return {
+  const snapshot: Extract<T.PrSnapshot, { kind: "open" }> = {
     kind: "open",
     context: facts.context,
     facts,
@@ -226,6 +253,15 @@ export async function readSnapshot(args: {
     issueCommentCount: threadData.issueCommentCount,
     checks: checksData,
   };
+  // A moving target is ordinary PR activity, not a failed query.
+  if (
+    args.provider.confirm &&
+    evaluatePr(snapshot, args.allowDraft).outcome !== "WAITING" &&
+    !(await args.provider.confirm(snapshot, nextCallOptions()))
+  ) {
+    return { ...snapshot, checks: { ...checksData, changing: true } };
+  }
+  return snapshot;
 }
 
 function closedPrMetadata(facts: T.PullRequestFacts): T.ClosedPrMetadata {
@@ -295,6 +331,9 @@ export function evaluatePr(
   const approvals = buildApprovalsTrack(snapshot.facts);
   const tracks: T.PrTracks = { eligibility, git, checks, comments, approvals };
 
+  if (checks.changing)
+    return { outcome: "WAITING", pr, tracks, reasons: ["snapshot:changing"] };
+  const pending = checks.pending.length > 0 || checks.rollupState === "pending";
   // 2. Eligibility gate
   const eligibilityReasons: T.HumanReason[] = [];
   if (eligibility.ownership !== "self")
@@ -308,10 +347,9 @@ export function evaluatePr(
 
   // 3. Git computing wait
   if (git.status === "computing") {
-    const waitingReasons: T.NonEmpty<T.WaitingReason> =
-      checks.status === "pending"
-        ? ["git:computing", "checks:pending"]
-        : ["git:computing"];
+    const waitingReasons: T.NonEmpty<T.WaitingReason> = pending
+      ? ["git:computing", "checks:pending"]
+      : ["git:computing"];
     return { outcome: "WAITING", pr, tracks, reasons: waitingReasons };
   }
 
@@ -321,20 +359,31 @@ export function evaluatePr(
   if (git.status === "behind") actionReasons.push("git:behind");
   if (comments.status === "actionable")
     actionReasons.push("comments:actionable");
-  if (checks.status === "failing") actionReasons.push("checks:failing");
-  if (checks.status === "rejected") actionReasons.push("checks:rejected");
+  if (checks.failed.some((c) => c.requirement === "required"))
+    actionReasons.push("checks:failing");
+
   const nonEmptyAction = nonEmpty(actionReasons);
   if (nonEmptyAction !== null) {
     return { outcome: "ACTION_REQUIRED", pr, tracks, reasons: nonEmptyAction };
   }
 
   // 5. Pending checks wait
-  if (checks.status === "pending") {
+  if (pending) {
     return { outcome: "WAITING", pr, tracks, reasons: ["checks:pending"] };
   }
 
   // 6. Post-check human gates
   const humanReasons: T.HumanReason[] = [];
+  if (checks.cancelled.some((c) => c.requirement === "required"))
+    humanReasons.push("checks:cancelled");
+  if (
+    checks.inconsistent ||
+    checks.unknown.length ||
+    [...checks.failed, ...checks.cancelled].some(
+      (c) => c.requirement === "unknown",
+    )
+  )
+    humanReasons.push("checks:unverified");
   if (comments.status === "awaiting-resolution") {
     const hasBotAwaiting = comments.awaitingResolution.some((t) => t.isBot);
     const hasHumanAwaiting = comments.awaitingResolution.some((t) => !t.isBot);
@@ -360,7 +409,7 @@ export function evaluatePr(
     eligibility.ownership !== "self" ||
     eligibility.draft === "draft" ||
     git.status !== "clean" ||
-    checks.status !== "clean" ||
+    !isReadyChecks(checks) ||
     comments.status !== "clear" ||
     (approvals.status !== "approved" && approvals.status !== "none")
   ) {
@@ -372,7 +421,7 @@ export function evaluatePr(
       viewerLogin: eligibility.viewerLogin,
       draft: eligibility.draft,
     },
-    git: { status: git.status },
+    git: { ...git, status: git.status },
     checks,
     comments,
     approvals: { status: approvals.status },
@@ -386,7 +435,7 @@ export const queryBackoffSeconds = (
 ): number => Math.min(Math.max(interval, 60) * 2 ** (failures - 1), 300);
 
 interface Envelope<M extends T.WatchMode> {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   readonly sequence: number;
   readonly observedAt: string;
   readonly mode: M;
@@ -404,7 +453,7 @@ export function verdictFactory<M extends T.WatchMode>(
     payload: P,
   ): Envelope<M> & P {
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       sequence: (sequence += 1),
       observedAt: clock.observedAt(),
       mode,
@@ -522,6 +571,7 @@ export async function runOnce(args: {
       : null;
   try {
     const snapshot = await readSnapshot({
+      allowDraft: args.allowDraft,
       provider: args.provider,
       target: args.target,
       clock: args.clock,
@@ -594,6 +644,7 @@ export async function runWatch(args: {
     let snapshot: T.PrSnapshot;
     try {
       snapshot = await readSnapshot({
+        allowDraft: args.options.allowDraft,
         provider: args.provider,
         target: currentTarget,
         clock: args.clock,

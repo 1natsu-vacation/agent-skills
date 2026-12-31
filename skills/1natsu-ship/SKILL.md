@@ -5,7 +5,7 @@ disable-model-invocation: true
 license: MIT
 metadata:
   author: 1natsu
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Ship
@@ -26,7 +26,7 @@ metadata:
 - 未コミット差分の上へベースを直接マージしない。force-push も行わない。
 - 検証済みツリーと一致するクリーンな `HEAD` だけを push する。コミットフックや部分ステージングで差分が生じた場合は push 前にその `HEAD` で再検証する。`.env*`・鍵類など出荷対象外の未追跡ファイルはそのまま残してよいが、分離できない出荷関連の未コミット変更が残る場合は `NEEDS_HUMAN` で停止する。
 - PR の approve、`--auto` なしの即時マージ、`--admin` の利用、`--auto` 失敗時の即時マージへのフォールバックは一切行わない（マージ実行は人間または GitHub の auto-merge に委ねる）。
-- `gh pr merge --auto` は、`Open PR`（`Draft PR` 不可）・`1natsu-pr-steward` の `READY` 到達・最新 `HEAD` の検証とチェック通過をすべて満たす場合のみ実行する。実行時は `--match-head-commit <検証済み HEAD SHA>` を指定する。
+- `gh pr merge --auto` は、`Open PR`（`Draft PR` 不可）・`1natsu-pr-steward` の `READY` 到達・最新 `HEAD` の検証とチェック通過をすべて満たす場合のみ実行する。`READY` だけで通過と判断しない。`tracks.git.mergeGate` が `allowed` でも、非必須を含む失敗・キャンセル・判定不能が残っていれば有効化しない。実行時は `--match-head-commit <検証済み HEAD SHA>` を指定する。
 
 ## 既定の実行フロー
 

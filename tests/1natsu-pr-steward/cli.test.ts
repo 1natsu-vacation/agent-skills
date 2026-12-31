@@ -220,7 +220,7 @@ describe("main exit codes", () => {
     ]);
   });
 
-  it("returns 0, 2, 3, 4, 5, 7 accurately for each terminal state with schemaVersion=2", async () => {
+  it("returns 0, 2, 3, 4, 5, 7 accurately for each terminal state with schemaVersion=3", async () => {
     const cases: readonly [string, PrProvider, readonly string[], number][] = [
       ["READY", fakeProvider(), ["--watch"], 0],
       [
@@ -304,7 +304,7 @@ describe("main exit codes", () => {
       expect(code).toBe(expectedCode);
       const lines = harness.stdout.join("").trim().split("\n");
       const last = JSON.parse(lines[lines.length - 1]);
-      expect(last.schemaVersion).toBe(2);
+      expect(last.schemaVersion).toBe(3);
       expect(last.terminal).toBe(true);
       expect(last.exitCode).toBe(expectedCode);
     }
