@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { spawn } from "node:child_process";
 import type * as T from "../types.mts";
 import {
@@ -10,7 +11,7 @@ import {
 export const DEFAULT_COMMAND_TIMEOUT_MS = DEFAULT_QUERY_TIMEOUT_MS;
 const KILL_GRACE_MS = 2_000;
 export const PR_VIEW_FIELDS =
-  "number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,author,mergedAt,headRepository,headRepositoryOwner";
+  "number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,baseRefOid,potentialMergeCommit,headRefOid,headRefName,baseRefName,author,mergedAt,headRepository,headRepositoryOwner";
 
 export type GitHubMergeStateStatus =
   | "BEHIND"
@@ -45,6 +46,13 @@ export interface ReviewThreadPage {
 }
 
 export interface CheckRollupPage {
+  readonly observed: Record<string, number>;
+  readonly totals: {
+    total: number;
+    runs: number;
+    statuses: number;
+    counts: Record<string, number> | null;
+  } | null;
   readonly headRollupState: GitHubRollupState;
   readonly checks: readonly T.Check[];
   readonly endCursor: string | null;
@@ -64,16 +72,19 @@ export const REVIEW_THREADS_QUERY = `query ReviewThreads($owner:String!,$repo:St
   }}
 }`;
 
-export const CHECK_ROLLUP_QUERY = `query CheckRollup($owner:String!,$repo:String!,$oid:GitObjectID!,$after:String){
+export const CHECK_ROLLUP_QUERY = `query CheckRollup($pr:Int!,$owner:String!,$repo:String!,$oid:GitObjectID!,$after:String){
   repository(owner:$owner,name:$repo){object(oid:$oid){... on Commit{
     statusCheckRollup{
       state
       contexts(first:100,after:$after){
+        totalCount checkRunCount statusContextCount
+        checkRunCountsByState{state count}
+        statusContextCountsByState{state count}
         pageInfo{hasNextPage endCursor}
         nodes{
           __typename
-          ... on CheckRun{name status conclusion detailsUrl title}
-          ... on StatusContext{context state description targetUrl}
+          ... on CheckRun{id isRequired(pullRequestNumber:$pr) name status conclusion detailsUrl title}
+          ... on StatusContext{id isRequired(pullRequestNumber:$pr) context state description targetUrl}
         }
       }
     }
@@ -406,12 +417,7 @@ export function normalizeLifecycle(
   return "open";
 }
 
-interface ParsedPullRequest {
-  readonly facts: T.PullRequestFacts;
-  readonly mergeStateStatus: GitHubMergeStateStatus;
-}
-
-function parsePullRequestWithRawState(value: unknown): ParsedPullRequest {
+export function parsePullRequest(value: unknown): T.PullRequestFacts {
   const object = record(value, "pull request");
   const url = str(object.url, "pull request.url");
   const context = parsePrUrl(url);
@@ -478,29 +484,31 @@ function parsePullRequestWithRawState(value: unknown): ParsedPullRequest {
       : null;
 
   return {
-    mergeStateStatus,
-    facts: {
-      context,
-      headRepo,
-      url,
-      lifecycle: normalizeLifecycle(state, mergedAt),
-      isDraft: object.isDraft,
-      mergeability: normalizeMergeability(mergeable, mergeStateStatus),
-      approvalState: normalizeApprovalState(reviewDecision),
-      headRefOid: optionalStr(object.headRefOid, "pull request.headRefOid"),
-      headRefName: str(object.headRefName, "pull request.headRefName"),
-      baseRefName: str(object.baseRefName, "pull request.baseRefName"),
-      authorLogin:
-        author === null
-          ? null
-          : optionalLogin(author.login ?? null, "pull request.author.login"),
-      mergedAt,
-    },
+    reportedMergeState: mergeStateStatus,
+    baseRefOid: optionalStr(object.baseRefOid, "pull request.baseRefOid"),
+    comparisonOid:
+      object.potentialMergeCommit === null
+        ? null
+        : str(
+            at(object, ["potentialMergeCommit", "oid"]),
+            "potentialMergeCommit.oid",
+          ),
+    context,
+    headRepo,
+    url,
+    lifecycle: normalizeLifecycle(state, mergedAt),
+    isDraft: object.isDraft,
+    mergeability: normalizeMergeability(mergeable, mergeStateStatus),
+    approvalState: normalizeApprovalState(reviewDecision),
+    headRefOid: optionalStr(object.headRefOid, "pull request.headRefOid"),
+    headRefName: str(object.headRefName, "pull request.headRefName"),
+    baseRefName: str(object.baseRefName, "pull request.baseRefName"),
+    authorLogin:
+      author === null
+        ? null
+        : optionalLogin(author.login ?? null, "pull request.author.login"),
+    mergedAt,
   };
-}
-
-export function parsePullRequest(value: unknown): T.PullRequestFacts {
-  return parsePullRequestWithRawState(value).facts;
 }
 
 export function parseViewerLogin(value: unknown): string | null {
@@ -654,65 +662,112 @@ export function buildReviewThreads(
     });
 }
 
-export function mapRollupNode(value: unknown): T.Check | null {
+function checkKind(status: string, conclusion: string): T.Check["kind"] {
+  if (status !== "COMPLETED")
+    return [
+      "IN_PROGRESS",
+      "PENDING",
+      "QUEUED",
+      "REQUESTED",
+      "WAITING",
+    ].includes(status)
+      ? "pending"
+      : "unknown";
+  switch (conclusion) {
+    case "SUCCESS":
+      return "passed";
+    case "NEUTRAL":
+    case "SKIPPED":
+      return "skipped";
+    case "CANCELLED":
+      return "cancelled";
+    case "FAILURE":
+    case "TIMED_OUT":
+    case "STARTUP_FAILURE":
+    case "ACTION_REQUIRED":
+      return "failed";
+    default:
+      return "unknown";
+  }
+}
+
+export function mapRollupNode(value: unknown, sourceOid: string): T.Check {
   const obj = record(value, "rollup node");
-  const typename = str(obj.__typename, "rollup node.__typename");
-  if (typename === "CheckRun") {
-    const name = str(obj.name, "CheckRun.name");
-    const status =
-      typeof obj.status === "string" ? obj.status.toUpperCase() : "";
+  const type = str(obj.__typename, "rollup node.__typename");
+  const id = str(obj.id, "rollup node.id");
+  if (!id) missing("rollup node.id", id);
+  const common = {
+    id,
+    sourceOid,
+    requirement:
+      obj.isRequired === true
+        ? "required"
+        : obj.isRequired === false
+          ? "optional"
+          : "unknown",
+  } as const;
+  if (type === "CheckRun") {
+    const status = str(obj.status, "CheckRun.status").toUpperCase();
     const conclusion =
       typeof obj.conclusion === "string" ? obj.conclusion.toUpperCase() : "";
-    const title = typeof obj.title === "string" ? obj.title : null;
-    const link = typeof obj.detailsUrl === "string" ? obj.detailsUrl : "";
-    if (status !== "COMPLETED") {
-      return {
-        kind: "pending",
-        name,
-        reportedState: status || "PENDING",
-        title,
-        link,
-      };
-    }
-    if (conclusion === "SUCCESS") {
-      return { kind: "passed", name, reportedState: "SUCCESS", title, link };
-    }
-    if (conclusion === "NEUTRAL" || conclusion === "SKIPPED") {
-      return { kind: "skipped", name, reportedState: conclusion, title, link };
-    }
     return {
-      kind: "failed",
-      name,
-      reportedState: conclusion || "FAILURE",
-      title,
-      link,
+      ...common,
+      name: str(obj.name, "CheckRun.name"),
+      kind: checkKind(status, conclusion),
+      reportedState: status === "COMPLETED" ? conclusion || status : status,
+      link: typeof obj.detailsUrl === "string" ? obj.detailsUrl : "",
+      title: typeof obj.title === "string" ? obj.title : null,
     };
   }
-  if (typename === "StatusContext") {
-    const name = str(obj.context, "StatusContext.context");
-    const state = typeof obj.state === "string" ? obj.state.toUpperCase() : "";
-    const title = typeof obj.description === "string" ? obj.description : null;
-    const link = typeof obj.targetUrl === "string" ? obj.targetUrl : "";
-    if (state === "PENDING" || state === "EXPECTED") {
-      return { kind: "pending", name, reportedState: state, title, link };
-    }
-    if (state === "SUCCESS") {
-      return { kind: "passed", name, reportedState: "SUCCESS", title, link };
-    }
+  if (type === "StatusContext") {
+    const state = str(obj.state, "StatusContext.state").toUpperCase();
     return {
-      kind: "failed",
-      name,
-      reportedState: state || "FAILURE",
-      title,
-      link,
+      ...common,
+      name: str(obj.context, "StatusContext.context"),
+      kind:
+        state === "PENDING" || state === "EXPECTED"
+          ? "pending"
+          : state === "SUCCESS"
+            ? "passed"
+            : state === "FAILURE" || state === "ERROR"
+              ? "failed"
+              : "unknown",
+      reportedState: state,
+      link: typeof obj.targetUrl === "string" ? obj.targetUrl : "",
+      title: typeof obj.description === "string" ? obj.description : null,
     };
   }
-  return null;
+  return missing("rollup node.__typename", type);
+}
+
+function parseTotals(contexts: Record<string, unknown>) {
+  const total = nonNegativeInt(contexts.totalCount, "contexts.totalCount");
+  const runs = nonNegativeInt(contexts.checkRunCount, "contexts.checkRunCount");
+  const statuses = nonNegativeInt(
+    contexts.statusContextCount,
+    "contexts.statusContextCount",
+  );
+  if (total !== runs + statuses) missing("contexts.totalCount", total);
+  const counts: Record<string, number> = {};
+  for (const [field, prefix] of [
+    ["checkRunCountsByState", "CheckRun"],
+    ["statusContextCountsByState", "StatusContext"],
+  ]) {
+    if (contexts[field] === null)
+      return { total, runs, statuses, counts: null };
+    for (const item of list(contexts[field], field)) {
+      const row = record(item, field);
+      const count = nonNegativeInt(row.count, field);
+      if (count) counts[prefix + ":" + str(row.state, field)] = count;
+    }
+  }
+  return { total, runs, statuses, counts };
 }
 
 export function parseCheckRollupPage(
   value: unknown,
   allowNullRollup = true,
+  sourceOid = "",
 ): CheckRollupPage {
   checkGraphQlErrors(value);
   const commit = record(
@@ -721,7 +776,13 @@ export function parseCheckRollupPage(
   );
   if (commit.statusCheckRollup === null) {
     if (!allowNullRollup) missing("repository.object.statusCheckRollup", null);
-    return { headRollupState: null, checks: [], endCursor: null };
+    return {
+      headRollupState: null,
+      checks: [],
+      endCursor: null,
+      totals: null,
+      observed: {},
+    };
   }
   const rollup = record(
     commit.statusCheckRollup,
@@ -733,41 +794,64 @@ export function parseCheckRollupPage(
     "statusCheckRollup.state",
   );
   const contexts = record(rollup.contexts, "statusCheckRollup.contexts");
-  const checks = list(contexts.nodes, "contexts.nodes")
-    .map(mapRollupNode)
-    .filter((c): c is T.Check => c !== null);
+  const observed: Record<string, number> = {};
+  const checks = list(contexts.nodes, "contexts.nodes").map((node) => {
+    const check = mapRollupNode(node, sourceOid);
+    const key =
+      String(record(node, "node").__typename) + ":" + check.reportedState;
+    observed[key] = (observed[key] ?? 0) + 1;
+    return check;
+  });
   return {
     headRollupState,
+    totals: parseTotals(contexts),
+    observed,
     checks,
     endCursor: parseEndCursor(contexts.pageInfo, "contexts.pageInfo"),
   };
 }
 
-export function normalizeChecksSnapshot(args: {
-  readonly checks: readonly T.Check[];
-  readonly mergeStateStatus: GitHubMergeStateStatus | null;
-  readonly headRollupState: GitHubRollupState;
-}): T.ChecksSnapshot {
-  let rollupState: T.RollupState | null = null;
-  if (
-    args.mergeStateStatus === "BLOCKED" &&
-    (args.headRollupState === "ERROR" || args.headRollupState === "FAILURE")
-  ) {
-    rollupState = "rejected";
-  } else if (
-    args.headRollupState === "ERROR" ||
-    args.headRollupState === "FAILURE"
-  ) {
-    rollupState = "failed";
-  } else if (
-    args.headRollupState === "PENDING" ||
-    args.headRollupState === "EXPECTED"
-  ) {
-    rollupState = "pending";
-  } else if (args.headRollupState === "SUCCESS") {
-    rollupState = "clean";
+export function normalizeRollup(
+  state: GitHubRollupState,
+): T.RollupState | null {
+  switch (state) {
+    case "FAILURE":
+    case "ERROR":
+      return "failed";
+    case "EXPECTED":
+    case "PENDING":
+      return "pending";
+    case "SUCCESS":
+      return "clean";
+    case null:
+      return null;
   }
-  return { checks: args.checks, rollupState };
+}
+
+function combinePages(pages: readonly CheckRollupPage[]) {
+  const { totals, headRollupState: state } = pages[0];
+  const checks = pages.flatMap((p) => p.checks);
+  const changed = pages.some(
+    (p) => state !== p.headRollupState || !isDeepStrictEqual(totals, p.totals),
+  );
+  if (changed) return { state, checks, changing: true };
+  const observed: Record<string, number> = {};
+  for (const page of pages)
+    for (const [key, count] of Object.entries(page.observed))
+      observed[key] = (observed[key] ?? 0) + count;
+  const runs = Object.entries(observed).reduce(
+    (n, [k, v]) => (k.startsWith("CheckRun:") ? n + v : n),
+    0,
+  );
+  if (
+    checks.length !== (totals?.total ?? 0) ||
+    runs !== (totals?.runs ?? 0) ||
+    new Set(checks.map((c) => c.id)).size !== checks.length
+  )
+    missing("incomplete or duplicate check contexts", checks.length);
+  const inconsistent =
+    !!totals?.counts && !isDeepStrictEqual(observed, totals.counts);
+  return { state, checks, changing: false, inconsistent };
 }
 
 function graphqlArgs(
@@ -818,9 +902,6 @@ async function paginate<P extends { readonly endCursor: string | null }>(
   return pages;
 }
 
-const prCacheKey = (c: T.PrContext): string =>
-  `${c.host}/${c.owner}/${c.repo}#${c.number}`;
-
 export interface GhPrProviderDeps {
   readonly runJson?: (
     argv: readonly [string, ...string[]],
@@ -834,7 +915,6 @@ export class GhPrProvider implements T.PrProvider {
     timeoutMs?: number,
   ) => Promise<unknown>;
   private readonly viewerCache = new Map<string, string | null>();
-  private readonly mergeStateByPr = new Map<string, GitHubMergeStateStatus>();
 
   constructor(deps: GhPrProviderDeps = {}) {
     this.runJsonFn = deps.runJson ?? runJson;
@@ -852,14 +932,9 @@ export class GhPrProvider implements T.PrProvider {
       if (target.repo !== null) argv.push("-R", target.repo);
     }
     argv.push("--json", PR_VIEW_FIELDS);
-    const parsed = parsePullRequestWithRawState(
+    return parsePullRequest(
       await this.runJsonFn(argv, resolveTimeoutMs(options)),
     );
-    this.mergeStateByPr.set(
-      prCacheKey(parsed.facts.context),
-      parsed.mergeStateStatus,
-    );
-    return parsed.facts;
   }
 
   async reviewThreads(
@@ -887,13 +962,13 @@ export class GhPrProvider implements T.PrProvider {
     };
   }
 
-  async checks(
+  private async readSource(
     context: T.PrContext,
     headRefOid: string,
     options?: T.ReadOptions,
-  ): Promise<T.ChecksSnapshot> {
+  ) {
     const pages = await paginate(async (after) => {
-      const extra = ["-f", `oid=${headRefOid}`];
+      const extra = ["-f", `oid=${headRefOid}`, "-F", `pr=${context.number}`];
       if (after !== null) extra.push("-f", `after=${after}`);
       const timeoutMs = resolveTimeoutMs(options);
       return parseCheckRollupPage(
@@ -902,17 +977,93 @@ export class GhPrProvider implements T.PrProvider {
           timeoutMs,
         ),
         after === null,
+        headRefOid,
       );
     }, "contexts.pageInfo.endCursor");
-    const headRollupState = pages[pages.length - 1].headRollupState;
-    const checks = pages.flatMap((p) => p.checks);
-    const mergeStateStatus =
-      this.mergeStateByPr.get(prCacheKey(context)) ?? null;
-    return normalizeChecksSnapshot({
+    return combinePages(pages);
+  }
+
+  async checks(
+    context: T.PrContext,
+    headRefOid: string,
+    options?: T.ReadOptions,
+    comparisonOid?: string | null,
+  ): Promise<T.ChecksSnapshot> {
+    const head = await this.readSource(context, headRefOid, options);
+    const merge =
+      comparisonOid && comparisonOid !== headRefOid
+        ? await this.readSource(context, comparisonOid, options)
+        : null;
+    // A test merge with checks takes precedence for required checks. Continue
+    // monitoring HEAD apps without treating the same run twice as a blocker.
+    const useMerge = !!merge?.checks.length;
+    const primary = useMerge ? merge : head;
+    const checks = [...primary.checks];
+    if (useMerge) {
+      const ids = new Set(checks.map((c) => c.id));
+      for (const check of head.checks)
+        if (!ids.has(check.id))
+          checks.push({
+            ...check,
+            requirement:
+              check.requirement === "required" ? "optional" : check.requirement,
+          });
+    }
+    const sources = [
+      { oid: headRefOid, state: head.state, evaluated: !useMerge },
+    ];
+    if (merge && comparisonOid)
+      sources.push({
+        oid: comparisonOid,
+        state: merge.state,
+        evaluated: useMerge,
+      });
+    const unresolved = [head, merge].some(
+      (source) =>
+        source &&
+        normalizeRollup(source.state) === "failed" &&
+        !source.checks.some(
+          (c) =>
+            c.kind === "failed" ||
+            c.kind === "cancelled" ||
+            c.kind === "unknown",
+        ),
+    );
+    return {
+      sources,
       checks,
-      mergeStateStatus,
-      headRollupState,
-    });
+      rollupState: normalizeRollup(primary.state),
+      changing: head.changing || !!merge?.changing,
+      inconsistent: !!head.inconsistent || !!merge?.inconsistent || unresolved,
+    };
+  }
+
+  async confirm(
+    snapshot: Extract<T.PrSnapshot, { kind: "open" }>,
+    options?: T.ReadOptions,
+  ): Promise<boolean> {
+    const { context, facts } = snapshot;
+    if (!facts.headRefOid) return false;
+    const current = await this.checks(
+      context,
+      facts.headRefOid,
+      options,
+      facts.comparisonOid,
+    );
+    const byId = (checks: readonly T.Check[]) =>
+      new Map(checks.map((c) => [c.id, c]));
+    if (
+      !isDeepStrictEqual(
+        { ...current, checks: byId(current.checks) },
+        { ...snapshot.checks, checks: byId(snapshot.checks.checks) },
+      )
+    )
+      return false;
+    const latest = await this.pullRequest(
+      { kind: "context", context },
+      options,
+    );
+    return isDeepStrictEqual(latest, facts);
   }
 
   async viewerLogin(

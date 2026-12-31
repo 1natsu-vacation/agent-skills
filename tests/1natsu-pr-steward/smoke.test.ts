@@ -40,7 +40,7 @@ if (args[0] === "pr" && args[1] === "view") {
     mergeable: scenario === "conflict" ? "CONFLICTING" : "MERGEABLE",
     mergeStateStatus: scenario === "conflict" ? "DIRTY" : scenario === "draft" ? "DRAFT" : "CLEAN",
     reviewDecision: "",
-    headRefOid: "deadbeef1234",
+    baseRefOid:"base",potentialMergeCommit:null,headRefOid: "deadbeef1234",
     headRefName: "feat/cjs-smoke",
     baseRefName: "main",
     author: { login: "alice", is_bot: false },
@@ -123,9 +123,9 @@ if (args[0] === "api" && args[1] === "graphql") {
           object: {
             statusCheckRollup: {
               state: rollupState,
-              contexts: {
+              contexts: { totalCount:1,checkRunCount:1,statusContextCount:0,checkRunCountsByState:null,statusContextCountsByState:null,
                 pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [{ __typename: "CheckRun", name: "ci", status: checkStatus, conclusion, detailsUrl: "https://github.com/owner/repo/runs/1", title: "OK" }],
+                nodes: [{ __typename: "CheckRun",id:"c",isRequired:false, name: "ci", status: checkStatus, conclusion, detailsUrl: "https://github.com/owner/repo/runs/1", title: "OK" }],
               },
             },
           },
@@ -202,7 +202,7 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         expect(once.status).toBe(0);
         const onceJson = JSON.parse(once.stdout);
         expect(onceJson).toMatchObject({
-          schemaVersion: 2,
+          schemaVersion: 3,
           kind: "READY",
           mode: "once",
           terminal: true,
@@ -217,7 +217,7 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
         const onceWaiting = run(["--once", "--pr", "76"], "always-pending");
         expect(onceWaiting.status).toBe(6);
         expect(JSON.parse(onceWaiting.stdout)).toMatchObject({
-          schemaVersion: 2,
+          schemaVersion: 3,
           kind: "WAITING",
           mode: "once",
           terminal: true,
@@ -252,7 +252,7 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(readFileSync(stateFile, "utf8")).toBe("3");
+        expect(readFileSync(stateFile, "utf8")).toBe("4");
         expect(events.map((e) => [e.sequence, e.kind])).toEqual([
           [1, "WAITING"],
           [2, "READY"],

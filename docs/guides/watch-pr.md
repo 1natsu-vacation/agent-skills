@@ -15,7 +15,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --once
 # PR 番号と人間向けの出力表示を指定して確認
 bun skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --once --pr 76 --pretty
 
-# マージ準備完了または要対応・人手判断まで継続監視（既定は --watch）
+# 監視完了または要対応・人手判断まで継続監視（既定は --watch）
 node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76
 
 # 別リポジトリの PR を監視（-R / --repo 指定時は --pr が必須）
@@ -50,7 +50,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 | `watch-pr` のトラック | GitHub PR 画面で対応する場所                             | 主な状態の意味                                                                               |
 | --------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `Git`                 | マージボックスのコンフリクト・ベース遅れ・ルール保護表示 | `clean` / `conflicts` / `behind` / `computing` / `blocked`                                   |
-| `Checks`              | Checks タブ・ステータスチェックの成否と進行状況          | `clean` / `pending` / `failing` / `rejected`（ブランチ保護等による拒否）                     |
+| `Checks`              | Checks タブ・ステータスチェックの成否と進行状況          | `all` / `pending` / `failed` / `cancelled` / `skipped` / `unknown`                           |
 | `Comments`            | Files changed 等の未解決インラインレビュースレッド       | `clear` / `actionable`（要対応あり）/ `awaiting-resolution`（PR 作成者が返信済みで解決待ち） |
 | `Approvals`           | Reviewers 欄の承認ステータス                             | `approved` / `none` / `review-required` / `changes-requested`                                |
 
@@ -60,9 +60,19 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 1. **対象適格性のチェック**: 他者作成 PR や `--allow-draft` なしの `Draft PR` は、`NEEDS_HUMAN` を返して自律編集を止める（各トラックの現状はそのまま同梱して出力する）。
 2. **計算中の誤報防止**: プッシュ直後などで GitHub 側のマージ可否計算が終わっていない間は、チェックが 0 件でも `READY` にせず待機する。
-3. **失敗の即時報告**: コンフリクト・ベース遅れ・要対応コメント・チェック失敗が見つかれば、他のチェックが実行中でも待たずに `ACTION_REQUIRED` を返す。
+3. **失敗の即時報告**: コンフリクト・ベース遅れ・要対応コメント・必須チェックの失敗が見つかれば、他のチェックが実行中でも待たずに `ACTION_REQUIRED` を返す。
 4. **未解決 Bot スレッドの安全停止**: PR 作成者が返信済みの Bot スレッドは要対応から外し、チェック完了後も未解決なら `NEEDS_HUMAN` で終了する。このとき `SKIPPED` / `NEUTRAL` のチェック（Bot 以外を含む）が 1 件以上あれば `comments:unverified-bot-threads`、なければ `comments:awaiting-resolution` を返す。
 5. **エラー時の振る舞い**: 認証切れや PR 不在などの恒久エラーは即座に終了コード `7` で止まり、ネットワークやレート制限などの一時エラーは `--watch` 中にバックオフで自動再試行する。
+
+## v2 から v3 へ移行する
+
+JSON の `schemaVersion` は `3` です。`checks.status` や `checks:rejected` で分岐している場合は、次の項目を使ってください。
+
+**監視の終了**は `terminal` と `kind` で判断します。非必須の失敗・キャンセルや必須のキャンセルがあっても、別のチェックが進行中なら待ちます。必須の失敗や要対応コメントは先に返します。
+
+**チェックの内訳**は `tracks.checks` の各一覧で確認します。`requirement` が `required` のキャンセルが残ると、監視完了後は `NEEDS_HUMAN` です。未知の結果や必須性が不明な異常も人手確認の対象です。
+
+**マージ可否**は `tracks.git.mergeGate` で確認します。たとえば非必須のスキャンがキャンセルされ、Bot が成功すれば、他の条件を満たすと `READY` と `cancelled` の両方を返します。`--allow-draft` の Draft は監視完了後もマージできません。
 
 ## 終了コード早見表
 
@@ -70,8 +80,8 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 | 終了コード | 判定（`kind`）      | 意味                                                                                |
 | ---------- | ------------------- | ----------------------------------------------------------------------------------- |
-| `0`        | `READY` / `MERGED`  | マージ準備完了または `Merged PR`（`--help` 含む）                                   |
-| `2`        | `ACTION_REQUIRED`   | コンフリクト、ベース遅れ、要対応インラインスレッド、チェック失敗あり                |
+| `0`        | `READY` / `MERGED`  | 監視完了または `Merged PR`（`--help` 含む）                                         |
+| `2`        | `ACTION_REQUIRED`   | コンフリクト、ベース遅れ、要対応インラインスレッド、必須チェックの失敗あり          |
 | `3`        | `NEEDS_HUMAN`       | 他者 PR、`Draft PR`、解決待ち・未検証 Bot スレッド、承認待ち / 修正要求、保護ルール |
 | `4`        | `CLOSED`            | 未マージの `Closed PR`                                                              |
 | `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過                                                       |

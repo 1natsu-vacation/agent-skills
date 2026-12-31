@@ -6,7 +6,7 @@ import {
   isBotAuthor,
   isPermanentGhError,
   mapRollupNode,
-  normalizeChecksSnapshot,
+  normalizeRollup,
   parseCheckRollupPage,
   parsePrUrl,
   parsePullRequest,
@@ -16,7 +16,7 @@ import {
   runJson,
 } from "../../skills/1natsu-pr-steward/scripts/watch-pr/adapters/github.mts";
 import { WatcherQueryError } from "../../skills/1natsu-pr-steward/scripts/watch-pr/types.mts";
-import { defaultContext, passingCheck } from "./fakes.test-helper.ts";
+import { defaultContext } from "./fakes.test-helper.ts";
 
 function rawThread(overrides: Partial<RawReviewThread> = {}): RawReviewThread {
   const firstComment =
@@ -54,6 +54,8 @@ describe("PR URL & PullRequestFacts normalization", () => {
     mergeStateStatus: "CLEAN",
     reviewDecision: "",
     headRefOid: "deadbeef",
+    baseRefOid: "base",
+    potentialMergeCommit: null,
     headRefName: "feat/x",
     baseRefName: "main",
     author: { login: "1natsu172", is_bot: false },
@@ -237,65 +239,13 @@ describe("PR URL & PullRequestFacts normalization", () => {
   });
 });
 
-describe("mergeStateStatus x headRollupState normalization", () => {
-  it("maps BLOCKED x ERROR/FAILURE to rejected while keeping BLOCKED x non-error non-rejected", () => {
-    expect(
-      normalizeChecksSnapshot({
-        checks: [passingCheck()],
-        mergeStateStatus: "BLOCKED",
-        headRollupState: "FAILURE",
-      }).rollupState,
-    ).toBe("rejected");
-    expect(
-      normalizeChecksSnapshot({
-        checks: [passingCheck()],
-        mergeStateStatus: "BLOCKED",
-        headRollupState: "ERROR",
-      }).rollupState,
-    ).toBe("rejected");
-    expect(
-      normalizeChecksSnapshot({
-        checks: [],
-        mergeStateStatus: "BLOCKED",
-        headRollupState: "PENDING",
-      }).rollupState,
-    ).toBe("pending");
-    expect(
-      normalizeChecksSnapshot({
-        checks: [],
-        mergeStateStatus: "BLOCKED",
-        headRollupState: "EXPECTED",
-      }).rollupState,
-    ).toBe("pending");
-    expect(
-      normalizeChecksSnapshot({
-        checks: [passingCheck()],
-        mergeStateStatus: "BLOCKED",
-        headRollupState: "SUCCESS",
-      }).rollupState,
-    ).toBe("clean");
-    expect(
-      normalizeChecksSnapshot({
-        checks: [],
-        mergeStateStatus: "BLOCKED",
-        headRollupState: null,
-      }).rollupState,
-    ).toBeNull();
-    expect(
-      normalizeChecksSnapshot({
-        checks: [],
-        mergeStateStatus: "UNSTABLE",
-        headRollupState: "FAILURE",
-      }).rollupState,
-    ).toBe("failed");
-    expect(
-      normalizeChecksSnapshot({
-        checks: [passingCheck()],
-        mergeStateStatus: "CLEAN",
-        headRollupState: "SUCCESS",
-      }).rollupState,
-    ).toBe("clean");
-  });
+it("does not derive a rejection from the git track", () => {
+  expect(normalizeRollup("FAILURE")).toBe("failed");
+  expect(normalizeRollup("ERROR")).toBe("failed");
+  expect(normalizeRollup("PENDING")).toBe("pending");
+  expect(normalizeRollup("EXPECTED")).toBe("pending");
+  expect(normalizeRollup("SUCCESS")).toBe("clean");
+  expect(normalizeRollup(null)).toBeNull();
 });
 
 describe("isBotAuthor and 10-case awaitingResolution truth table", () => {
@@ -501,7 +451,7 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
     expect(transientCalls).toBe(2);
   });
 
-  it("links pullRequest mergeStateStatus=BLOCKED to checks rollupState=rejected", async () => {
+  it("keeps BLOCKED independent from aggregate failure", async () => {
     const ctx = defaultContext(76);
     const provider = new GhPrProvider({
       runJson: async (argv) => {
@@ -515,6 +465,8 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
             mergeStateStatus: "BLOCKED",
             reviewDecision: "APPROVED",
             headRefOid: "deadbeef",
+            baseRefOid: "base",
+            potentialMergeCommit: null,
             headRefName: "feat/x",
             baseRefName: "main",
             author: { login: "alice" },
@@ -528,6 +480,11 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
                 statusCheckRollup: {
                   state: "FAILURE",
                   contexts: {
+                    totalCount: 0,
+                    checkRunCount: 0,
+                    statusContextCount: 0,
+                    checkRunCountsByState: null,
+                    statusContextCountsByState: null,
                     pageInfo: { hasNextPage: false, endCursor: null },
                     nodes: [],
                   },
@@ -545,7 +502,7 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
     });
     expect(facts.mergeability).toBe("blocked");
     const checks = await provider.checks(ctx, "deadbeef");
-    expect(checks.rollupState).toBe("rejected");
+    expect(checks.rollupState).toBe("failed");
   });
 
   it("passes --hostname to all gh api calls including github.com", async () => {
@@ -564,6 +521,8 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
             mergeStateStatus: "CLEAN",
             reviewDecision: null,
             headRefOid: "deadbeef",
+            baseRefOid: "base",
+            potentialMergeCommit: null,
             headRefName: "feat/x",
             baseRefName: "main",
             author: { login: "alice" },
@@ -672,6 +631,11 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
                 statusCheckRollup: {
                   state: "SUCCESS",
                   contexts: {
+                    totalCount: 0,
+                    checkRunCount: 0,
+                    statusContextCount: 0,
+                    checkRunCountsByState: null,
+                    statusContextCountsByState: null,
                     pageInfo: { hasNextPage: true, endCursor: "c1" },
                     nodes: [],
                   },
@@ -691,6 +655,8 @@ describe("GhPrProvider viewerLogin caching & error handling", () => {
   });
 });
 
+const mapNode = (v: Record<string, unknown>) =>
+  mapRollupNode({ id: "c", ...v }, "sha");
 describe("GraphQL thread & rollup parsing and pagination", () => {
   it("parses review threads with reviewCount and issueCommentCount", () => {
     const page = parseReviewThreadPage({
@@ -744,7 +710,7 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
 
   it("maps CheckRun and StatusContext fail-closed while preserving NEUTRAL/SKIPPED title", () => {
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "CheckRun",
         name: "test",
         status: "IN_PROGRESS",
@@ -752,7 +718,7 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
       }),
     ).toMatchObject({ kind: "pending" });
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "CheckRun",
         name: "test",
         status: "COMPLETED",
@@ -760,14 +726,14 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
       }),
     ).toMatchObject({ kind: "passed" });
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "CheckRun",
         name: "CodeRabbit",
         status: "COMPLETED",
         conclusion: "NEUTRAL",
         title: "Rate limit exceeded",
       }),
-    ).toEqual({
+    ).toMatchObject({
       kind: "skipped",
       name: "CodeRabbit",
       reportedState: "NEUTRAL",
@@ -775,7 +741,7 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
       link: "",
     });
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "CheckRun",
         name: "lint",
         status: "COMPLETED",
@@ -784,7 +750,7 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
       }),
     ).toMatchObject({ kind: "skipped", reportedState: "SKIPPED" });
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "CheckRun",
         name: "gate",
         status: "COMPLETED",
@@ -792,15 +758,15 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
       }),
     ).toMatchObject({ kind: "failed", reportedState: "ACTION_REQUIRED" });
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "CheckRun",
         name: "new",
         status: "COMPLETED",
         conclusion: "FUTURE_VALUE",
       }),
-    ).toMatchObject({ kind: "failed", reportedState: "FUTURE_VALUE" });
+    ).toMatchObject({ kind: "unknown", reportedState: "FUTURE_VALUE" });
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "StatusContext",
         context: "ci",
         state: "EXPECTED",
@@ -812,13 +778,15 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
       title: "waiting",
     });
     expect(
-      mapRollupNode({
+      mapNode({
         __typename: "StatusContext",
         context: "ci",
         state: "ERROR",
       }),
     ).toMatchObject({ kind: "failed", reportedState: "ERROR" });
-    expect(mapRollupNode({ __typename: "FutureNode" })).toBeNull();
+    expect(() => mapNode({ __typename: "FutureNode" })).toThrow(
+      WatcherQueryError,
+    );
   });
 
   it("treats null statusCheckRollup as clean zero-CI on page 1 and rejects null on continuation pages or null commit", () => {
@@ -829,6 +797,8 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
       ),
     ).toEqual({
       headRollupState: null,
+      totals: null,
+      observed: {},
       checks: [],
       endCursor: null,
     });
@@ -841,9 +811,11 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
     expect(() =>
       parseCheckRollupPage({ data: { repository: { object: null } } }),
     ).toThrow(WatcherQueryError);
-    expect(() => mapRollupNode({ name: "broken" })).toThrow(WatcherQueryError);
-    expect(() => mapRollupNode({ __typename: 123 })).toThrow(WatcherQueryError);
-    expect(mapRollupNode({ __typename: "WorkflowRun" })).toBeNull();
+    expect(() => mapNode({ name: "broken" })).toThrow(WatcherQueryError);
+    expect(() => mapNode({ __typename: 123 })).toThrow(WatcherQueryError);
+    expect(() => mapNode({ __typename: "WorkflowRun" })).toThrow(
+      WatcherQueryError,
+    );
   });
 
   it("classifies GraphQL errors into permanent vs transient", () => {
@@ -922,6 +894,11 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
                 statusCheckRollup: {
                   state: "SUCCESS",
                   contexts: {
+                    totalCount: 2,
+                    checkRunCount: 2,
+                    statusContextCount: 0,
+                    checkRunCountsByState: null,
+                    statusContextCountsByState: null,
                     pageInfo:
                       checkCall === 1
                         ? { hasNextPage: true, endCursor: "r1" }
@@ -929,6 +906,7 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
                     nodes: [
                       {
                         __typename: "CheckRun",
+                        id: String(checkCall),
                         name: checkCall === 1 ? "a" : "b",
                         status: "COMPLETED",
                         conclusion: "SUCCESS",
@@ -955,6 +933,11 @@ describe("GraphQL thread & rollup parsing and pagination", () => {
               statusCheckRollup: {
                 state: "SUCCESS",
                 contexts: {
+                  totalCount: 0,
+                  checkRunCount: 0,
+                  statusContextCount: 0,
+                  checkRunCountsByState: null,
+                  statusContextCountsByState: null,
                   pageInfo: { hasNextPage: true, endCursor: "same" },
                   nodes: [],
                 },
@@ -1053,4 +1036,125 @@ describe("error classification and subprocess execution", () => {
       }
     }
   });
+});
+
+function checkPage(
+  nodes: unknown[],
+  totalCount: number,
+  endCursor: string | null = null,
+  state = "FAILURE",
+) {
+  return {
+    data: {
+      repository: {
+        object: {
+          statusCheckRollup: {
+            state,
+            contexts: {
+              nodes,
+              totalCount,
+              checkRunCount: totalCount,
+              statusContextCount: 0,
+              checkRunCountsByState: null,
+              statusContextCountsByState: null,
+              pageInfo: { hasNextPage: endCursor !== null, endCursor },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function runNode(
+  id: number,
+  conclusion: string | null = "SUCCESS",
+  isRequired = false,
+) {
+  return {
+    __typename: "CheckRun",
+    id: String(id),
+    name: "same name",
+    isRequired,
+    status: conclusion ? "COMPLETED" : "IN_PROGRESS",
+    conclusion,
+  };
+}
+
+it("reads all pages without deduplicating names or depending on order", async () => {
+  for (const n of [0, 1, 2, 10, 99, 100, 101, 251, 10001]) {
+    const nodes = Array.from({ length: n }, (_, i) =>
+      runNode(i, i === 0 ? "CANCELLED" : i === n - 1 ? null : "SUCCESS"),
+    );
+    for (const ordered of [nodes, [...nodes].reverse()]) {
+      const provider = new GhPrProvider({
+        runJson: async (argv) => {
+          const offset = Number(
+            argv.find((x) => x.startsWith("after="))?.slice(6) ?? 0,
+          );
+          return checkPage(
+            ordered.slice(offset, offset + 100),
+            n,
+            offset + 100 < n ? String(offset + 100) : null,
+            n ? "FAILURE" : "SUCCESS",
+          );
+        },
+      });
+      const result = await provider.checks(defaultContext(), "head");
+      expect(result.checks).toHaveLength(n);
+      expect(result.checks.filter((c) => c.kind === "cancelled")).toHaveLength(
+        n > 0 ? 1 : 0,
+      );
+      expect(result.checks.filter((c) => c.kind === "pending")).toHaveLength(
+        n > 1 ? 1 : 0,
+      );
+      expect(result.changing).toBe(false);
+    }
+  }
+});
+
+it("observes head apps but evaluates required checks on the test merge when present", async () => {
+  const provider = new GhPrProvider({
+    runJson: async (argv) =>
+      argv.includes("oid=merge")
+        ? checkPage([runNode(1), runNode(3, "FAILURE", true)], 2)
+        : checkPage(
+            [runNode(1), runNode(2, null), runNode(4, "CANCELLED", true)],
+            3,
+          ),
+  });
+  const result = await provider.checks(
+    defaultContext(),
+    "head",
+    undefined,
+    "merge",
+  );
+  expect(result.checks).toHaveLength(4);
+  expect(result.checks.find((c) => c.id === "3")).toMatchObject({
+    kind: "failed",
+    sourceOid: "merge",
+    requirement: "required",
+  });
+  expect(result.checks.find((c) => c.id === "2")).toMatchObject({
+    kind: "pending",
+    sourceOid: "head",
+  });
+  expect(result.checks.find((c) => c.id === "4")?.requirement).toBe("optional");
+});
+it("rejects incomplete or duplicate pages and recognizes normal progress", async () => {
+  for (const nodes of [[runNode(1)], [runNode(1), runNode(1)]]) {
+    const provider = new GhPrProvider({
+      runJson: async () => checkPage(nodes, 2),
+    });
+    await expect(
+      provider.checks(defaultContext(), "sha"),
+    ).rejects.toBeInstanceOf(WatcherQueryError);
+  }
+  const provider = new GhPrProvider({
+    runJson: async (argv) =>
+      argv.includes("after=next")
+        ? checkPage([runNode(2)], 2, null, "SUCCESS")
+        : checkPage([runNode(1, null)], 2, "next", "PENDING"),
+  });
+  expect((await provider.checks(defaultContext(), "sha")).changing).toBe(true);
 });

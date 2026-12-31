@@ -57,6 +57,9 @@ export interface PullRequestFacts {
   readonly lifecycle: PrLifecycle;
   readonly isDraft: boolean;
   readonly mergeability: Mergeability;
+  readonly reportedMergeState: string;
+  readonly baseRefOid: string | null;
+  readonly comparisonOid: string | null;
   readonly approvalState: ApprovalState;
   readonly headRefOid: string | null;
   readonly headRefName: string;
@@ -91,7 +94,11 @@ export interface ReviewThreadsSnapshot {
   readonly issueCommentCount: number;
 }
 
+export type Requirement = "required" | "optional" | "unknown";
 interface CheckDetails {
+  readonly id: string;
+  readonly sourceOid: string;
+  readonly requirement: Requirement;
   readonly name: string;
   readonly reportedState: string;
   readonly title: string | null;
@@ -101,6 +108,8 @@ interface CheckDetails {
 export type Check =
   | (CheckDetails & { readonly kind: "passed" })
   | (CheckDetails & { readonly kind: "skipped" })
+  | (CheckDetails & { readonly kind: "cancelled" })
+  | (CheckDetails & { readonly kind: "unknown" })
   | (CheckDetails & { readonly kind: "failed" })
   | (CheckDetails & { readonly kind: "pending" });
 
@@ -109,9 +118,19 @@ export type SkippedCheck = Extract<Check, { readonly kind: "skipped" }>;
 export type FailedCheck = Extract<Check, { readonly kind: "failed" }>;
 export type PendingCheck = Extract<Check, { readonly kind: "pending" }>;
 
-export type RollupState = "clean" | "pending" | "failed" | "rejected";
+export type CancelledCheck = Extract<Check, { readonly kind: "cancelled" }>;
+export type UnknownCheck = Extract<Check, { readonly kind: "unknown" }>;
+export type RollupState = "clean" | "pending" | "failed";
+export interface CheckSource {
+  readonly oid: string;
+  readonly state: string | null;
+  readonly evaluated: boolean;
+}
 
 export interface ChecksSnapshot {
+  readonly sources?: readonly CheckSource[];
+  readonly changing?: boolean;
+  readonly inconsistent?: boolean;
   readonly checks: readonly Check[];
   readonly rollupState: RollupState | null;
 }
@@ -135,7 +154,12 @@ export interface PrProvider {
     context: PrContext,
     headRefOid: string,
     options?: ReadOptions,
+    comparisonOid?: string | null,
   ): Promise<ChecksSnapshot>;
+  confirm?(
+    snapshot: Extract<PrSnapshot, { kind: "open" }>,
+    options?: ReadOptions,
+  ): Promise<boolean>;
   viewerLogin(host: string, options?: ReadOptions): Promise<string | null>;
 }
 
@@ -156,39 +180,36 @@ export type EligibilityTrack =
 
 export interface GitTrack {
   readonly status: Mergeability;
+  readonly reportedState: string;
+  readonly mergeGate: "allowed" | "blocked" | "unknown";
 }
 
-interface ChecksTrackBase {
+export interface ChecksTrack {
   readonly all: readonly Check[];
   readonly skipped: readonly SkippedCheck[];
+  readonly failed: readonly FailedCheck[];
+  readonly cancelled: readonly CancelledCheck[];
+  readonly pending: readonly PendingCheck[];
+  readonly unknown: readonly UnknownCheck[];
+  readonly sources: readonly CheckSource[];
+  readonly rollupState: RollupState | null;
+  readonly inconsistent: boolean;
+  readonly changing: boolean;
 }
 
-export type ChecksClean = ChecksTrackBase & {
-  readonly status: "clean";
-  readonly failed: readonly [];
+type OptionalIssue = (FailedCheck | CancelledCheck) & {
+  readonly requirement: "optional";
+};
+export interface ReadyChecks extends ChecksTrack {
+  readonly all: readonly (PassedCheck | SkippedCheck | OptionalIssue)[];
+  readonly failed: readonly (FailedCheck & OptionalIssue)[];
+  readonly cancelled: readonly (CancelledCheck & OptionalIssue)[];
   readonly pending: readonly [];
-};
-
-export type ChecksPending = ChecksTrackBase & {
-  readonly status: "pending";
-  readonly failed: readonly [];
-  readonly pending: readonly PendingCheck[];
-};
-
-export type ChecksFailing = ChecksTrackBase & {
-  readonly status: "failing";
-  readonly failed: readonly FailedCheck[];
-  readonly pending: readonly PendingCheck[];
-};
-
-export type ChecksRejected = ChecksTrackBase & {
-  readonly status: "rejected";
-  readonly failed: readonly FailedCheck[];
-  readonly pending: readonly PendingCheck[];
-};
-
-export type ChecksTrack =
-  ChecksClean | ChecksPending | ChecksFailing | ChecksRejected;
+  readonly unknown: readonly [];
+  readonly rollupState: "clean" | "failed" | null;
+  readonly inconsistent: false;
+  readonly changing: false;
+}
 
 export type CommentsClear = {
   readonly status: "clear";
@@ -229,8 +250,8 @@ export interface ReadyTracks {
     readonly viewerLogin: string;
     readonly draft: "ready" | "draft-allowed";
   };
-  readonly git: { readonly status: "clean" };
-  readonly checks: ChecksClean;
+  readonly git: GitTrack & { readonly status: "clean" };
+  readonly checks: ReadyChecks;
   readonly comments: {
     readonly status: "clear";
     readonly actionable: readonly [];
@@ -239,14 +260,11 @@ export interface ReadyTracks {
   readonly approvals: { readonly status: "approved" | "none" };
 }
 
-export type WaitingReason = "git:computing" | "checks:pending";
+export type WaitingReason =
+  "git:computing" | "checks:pending" | "snapshot:changing";
 
 export type ActionReason =
-  | "git:conflicts"
-  | "git:behind"
-  | "comments:actionable"
-  | "checks:failing"
-  | "checks:rejected";
+  "git:conflicts" | "git:behind" | "comments:actionable" | "checks:failing";
 
 export type HumanReason =
   | "eligibility:not-pr-author"
@@ -255,6 +273,8 @@ export type HumanReason =
   | "comments:unverified-bot-threads"
   | "approvals:review-required"
   | "approvals:changes-requested"
+  | "checks:cancelled"
+  | "checks:unverified"
   | "git:blocked";
 
 export type PrReason =
@@ -393,7 +413,7 @@ export class WatcherQueryError extends Error {
 export type WatchMode = "once" | "watch";
 
 interface EventBase<K extends string, M extends WatchMode = WatchMode> {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   readonly sequence: number;
   readonly observedAt: string;
   readonly mode: M;
