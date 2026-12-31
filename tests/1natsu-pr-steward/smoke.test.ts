@@ -111,7 +111,7 @@ if (args[0] === "api" && args[1] === "graphql") {
         ? Number(fs.readFileSync(${JSON.stringify(stateFile)}, "utf8"))
         : 0;
       fs.writeFileSync(${JSON.stringify(stateFile)}, String(count + 1));
-      if (count === 0 || scenario === "always-pending") {
+      if (count < 2 || scenario === "always-pending") {
         checkStatus = "IN_PROGRESS";
         conclusion = null;
         rollupState = "PENDING";
@@ -252,7 +252,11 @@ describe("isolated CommonJS package smoke (Node & Bun)", () => {
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(events.map((e) => e.kind)).toEqual(["WAITING", "READY"]);
+        expect(readFileSync(stateFile, "utf8")).toBe("3");
+        expect(events.map((e) => [e.sequence, e.kind])).toEqual([
+          [1, "WAITING"],
+          [2, "READY"],
+        ]);
         expect(
           readCalls(logFile).filter((a) => a[0] === "api" && a[1] === "user"),
         ).toHaveLength(1);
