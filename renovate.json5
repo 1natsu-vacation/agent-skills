@@ -1,4 +1,4 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["github>1natsu-vacation/renovate-config"],
+  extends: ["github>1natsu-vacation/renovate-config:default.json5"],
 }
