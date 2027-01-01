@@ -34,51 +34,16 @@ const defaultPolling: PollingOptions = {
 };
 
 describe("pure track builders", () => {
-  it("builds ChecksTrack with fail-fast on failed/rejected and preserves pending/skipped", () => {
-    expect(buildChecksTrack({ checks: [], rollupState: null })).toEqual({
-      status: "clean",
-      all: [],
-      failed: [],
-      pending: [],
-      skipped: [],
-    });
-    expect(
-      buildChecksTrack({ checks: [skippedCheck()], rollupState: "clean" })
-        .status,
-    ).toBe("clean");
-
-    const pendingOnly = buildChecksTrack({
-      checks: [],
+  it("keeps all simultaneous outcomes independent of the rollup", () => {
+    const track = buildChecksTrack({
+      checks: [passingCheck(), failedCheck(), skippedCheck(), pendingCheck()],
       rollupState: "pending",
     });
-    expect(pendingOnly).toEqual({
-      status: "pending",
-      all: [],
-      failed: [],
-      pending: [],
-      skipped: [],
-    });
-
-    const failFast = buildChecksTrack({
-      checks: [
-        passingCheck(),
-        failedCheck("unit"),
-        pendingCheck("e2e"),
-        skippedCheck("lint"),
-      ],
-      rollupState: "pending",
-    });
-    expect(failFast.status).toBe("failing");
-    expect(failFast.failed).toHaveLength(1);
-    expect(failFast.pending).toHaveLength(1);
-    expect(failFast.skipped).toHaveLength(1);
-
-    const rejected = buildChecksTrack({
-      checks: [pendingCheck("e2e")],
-      rollupState: "rejected",
-    });
-    expect(rejected.status).toBe("rejected");
-    expect(rejected.pending).toHaveLength(1);
+    expect(track.rollupState).toBe("pending");
+    expect(track.all).toHaveLength(4);
+    expect(track.failed).toHaveLength(1);
+    expect(track.pending).toHaveLength(1);
+    expect(track.skipped).toHaveLength(1);
   });
 
   it("builds CommentsTrack cleanly across clear, actionable, awaiting-resolution, and mixed", () => {
@@ -110,6 +75,9 @@ describe("pure track builders", () => {
       lifecycle: "open" as const,
       isDraft: false,
       mergeability: "clean" as const,
+      reportedMergeState: "clear",
+      baseRefOid: "base",
+      comparisonOid: null,
       approvalState: "approved" as const,
       headRefOid: "sha1",
       headRefName: "feat/a",
@@ -343,7 +311,7 @@ describe("readSnapshot & evaluatePr", () => {
     expect(r1.reasons).toEqual(["comments:actionable"]);
     if (r1.outcome === "ACTION_REQUIRED") {
       expect(r1.tracks.approvals.status).toBe("review-required");
-      expect(r1.tracks.checks.status).toBe("clean");
+      expect(r1.tracks.checks.failed).toHaveLength(0);
       expect(r1.tracks.comments.actionable).toHaveLength(1);
     }
 
@@ -359,7 +327,7 @@ describe("readSnapshot & evaluatePr", () => {
     expect(r2.outcome).toBe("ACTION_REQUIRED");
     expect(r2.reasons).toEqual(["git:conflicts"]);
     if (r2.outcome === "ACTION_REQUIRED") {
-      expect(r2.tracks.checks.status).toBe("clean");
+      expect(r2.tracks.checks.failed).toHaveLength(0);
       expect(r2.tracks.approvals.status).toBe("approved");
     }
 
@@ -380,18 +348,18 @@ describe("readSnapshot & evaluatePr", () => {
       "checks:failing",
     ]);
 
-    // Blocked git + rejected rollup -> ACTION_REQUIRED (checks:rejected), NOT git:blocked
+    // Unexplained aggregate failure must not manufacture a fixable check.
     const rejectedCheck = await readSnapshot({
       provider: fakeProvider({
         facts: { mergeability: "blocked" },
         checks: [passingCheck()],
-        rollupState: "rejected",
+        rollupState: "failed",
       }),
       target,
     });
     const r4 = evaluatePr(rejectedCheck);
-    expect(r4.outcome).toBe("ACTION_REQUIRED");
-    expect(r4.reasons).toEqual(["checks:rejected"]);
+    expect(r4.outcome).toBe("NEEDS_HUMAN");
+    expect(r4.reasons).toEqual(["checks:unverified", "git:blocked"]);
 
     // Blocked git + clean checks + review-required -> NEEDS_HUMAN with all post-check gate reasons
     const multiHuman = await readSnapshot({
@@ -562,7 +530,7 @@ describe("readSnapshot & evaluatePr", () => {
     ]);
     if (res.outcome === "NEEDS_HUMAN") {
       expect(res.tracks.git.status).toBe("conflicts");
-      expect(res.tracks.checks.status).toBe("failing");
+      expect(res.tracks.checks.failed).toHaveLength(1);
       expect(res.tracks.comments.status).toBe("actionable");
       expect(res.tracks.approvals.status).toBe("review-required");
     }
@@ -596,7 +564,7 @@ describe("runOnce, runWatch, retries, and deadline", () => {
       allowDraft: false,
     });
     expect(ok).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       kind: "READY",
       mode: "once",
       terminal: true,
@@ -615,13 +583,13 @@ describe("runOnce, runWatch, retries, and deadline", () => {
       allowDraft: false,
     });
     expect(waitingOnce).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       kind: "WAITING",
       mode: "once",
       terminal: true,
       exitCode: 6,
       reasons: ["checks:pending"],
-      tracks: { checks: { status: "pending" } },
+      tracks: { checks: { rollupState: "pending" } },
     });
 
     const mergedOnce = await runOnce({
@@ -703,7 +671,7 @@ describe("runOnce, runWatch, retries, and deadline", () => {
       allowDraft: false,
     });
     expect(err).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       kind: "ERROR",
       exitCode: 7,
       failures: 1,
@@ -773,7 +741,7 @@ describe("runOnce, runWatch, retries, and deadline", () => {
       options: { ...defaultPolling, interval: 15 },
     });
     expect(verdict).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       kind: "READY",
       exitCode: 0,
       reasons: [],

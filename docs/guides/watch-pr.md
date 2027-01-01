@@ -1,12 +1,14 @@
 # `watch-pr` の仕組みと使い方
 
-`watch-pr` は、[1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md) に同梱された単一 PR 監視用のスタンドアロン CLI（`skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts`）です。エージェントや開発者が何度も `gh` コマンドを手打ちする代わりに、1 つの PR の状態を最小限の取得でまとめ、機械可読な JSON（監視中は NDJSON）と終了コードを返します。
+`watch-pr` は、[1natsu-pr-steward](../../skills/1natsu-pr-steward/SKILL.md) に同梱された単一 PR 監視用のスタンドアロン CLI（`skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts`）です。エージェントや開発者が何度も `gh` コマンドを手打ちする代わりに、1 つの PR の状態をまとめ、機械可読な JSON（監視中は NDJSON）と終了コードを返します。
 
 スキル全体での運用フローは [pr-steward.md](./pr-steward.md)、開発者向けのデータ契約や内部仕様は [spec.md](../../skills/1natsu-pr-steward/scripts/watch-pr/spec.md) を参照してください。
 
 ## 基本的な使い方
 
-Node.js（22.18+）または Bun があれば追加インストールなしで実行できます。
+Node.js 22.18 以上または Bun と、対象リポジトリを読める認証済みの GitHub CLI（`gh`）を用意します。通常の取得経路を使える gh 2.63.0 以上を推奨します。旧版向けの互換経路は 2.46.0 で動作を確認しました。それより前の版は未検証です。
+
+取得の仕組みは [v3 の設計](../skills/1natsu-steward/watch-pr/README.md)、監視間隔を決める際の目安は [API 呼び出しの見積もり](../skills/1natsu-steward/watch-pr/api-requests.md) を参照してください。
 
 ```bash
 # 現在ブランチの PR を 1 回だけ検査して JSON を取得
@@ -15,7 +17,7 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --once
 # PR 番号と人間向けの出力表示を指定して確認
 bun skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --once --pr 76 --pretty
 
-# マージ準備完了または要対応・人手判断まで継続監視（既定は --watch）
+# 監視完了または要対応・人手判断まで継続監視（既定は --watch）
 node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76
 
 # 別リポジトリの PR を監視（-R / --repo 指定時は --pr が必須）
@@ -47,22 +49,39 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 `watch-pr` は PR の状態を 1 つの曖昧な状態に潰さず、互いに独立した見方（トラック）へ分けて出力します。GitHub の PR 画面とは次のように対応します。
 
-| `watch-pr` のトラック | GitHub PR 画面で対応する場所                             | 主な状態の意味                                                                               |
-| --------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `Git`                 | マージボックスのコンフリクト・ベース遅れ・ルール保護表示 | `clean` / `conflicts` / `behind` / `computing` / `blocked`                                   |
-| `Checks`              | Checks タブ・ステータスチェックの成否と進行状況          | `clean` / `pending` / `failing` / `rejected`（ブランチ保護等による拒否）                     |
-| `Comments`            | Files changed 等の未解決インラインレビュースレッド       | `clear` / `actionable`（要対応あり）/ `awaiting-resolution`（PR 作成者が返信済みで解決待ち） |
-| `Approvals`           | Reviewers 欄の承認ステータス                             | `approved` / `none` / `review-required` / `changes-requested`                                |
+| `tracks` のキー | GitHub PR 画面で対応する場所                       | 出力の読み方                                                                                            |
+| --------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `git`           | マージボックス                                     | `status` は `clean` / `conflicts` / `behind` / `computing` / `blocked`。マージ条件は `mergeGate` を参照 |
+| `checks`        | Checks タブ・ステータスチェック                    | `all` が全件の配列。各要素の `kind` が結果や進行状況、`requirement` が必須性                            |
+| `comments`      | Files changed 等の未解決インラインレビュースレッド | `status` は `clear` / `actionable`（要対応）/ `awaiting-resolution`（作成者が返信済みで解決待ち）       |
+| `approvals`     | Reviewers 欄                                       | `status` は `approved` / `none` / `review-required` / `changes-requested`                               |
 
-これに加えて `Open PR` / `Draft PR` では実行適格性（`Eligibility`：実行ユーザーと PR 作成者の一致・`Draft PR` かどうか）や `headRepo` を出力します。fork PR でも監視先は PR 側リポジトリのまま保持し、すでに `Merged PR` または `Closed PR` になっている場合は即座に終了判定を返します。
+これに加えて `Open PR` / `Draft PR` では実行適格性（`eligibility`：実行ユーザーと PR 作成者の一致・`Draft PR` かどうか）や `headRepo` を出力します。fork PR でも監視先は PR 側リポジトリのまま保持し、すでに `Merged PR` または `Closed PR` になっている場合は即座に終了判定を返します。
 
 ## 押さえておきたい動き
 
 1. **対象適格性のチェック**: 他者作成 PR や `--allow-draft` なしの `Draft PR` は、`NEEDS_HUMAN` を返して自律編集を止める（各トラックの現状はそのまま同梱して出力する）。
 2. **計算中の誤報防止**: プッシュ直後などで GitHub 側のマージ可否計算が終わっていない間は、チェックが 0 件でも `READY` にせず待機する。
-3. **失敗の即時報告**: コンフリクト・ベース遅れ・要対応コメント・チェック失敗が見つかれば、他のチェックが実行中でも待たずに `ACTION_REQUIRED` を返す。
+3. **失敗の即時報告**: 適格性と Git の計算状態を確認後、コンフリクト・ベース遅れ・要対応コメント・必須チェックの失敗があれば、他のチェックが実行中でも `ACTION_REQUIRED` を返す。再確認で変化が見つかった場合は `WAITING`（`snapshot:changing`）を返し、`--watch` なら次回の観測で判定し直す。
 4. **未解決 Bot スレッドの安全停止**: PR 作成者が返信済みの Bot スレッドは要対応から外し、チェック完了後も未解決なら `NEEDS_HUMAN` で終了する。このとき `SKIPPED` / `NEUTRAL` のチェック（Bot 以外を含む）が 1 件以上あれば `comments:unverified-bot-threads`、なければ `comments:awaiting-resolution` を返す。
 5. **エラー時の振る舞い**: 認証切れや PR 不在などの恒久エラーは即座に終了コード `7` で止まり、ネットワークやレート制限などの一時エラーは `--watch` 中にバックオフで自動再試行する。
+
+## v2 から v3 へ移行する
+
+JSON の `schemaVersion` は `3` です。`checks.status` や `checks:rejected` で分岐している場合は、次の項目を使ってください。
+
+`tracks.checks.all` の各要素には `kind` が 1 つあります。`failed`、`pending`、`cancelled`、`skipped`、`unknown` の各配列は `all` から同じ `kind` の要素を抜き出したものです。成功分は `all` のうち `kind` が `passed` の要素です。合計件数は `all.length` で確認します。
+
+例えばスキャンがキャンセルされ、レビュー Bot が実行中なら、`cancelled` と `pending` の両方に 1 件ずつ入ります。集約の `rollupState` が `failed` でも、ほかに対応理由がなければ `WAITING` です。`--watch` の進捗イベントには `tracks` が含まれません。途中の内訳を確認するには `--once` を使います。
+
+| v2 で見ていた値 | v3 で確認する項目                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `clean`         | 監視完了はイベントの `kind` が `READY` かで判断します。全件の成功を求める場合は `all` の件数と各 `kind` も確認します。                                       |
+| `pending`       | `pending` が空でも `rollupState` が `pending` なら進行中です。待機理由は `reasons` に出ます。                                                                |
+| `failing`       | `failed` のうち `requirement` が `required` なら `checks:failing` の対象です。必須キャンセルは他のチェック完了後に `checks:cancelled` で人手判断に回ります。 |
+| `rejected`      | 直接対応する値はありません。`git:blocked` とチェックの内訳を別々に確認します。未知の結果や必須性が不明な異常などは `checks:unverified` の対象です。          |
+
+**マージ可否**は `tracks.git.mergeGate` で確認します。たとえば非必須のスキャンがキャンセルされ、Bot が成功すれば、他の条件を満たすと `READY` と `cancelled` の両方を返します。`--allow-draft` の Draft は監視完了後もマージできません。
 
 ## 終了コード早見表
 
@@ -70,11 +89,11 @@ node skills/1natsu-pr-steward/scripts/watch-pr/watch-pr.mts --watch --pr 76 --al
 
 | 終了コード | 判定（`kind`）      | 意味                                                                                |
 | ---------- | ------------------- | ----------------------------------------------------------------------------------- |
-| `0`        | `READY` / `MERGED`  | マージ準備完了または `Merged PR`（`--help` 含む）                                   |
-| `2`        | `ACTION_REQUIRED`   | コンフリクト、ベース遅れ、要対応インラインスレッド、チェック失敗あり                |
-| `3`        | `NEEDS_HUMAN`       | 他者 PR、`Draft PR`、解決待ち・未検証 Bot スレッド、承認待ち / 修正要求、保護ルール |
+| `0`        | `READY` / `MERGED`  | 監視完了または `Merged PR`（`--help` 含む）                                         |
+| `2`        | `ACTION_REQUIRED`   | コンフリクト、ベース遅れ、要対応インラインスレッド、必須チェックの失敗あり          |
+| `3`        | `NEEDS_HUMAN`       | 他者 PR、`Draft PR`、必須キャンセル・判定不能、解決・承認待ち、修正要求、保護ルール |
 | `4`        | `CLOSED`            | 未マージの `Closed PR`                                                              |
 | `5`        | `TIMEOUT`           | `--watch` で `--timeout` 超過                                                       |
-| `6`        | `WAITING`           | `--once` 実行時点で Git 計算中またはチェック進行中                                  |
+| `6`        | `WAITING`           | `--once` 実行時点で Git 計算中・チェック進行中・観測中の更新                        |
 | `7`        | `ERROR`             | 恒久エラーまたは連続一時エラーの上限到達                                            |
 | `64`       | なし（stderr のみ） | CLI 引数不正                                                                        |

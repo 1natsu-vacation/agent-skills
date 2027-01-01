@@ -20,13 +20,13 @@ import {
 } from "./fakes.test-helper.ts";
 
 const env = {
-  schemaVersion: 2 as const,
+  schemaVersion: 3 as const,
   sequence: 1,
   observedAt: "2026-12-08T00:00:00.000Z",
 };
 
 describe("renderJson & renderPretty", () => {
-  it("renders compact single-line schemaVersion=2 JSON with trailing newline", async () => {
+  it("renders compact single-line schemaVersion=3 JSON with trailing newline", async () => {
     const verdict = await runOnce({
       provider: fakeProvider(),
       clock: fakeClock().clock,
@@ -132,25 +132,25 @@ describe("renderJson & renderPretty", () => {
       provider: fakeProvider({
         facts: { mergeability: "blocked" },
         checks: [passingCheck()],
-        rollupState: "rejected",
+        rollupState: "failed",
       }),
       target: { kind: "query", pr: null, repo: null },
     });
     const rejectedEval = evaluatePr(rejectedSnap);
-    if (rejectedEval.outcome !== "ACTION_REQUIRED")
-      throw new Error("expected ACTION_REQUIRED");
+    if (rejectedEval.outcome !== "NEEDS_HUMAN")
+      throw new Error("expected NEEDS_HUMAN");
     const rejectedPretty = renderPretty({
       ...env,
       mode: "watch",
-      kind: "ACTION_REQUIRED",
+      kind: "NEEDS_HUMAN",
       terminal: true,
-      exitCode: 2,
+      exitCode: 3,
       pr: rejectedEval.pr,
       tracks: rejectedEval.tracks,
       reasons: rejectedEval.reasons,
     });
-    expect(rejectedPretty).toContain("ACTION_REQUIRED: pr=#42");
-    expect(rejectedPretty).toContain("Reasons: checks:rejected");
+    expect(rejectedPretty).toContain("NEEDS_HUMAN: pr=#42");
+    expect(rejectedPretty).toContain("checks:unverified");
 
     const failSnap = await readSnapshot({
       provider: fakeProvider({
