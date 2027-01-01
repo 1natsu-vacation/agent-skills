@@ -10,7 +10,7 @@
 
 外部投稿者の fork からの実行を承認制にするには、[Settings → Actions → General](https://github.com/1natsu-vacation/agent-skills/settings/actions) で **Require approval for all external contributors** を選ぶ。書き込み権限を持つユーザーがワークフローを含む差分を確認し、[GitHub の承認手順](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks) に従って実行を許可する。組織メンバーや同一リポジトリ内のブランチからの PR は、この設定の対象外となる。
 
-[Renovate](../renovate.json) はメジャー更新を含む依存更新の PR を作成し、GitHub の自動マージを有効にする（既定の `platformAutomerge: true`）。`main` の保護ルールで `Verify` を必須にすると、GitHub はその成功と他のマージ条件の充足を待って自動マージする。
+[Renovate](../renovate.json5) はメジャー更新を含む依存更新の PR を作成し、GitHub の自動マージを有効にする（既定の `platformAutomerge: true`）。`main` の保護ルールで `Verify` を必須にすると、GitHub はその成功と他のマージ条件の充足を待って自動マージする。
 
 ## 2 段階検証の方針
 
