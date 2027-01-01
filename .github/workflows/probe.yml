@@ -1,0 +1,30 @@
+name: Watch PR probe
+on:
+  push:
+    branches: [test/watch-pr-head]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: watch-pr-probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the pushed commit and run the probe
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Re-running the same commit simulates recovery.
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then exit 0; fi
+          mode=pass
+          if [ -f probe-mode ]; then mode=$(cat probe-mode); fi
+          case "$mode" in
+            pass) echo "Probe passed" ;;
+            fail) exit 1 ;;
+            cancel) sleep 180 ;; # Allow time for manual cancellation.
+            *) echo "Unknown probe-mode" >&2; exit 1 ;;
+          esac
