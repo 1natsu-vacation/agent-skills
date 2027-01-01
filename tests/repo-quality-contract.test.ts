@@ -89,7 +89,7 @@ function createTempProjectWithRealConfigs(
 function runCmd(
   cmd: string[],
   cwd: string,
-): { exitCode: number; output: string } {
+): { exitCode: number | null; output: string } {
   const proc = Bun.spawnSync({
     cmd,
     cwd,
@@ -200,7 +200,8 @@ describe("repo quality architecture contract", () => {
       ["bun", "check", "-p", "tsconfig.scripts.json"],
       bunOnlyDir,
     );
-    expect(tsScriptsFail.exitCode).not.toBe(0);
+    expect(tsScriptsFail.exitCode, tsScriptsFail.output).not.toBeNull();
+    expect(tsScriptsFail.exitCode, tsScriptsFail.output).not.toBe(0);
   });
 
   it("ignores tests in *-workspace and lint/fmt failures inside excluded regions", () => {
