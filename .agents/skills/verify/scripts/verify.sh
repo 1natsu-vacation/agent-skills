@@ -521,10 +521,13 @@ cmd_doctor() {
 
 cmd_static() {
   ensure_evidence_dir "static"
+  local cfg_dir
+  cfg_dir="$(mktemp -d "$TMP_BASE/agent-skills-verify-claude-cfg.XXXXXX")"
+  register_cleanup "$cfg_dir"
   (
     cd "$REPO_ROOT"
     run_step "static" "preflight" bun run preflight
-    run_step "static" "claude-plugin-validate" claude plugin validate .
+    run_step "static" "claude-plugin-validate" env CLAUDE_CONFIG_DIR="$cfg_dir" claude plugin validate .
   )
 }
 

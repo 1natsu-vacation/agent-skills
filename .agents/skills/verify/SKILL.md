@@ -4,7 +4,7 @@ description: "agent-skills リポジトリの変更を検証するときに使�
 license: MIT
 metadata:
   author: 1natsu
-  version: "1.0.0"
+  version: "1.0.1"
   internal: true
 ---
 
@@ -59,7 +59,7 @@ bun run verify doctor
 bun run verify static
 ```
 
-`bun run preflight`（`lint`・`typecheck`・`format:check`・`test`）と `claude plugin validate .` を順に実行する。
+`bun run preflight`（`lint`・`typecheck`・`format:check`・`test`）の後、隔離した `CLAUDE_CONFIG_DIR` で `claude plugin validate .` を実行する。
 
 2. **Agent Skills 仕様の dry-run 検証**
 
@@ -75,6 +75,7 @@ bun run verify gh-dry-run
 
 ```bash
 bun run verify local-skills
+bun run verify local-skills --skill 1natsu-review
 ```
 
 既定対象は同梱スクリプトを持つ `1natsu-pr-steward`（別スキルは `--skill <name>` で指定）。`bunx skills add . --list` で Internal skill（`publish-this-repo`・`verify`・`skill-creator`）が一覧に露出しないことを検証する。続けて使い捨てディレクトリへ `-p -a claude-code antigravity` で配置し、`.agents/skills/<skill>/SKILL.md` と `.claude/skills/<skill>` の symlink を確認する。さらに同梱 `scripts/` の配置、実行可否（`bun` / `node` の `--help`）、不要ファイル非混入も検証する。
@@ -126,17 +127,17 @@ ls -d "${TMPDIR:-/tmp}"/agent-skills-verify-* 2>/dev/null || true
 
 ## Targets
 
-| Subcommand     | 対象表面                                                                     | 前提条件                             | 隔離方式                            | サンドボックス注意                           |
-| -------------- | ---------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------- | -------------------------------------------- |
-| `doctor`       | 依存・CLI・一時領域                                                          | `node_modules` 復元済み              | 読み取り専用（プローブ即削除）      | `gh` / `git` は警告のみ                      |
-| `static`       | `preflight`（`lint` / `typecheck` / `format:check` / `test`）・`marketplace` | `node_modules` 復元済み              | リポジトリ内読み取り専用            | サンドボックス内で完結                       |
-| `gh-dry-run`   | `gh skill publish --dry-run .`                                               | `gh` CLI 2.90.0 以上                 | 読み取り専用                        | 要サンドボックス外（gh 設定参照）            |
-| `local-skills` | Vercel `skills`（`--list` / `-p` 配置・同梱スクリプト）                      | `skills/`・`marketplace.json`        | `$TMPDIR` 使い捨てディレクトリ      | 初回のみキャッシュ/ネットワーク要確認        |
-| `local-claude` | Claude Code plugin（ローカル、既定 `1natsu-ship`）                           | `claude` CLI・`marketplace.json`     | 隔離 `CLAUDE_CONFIG_DIR`            | 要サンドボックス外（`scandir` `EPERM` 回避） |
-| `remote <ref>` | Vercel `skills`・Claude plugin・`apm`                                        | **`origin` へ `<ref>` を push 済み** | 隔離 `CLAUDE_CONFIG_DIR`・`$TMPDIR` | 要サンドボックス外（GitHub 通信）            |
+| Subcommand     | 対象表面                                                                     | 前提条件                              | 隔離方式                            | サンドボックス注意                           |
+| -------------- | ---------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------- | -------------------------------------------- |
+| `doctor`       | 依存・CLI・一時領域                                                          | `node_modules` 復元済み               | 読み取り専用（プローブ即削除）      | `gh` / `git` は警告のみ                      |
+| `static`       | `preflight`（`lint` / `typecheck` / `format:check` / `test`）・`marketplace` | `node_modules` 復元済み・`claude` CLI | 隔離 `CLAUDE_CONFIG_DIR`            | サンドボックス内で完結                       |
+| `gh-dry-run`   | `gh skill publish --dry-run .`                                               | `gh` CLI 2.90.0 以上                  | 読み取り専用                        | 要サンドボックス外（gh 設定参照）            |
+| `local-skills` | Vercel `skills`（`--list` / `-p` 配置・同梱スクリプト）                      | `skills/`・`marketplace.json`         | `$TMPDIR` 使い捨てディレクトリ      | 初回のみキャッシュ/ネットワーク要確認        |
+| `local-claude` | Claude Code plugin（ローカル、既定 `1natsu-ship`）                           | `claude` CLI・`marketplace.json`      | 隔離 `CLAUDE_CONFIG_DIR`            | 要サンドボックス外（`scandir` `EPERM` 回避） |
+| `remote <ref>` | Vercel `skills`・Claude plugin・`apm`                                        | **`origin` へ `<ref>` を push 済み**  | 隔離 `CLAUDE_CONFIG_DIR`・`$TMPDIR` | 要サンドボックス外（GitHub 通信）            |
 
 `remote <ref>` は対象ブランチが `origin` に push 済みであることを前提とする。未 push 状態では失敗扱いや基準緩和をせず、「push 後前提のため未検証」と明記して止める。
 
 ## Sync commit
 
-- **Verified HEAD**: `0732704798157fbf1fa4b41d2c38da0f21e90528`
+- **Verified HEAD**: `95d3b5ae8eda0332c745117fa5597292be0fd7a1`
